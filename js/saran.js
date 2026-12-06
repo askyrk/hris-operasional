@@ -16,12 +16,120 @@
     { val: 5, icon: '😄', short: 'Sangat Baik' }
   ];
 
+  var COOLDOWN_MS = 5 * 60 * 1000;
+  var ENTITY_PREFIX_RE = /^(pt|cv|ud|yayasan|koperasi)\.?$/i;
+
   var state = {
     locCode: '',
     locInfo: null,
     area: '',
-    rating: 0
+    rating: 0,
+    cooldownTimer: null
   };
+
+  function computeCompanyInitials(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return 'QS';
+    var words = raw.split(/\s+/).filter(Boolean);
+    var idx = 0;
+    while (idx < words.length && ENTITY_PREFIX_RE.test(words[idx])) idx++;
+    var clean = words.slice(idx).map(function(w) {
+      return w.replace(/[^A-Za-z0-9]/g, '');
+    }).filter(Boolean);
+    if (clean.length >= 2) return (clean[0].charAt(0) + clean[1].charAt(0)).toUpperCase();
+    if (clean.length === 1) return clean[0].slice(0, 2).toUpperCase();
+    var fallback = raw.replace(/[^A-Za-z0-9]/g, '');
+    return (fallback.slice(0, 2) || 'QS').toUpperCase();
+  }
+  window._saranComputeInitials = computeCompanyInitials;
+
+  function getCooldownKey() {
+    var scope = (typeof tenantContext !== 'undefined' && tenantContext)
+      ? (tenantContext.slug || tenantContext.domain || 'default')
+      : 'default';
+    return 'hris_saran_cd_' + String(scope).toLowerCase() + '_' + String(state.locCode || '').toUpperCase();
+  }
+
+  function getCooldownRemainingMs() {
+    try {
+      var raw = localStorage.getItem(getCooldownKey());
+      if (!raw) return 0;
+      var ts = parseInt(raw, 10);
+      if (isNaN(ts)) return 0;
+      var rem = (ts + COOLDOWN_MS) - Date.now();
+      return rem > 0 ? rem : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function setCooldownNow() {
+    try {
+      localStorage.setItem(getCooldownKey(), String(Date.now()));
+    } catch (e) {}
+  }
+
+  function formatCooldownText(ms) {
+    var totalSec = Math.ceil(ms / 1000);
+    var m = Math.floor(totalSec / 60);
+    var s = totalSec % 60;
+    if (m > 0 && s > 0) return m + ' menit ' + s + ' detik';
+    if (m > 0) return m + ' menit';
+    return s + ' detik';
+  }
+
+  function refreshCooldownUI() {
+    var banner = document.getElementById('sr-cooldown-banner');
+    var btn = document.getElementById('sr-btn-submit');
+    var rem = getCooldownRemainingMs();
+    if (rem > 0) {
+      var txt = formatCooldownText(rem);
+      if (banner) {
+        banner.textContent = 'Terima kasih, masukan Anda untuk lokasi ini baru saja terkirim. Untuk mencegah duplikasi, Anda dapat mengirim masukan lagi dalam ' + txt + '.';
+        banner.classList.remove('hidden');
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'TUNGGU ' + txt.toUpperCase();
+      }
+      if (!state.cooldownTimer) {
+        state.cooldownTimer = setInterval(refreshCooldownUI, 1000);
+      }
+    } else {
+      if (state.cooldownTimer) {
+        clearInterval(state.cooldownTimer);
+        state.cooldownTimer = null;
+      }
+      if (banner) {
+        banner.classList.add('hidden');
+        banner.textContent = '';
+      }
+      if (btn && btn.textContent !== 'MENGIRIM MASUKAN...') {
+        btn.disabled = false;
+        btn.textContent = 'KIRIM MASUKAN LAYANAN';
+      }
+    }
+  }
+
+  function updateCommentRequirement() {
+    var mustFill = (state.rating === 1 || state.rating === 2);
+    var reqEl = document.getElementById('sr-comment-req');
+    var optEl = document.getElementById('sr-comment-opt');
+    var hintEl = document.getElementById('sr-comment-hint');
+    var ta = document.getElementById('sr-comment');
+    if (reqEl) reqEl.classList.toggle('hidden', !mustFill);
+    if (optEl) optEl.classList.toggle('hidden', mustFill);
+    if (ta) ta.required = mustFill;
+    if (hintEl) {
+      if (mustFill) {
+        hintEl.textContent = 'Mohon jelaskan kendala/keluhan Anda (minimal 5 karakter) agar segera kami tindaklanjuti.';
+        hintEl.className = 'text-xs font-semibold text-rose-700 mt-0.5 mb-2';
+      } else {
+        hintEl.textContent = 'Opsional untuk penilaian 3–5. Boleh langsung kirim atau tulis apresiasi/saran singkat.';
+        hintEl.className = 'text-xs text-slate-500 mt-0.5 mb-2';
+      }
+    }
+  }
 
   function showAlert(msg) {
     var el = document.getElementById('sr-alert');
@@ -64,6 +172,7 @@
       var cur = RATINGS.find(function(x) { return x.val === state.rating; });
       desc.textContent = cur ? (cur.val + ' — ' + cur.short) : 'Belum dipilih';
     }
+    updateCommentRequirement();
   }
 
   window.selectPublicArea = function(area) {
@@ -88,12 +197,20 @@
     showAlert('');
     document.getElementById('sr-success').classList.add('hidden');
     document.getElementById('sr-form').classList.remove('hidden');
+    refreshCooldownUI();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   window.submitPublicFeedback = function(ev) {
     ev.preventDefault();
     showAlert('');
+
+    var rem = getCooldownRemainingMs();
+    if (rem > 0) {
+      refreshCooldownUI();
+      showAlert('Mohon tunggu ' + formatCooldownText(rem) + ' sebelum mengirim masukan berikutnya untuk lokasi ini.');
+      return;
+    }
 
     if (!state.area) {
       showAlert('Silakan pilih Area Layanan terlebih dahulu.');
@@ -104,8 +221,13 @@
       return;
     }
     var comment = document.getElementById('sr-comment').value.trim();
-    if (comment.length < 5) {
-      showAlert('Mohon tuliskan saran, komplain, atau apresiasi minimal 5 karakter.');
+    if ((state.rating === 1 || state.rating === 2) && comment.length < 5) {
+      showAlert('Untuk penilaian kurang puas (1–2), mohon jelaskan keluhan Anda minimal 5 karakter.');
+      document.getElementById('sr-comment').focus();
+      return;
+    }
+    if (comment.length > 1500) {
+      showAlert('Komentar terlalu panjang (maksimal 1.500 karakter).');
       document.getElementById('sr-comment').focus();
       return;
     }
@@ -131,6 +253,7 @@
         showAlert((res.data && res.data.message) || (res.error && res.error.message) || 'Gagal mengirim masukan. Silakan coba lagi.');
         return;
       }
+      setCooldownNow();
       document.getElementById('sr-form').classList.add('hidden');
       document.getElementById('sr-success').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -182,13 +305,14 @@
       if (comp.logo_url) {
         logoBox.innerHTML = '<img src="' + esc(comp.logo_url) + '" alt="Logo" class="w-full h-full object-contain bg-white p-1" />';
       } else {
-        logoBox.textContent = compName.slice(0, 2).toUpperCase();
+        logoBox.textContent = computeCompanyInitials(compName);
       }
 
       renderAreaButtons();
       renderRatingButtons();
       document.getElementById('sr-loading').classList.add('hidden');
       document.getElementById('sr-form').classList.remove('hidden');
+      refreshCooldownUI();
     }).catch(function() {
       showError('Gagal terhubung ke server. Mohon periksa koneksi internet Anda lalu muat ulang halaman.');
     });

@@ -116,9 +116,9 @@
       <!-- 3. SARAN / KOMPLAIN / APRESIASI -->
       <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3.5">
         <div>
-          <label for="sr-comment" class="block text-sm font-extrabold text-[#0F2942]">3. Saran, Komplain, atau Apresiasi <span class="text-rose-600">*</span></label>
-          <p class="text-xs text-slate-500 mt-0.5 mb-2">Tuliskan detail singkat (minimal 5 karakter) agar tim kami dapat segera menindaklanjuti.</p>
-          <textarea id="sr-comment" rows="3" maxlength="1500" required placeholder="Contoh: Toilet lantai 2 sangat bersih / Mohon area lobi lebih sering dicek..." class="w-full px-3.5 py-3 text-base rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]"></textarea>
+          <label for="sr-comment" class="block text-sm font-extrabold text-[#0F2942]">3. Saran, Komplain, atau Apresiasi <span id="sr-comment-req" class="hidden text-rose-600">*</span><span id="sr-comment-opt" class="text-xs font-semibold text-slate-500">(Opsional)</span></label>
+          <p id="sr-comment-hint" class="text-xs text-slate-500 mt-0.5 mb-2">Opsional untuk penilaian 3–5. Wajib diisi (minimal 5 karakter) bila penilaian 1–2.</p>
+          <textarea id="sr-comment" rows="3" maxlength="1500" placeholder="Contoh: Toilet lantai 2 sangat bersih / Mohon area lobi lebih sering dicek..." class="w-full px-3.5 py-3 text-base rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]"></textarea>
         </div>
 
         <div class="pt-2 border-t border-slate-100 space-y-3">
@@ -130,7 +130,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="sr-rep-name" class="block text-xs font-bold text-[#0F2942] mb-1">Nama Anda (Opsional)</label>
-              <input id="sr-rep-name" type="text" maxlength="120" placeholder="Boleh dikosongkan / Anonim" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
+              <input id="sr-rep-name" type="text" maxlength="120" placeholder="Opsional / Anonim" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
             </div>
             <div>
               <label for="sr-rep-wa" class="block text-xs font-bold text-[#0F2942] mb-1">No. WhatsApp (Opsional)</label>
@@ -140,7 +140,9 @@
         </div>
       </section>
 
-      <button type="submit" id="sr-btn-submit" class="w-full min-h-[54px] px-5 py-3.5 rounded-xl bg-[#1D5BD6] hover:bg-[#1649B0] text-white text-base font-extrabold shadow-sm transition-colors">
+      <div id="sr-cooldown-banner" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-[#0F2942] text-xs sm:text-sm font-semibold leading-relaxed"></div>
+
+      <button type="submit" id="sr-btn-submit" class="w-full min-h-[54px] px-5 py-3.5 rounded-xl bg-[#1D5BD6] hover:bg-[#1649B0] disabled:bg-slate-400 disabled:cursor-not-allowed text-white text-base font-extrabold shadow-sm transition-colors">
         KIRIM MASUKAN LAYANAN
       </button>
     </form>

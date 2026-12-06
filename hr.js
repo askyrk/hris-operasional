@@ -744,11 +744,14 @@ function buildMonthlyMatrixModel() {
         });
 
         var st = String(primary.status || 'HADIR').toUpperCase();
-        var inTimes = [], outTimes = [], firstPhoto = '';
+        var inTimes = [], outTimes = [], firstPhoto = '', photoIn = '', photoOut = '';
+        var inPlain = [], outPlain = [];
         list.forEach(function(item) {
+          if (!photoIn && item.foto_masuk_url) photoIn = item.foto_masuk_url;
+          if (!photoOut && item.foto_pulang_url) photoOut = item.foto_pulang_url;
           if (item.jam_masuk) {
             var tIn = getHHMMWIB(item.jam_masuk);
-            if (tIn) inTimes.push(tIn);
+            if (tIn) { inTimes.push(tIn); inPlain.push(tIn); }
           }
           if (item.jam_pulang) {
             var tOut = getHHMMWIB(item.jam_pulang);
@@ -756,6 +759,7 @@ function buildMonthlyMatrixModel() {
               var outDate = getDateWIB(item.jam_pulang);
               var isNextDay = !!(outDate && dm.ymd && outDate > dm.ymd);
               outTimes.push(isNextDay ? (tOut + '+1') : tOut);
+              outPlain.push(tOut);
             }
           }
           if (!firstPhoto && item.foto_masuk_url) firstPhoto = item.foto_masuk_url;
@@ -808,7 +812,10 @@ function buildMonthlyMatrixModel() {
           d: dm.d, ymd: dm.ymd,
           sumCode: sumCode, sumCls: sumCls,
           detTop: detTop, detBot: detBot, detText: detText, detCls: detCls,
-          photoUrl: firstPhoto
+          photoUrl: firstPhoto,
+          status: st,
+          inPlain: inPlain.join('/'), outPlain: outPlain.join('/'),
+          photoIn: photoIn, photoOut: photoOut
         });
       } else if (dm.ymd > todayWIB) {
         // Tanggal masa depan: biarkan kosong
@@ -869,98 +876,109 @@ function buildMonthlyMatrixModel() {
   };
 }
 
-// ===== EXPORT MATRIKS EXCEL (.XLSX) 2 SHEET (REKAP RINGKAS + DETAIL JAM MASUK-PULANG) =====
+// ===== EXPORT MATRIKS EXCEL (.XLSX) 2 SHEET (DETAIL MASUK-PULANG BERSIH + REKAP RINGKAS) =====
+// Teks singkat untuk kolom "Masuk" pada Sheet 1 (pengajuan disetujui / non-kerja)
+var XLSX_LEAVE_TEXT = { SAKIT: 'Sakit', IZIN: 'Izin', CUTI: 'Cuti', DINAS_LUAR: 'DL', ALPA: 'Alpa', ALPHA: 'Alpa' };
+
+function buildDetailMasukPulangCells(cell) {
+  // Mengembalikan { masuk, pulang, linkIn, linkOut } untuk 1 tanggal — sel kosong bila libur / tanpa catatan
+  var out = { masuk: '', pulang: '', linkIn: '', linkOut: '' };
+  if (!cell || !cell.status) return out;
+  var st = cell.status;
+  var inT = cell.inPlain || '', outT = cell.outPlain || '';
+  if (st === 'SAKIT' || st === 'IZIN' || st === 'CUTI' || st === 'ALPA' || st === 'ALPHA') {
+    out.masuk = XLSX_LEAVE_TEXT[st];
+    return out;
+  }
+  if (st === 'DINAS_LUAR' && !inT && !outT) {
+    out.masuk = 'DL';
+    return out;
+  }
+  out.masuk = inT;
+  out.pulang = outT;
+  if (inT && cell.photoIn) out.linkIn = cell.photoIn;
+  if (outT && cell.photoOut) out.linkOut = cell.photoOut;
+  return out;
+}
+
 function buildMonthlyExcelWorkbook(model) {
   var b = (activeCompany && activeCompany.branding) || {};
   var compName = String(b.company_name || 'PERUSAHAAN').trim().toUpperCase();
+  var yy = String(model.year).slice(-2);
 
-  // --- SHEET 1: REKAP RINGKAS (1-31 + H/T/I/S/A) ---
-  var s1Head = ['No', 'Nama Karyawan', model.locId ? 'Jabatan' : 'Jabatan / Lokasi', 'Pola'];
-  for (var d = 1; d <= model.lastDay; d++) s1Head.push(String(d));
-  s1Head.push('H', 'T', 'I', 'S', 'A');
+  // --- SHEET 1: DETAIL MASUK-PULANG (FORMAT BERSIH SIAP EDIT) ---
+  var r1 = [''], r2 = ['Nama Karyawan'], merges = [];
+  for (var d = 1; d <= model.lastDay; d++) {
+    var c0 = 1 + (d - 1) * 2;
+    r1.push(String(d).padStart(2, '0') + '/' + model.mm + '/' + yy, '');
+    r2.push('Masuk', 'Pulang');
+    merges.push({ s: { r: 0, c: c0 }, e: { r: 0, c: c0 + 1 } });
+  }
+  var s1Aoa = [r1, r2];
+  var links = [];
+  var maxName = 'Nama Karyawan'.length;
+  var maxTime = 6;
+  model.rows.forEach(function(r, rIdx) {
+    var row = [r.nama];
+    if (String(r.nama).length > maxName) maxName = String(r.nama).length;
+    r.days.forEach(function(cell, cIdx) {
+      var dc = buildDetailMasukPulangCells(cell);
+      var cIn = 1 + cIdx * 2;
+      row.push(dc.masuk, dc.pulang);
+      if (dc.masuk.length > maxTime) maxTime = dc.masuk.length;
+      if (dc.pulang.length > maxTime) maxTime = dc.pulang.length;
+      if (dc.linkIn) links.push({ r: 2 + rIdx, c: cIn, url: dc.linkIn });
+      if (dc.linkOut) links.push({ r: 2 + rIdx, c: cIn + 1, url: dc.linkOut });
+    });
+    s1Aoa.push(row);
+  });
 
-  var s1Aoa = [
+  var ws1 = XLSX.utils.aoa_to_sheet(s1Aoa);
+  ws1['!merges'] = merges;
+  links.forEach(function(lk) {
+    var addr = XLSX.utils.encode_cell({ r: lk.r, c: lk.c });
+    if (ws1[addr]) ws1[addr].l = { Target: lk.url, Tooltip: 'Buka Foto Presensi' };
+  });
+  var s1Cols = [{ wch: Math.min(Math.max(maxName + 2, 16), 40) }];
+  var tW = Math.min(Math.max(maxTime + 2, 8), 14);
+  for (var d1 = 1; d1 <= model.lastDay; d1++) s1Cols.push({ wch: tW }, { wch: tW });
+  ws1['!cols'] = s1Cols;
+  ws1['!freeze'] = { xSplit: 1, ySplit: 2 };
+
+  // --- SHEET 2: REKAP RINGKAS (1-31 + H/T/I/S/A) ---
+  var s2Head = ['No', 'Nama Karyawan', model.locId ? 'Jabatan' : 'Jabatan / Lokasi', 'Pola'];
+  for (var d2 = 1; d2 <= model.lastDay; d2++) s2Head.push(String(d2));
+  s2Head.push('H', 'T', 'I', 'S', 'A');
+
+  var s2Aoa = [
     [compName],
     ['MATRIKS REKAPITULASI PRESENSI BULANAN — ' + model.periodLabel.toUpperCase()],
     ['Lokasi: ' + model.locLabel + ' | Total Personel: ' + model.rows.length + ' Orang'],
     [],
-    s1Head
+    s2Head
   ];
   model.rows.forEach(function(r) {
     var row = [r.no, r.nama, r.jabLoc, r.wpShort];
     r.days.forEach(function(cell) { row.push(cell.sumCode); });
     row.push(r.cnt.H, r.cnt.T, r.cnt.I, r.cnt.S, r.cnt.A);
-    s1Aoa.push(row);
-  });
-  var s1Tot = ['', 'TOTAL KESELURUHAN', '', ''];
-  for (var d2 = 1; d2 <= model.lastDay; d2++) s1Tot.push('');
-  s1Tot.push(model.grand.H, model.grand.T, model.grand.I, model.grand.S, model.grand.A);
-  s1Aoa.push(s1Tot);
-  s1Aoa.push([]);
-  s1Aoa.push(['Keterangan: H = Hadir, T = Terlambat, DL = Dinas Luar (terhitung H), I = Izin, C = Cuti (terhitung I), S = Sakit, A = Alpa, - = Libur / Off.']);
-
-  var ws1 = XLSX.utils.aoa_to_sheet(s1Aoa);
-  var s1Cols = [{ wch: 5 }, { wch: 26 }, { wch: 22 }, { wch: 8 }];
-  for (var d3 = 1; d3 <= model.lastDay; d3++) s1Cols.push({ wch: 4.5 });
-  s1Cols.push({ wch: 5.5 }, { wch: 5.5 }, { wch: 5.5 }, { wch: 5.5 }, { wch: 5.5 });
-  ws1['!cols'] = s1Cols;
-
-  // --- SHEET 2: DETAIL JAM MASUK-PULANG (1 KOLOM PER TANGGAL, 2 BARIS STACKED +1) ---
-  var s2Head = ['No', 'Nama Karyawan', model.locId ? 'Jabatan' : 'Jabatan / Lokasi', 'Pola'];
-  for (var d4 = 1; d4 <= model.lastDay; d4++) s2Head.push(String(d4).padStart(2, '0') + '/' + model.mm);
-  s2Head.push('H', 'T', 'I', 'S', 'A');
-
-  var s2Aoa = [
-    [compName],
-    ['LAMPIRAN DETAIL JAM MASUK & PULANG — ' + model.periodLabel.toUpperCase()],
-    ['Lokasi: ' + model.locLabel + ' | Format Sel: Baris Atas = Jam Masuk, Baris Bawah = Jam Pulang (+1 = Pulang Besoknya)'],
-    [],
-    s2Head
-  ];
-  var s2Links = [];
-  model.rows.forEach(function(r, rIdx) {
-    var excelRow = 5 + rIdx;
-    var row = [r.no, r.nama, r.jabLoc, r.wpShort];
-    r.days.forEach(function(cell, cIdx) {
-      row.push(cell.detText);
-      if (cell.detText && cell.photoUrl) {
-        s2Links.push({ r: excelRow, c: 4 + cIdx, url: cell.photoUrl });
-      }
-    });
-    row.push(r.cnt.H, r.cnt.T, r.cnt.I, r.cnt.S, r.cnt.A);
     s2Aoa.push(row);
   });
   var s2Tot = ['', 'TOTAL KESELURUHAN', '', ''];
-  for (var d5 = 1; d5 <= model.lastDay; d5++) s2Tot.push('');
+  for (var d3 = 1; d3 <= model.lastDay; d3++) s2Tot.push('');
   s2Tot.push(model.grand.H, model.grand.T, model.grand.I, model.grand.S, model.grand.A);
   s2Aoa.push(s2Tot);
+  s2Aoa.push([]);
+  s2Aoa.push(['Keterangan: H = Hadir, T = Terlambat, DL = Dinas Luar (terhitung H), I = Izin, C = Cuti (terhitung I), S = Sakit, A = Alpa, - = Libur / Off.']);
 
   var ws2 = XLSX.utils.aoa_to_sheet(s2Aoa);
-  // Set wrapText style & hyperlink pada sel detail agar tampil 2 baris rapi di Excel & Google Sheets
-  for (var rr = 5; rr < 5 + model.rows.length; rr++) {
-    for (var cc = 4; cc < 4 + model.lastDay; cc++) {
-      var addr = XLSX.utils.encode_cell({ r: rr, c: cc });
-      if (ws2[addr]) {
-        ws2[addr].s = { alignment: { wrapText: true, vertical: 'center', horizontal: 'center' } };
-      }
-    }
-  }
-  s2Links.forEach(function(lk) {
-    var addr = XLSX.utils.encode_cell({ r: lk.r, c: lk.c });
-    if (ws2[addr]) ws2[addr].l = { Target: lk.url, Tooltip: 'Buka Foto Presensi' };
-  });
-
-  var s2Cols = [{ wch: 5 }, { wch: 26 }, { wch: 22 }, { wch: 8 }];
-  for (var d6 = 1; d6 <= model.lastDay; d6++) s2Cols.push({ wch: 10.5 });
+  var s2Cols = [{ wch: 5 }, { wch: Math.min(Math.max(maxName + 2, 20), 40) }, { wch: 22 }, { wch: 8 }];
+  for (var d4 = 1; d4 <= model.lastDay; d4++) s2Cols.push({ wch: 4.5 });
   s2Cols.push({ wch: 5.5 }, { wch: 5.5 }, { wch: 5.5 }, { wch: 5.5 }, { wch: 5.5 });
   ws2['!cols'] = s2Cols;
-  var s2Rows = [{ hpt: 20 }, { hpt: 18 }, { hpt: 16 }, { hpt: 10 }, { hpt: 22 }];
-  model.rows.forEach(function() { s2Rows.push({ hpt: 28 }); });
-  ws2['!rows'] = s2Rows;
 
   var wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws1, 'Rekap Ringkas');
-  XLSX.utils.book_append_sheet(wb, ws2, 'Detail Jam Masuk-Pulang');
+  XLSX.utils.book_append_sheet(wb, ws1, 'Detail Masuk-Pulang');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Rekap Ringkas');
   return wb;
 }
 
@@ -974,7 +992,7 @@ function exportMonthlyMatrixXLSX() {
   if (!model.ok) { showToast(model.error || 'Tidak ada karyawan aktif untuk diekspor.', true); return; }
   var wb = buildMonthlyExcelWorkbook(model);
   XLSX.writeFile(wb, 'Matriks_Presensi_' + model.locTag + '_' + model.ym + '.xlsx');
-  showToast('Excel 2 Sheet (Rekap + Detail Jam) berhasil diunduh');
+  showToast('Excel 2 Sheet (Detail Masuk-Pulang + Rekap Ringkas) berhasil diunduh');
 }
 
 // ===== CETAK MATRIKS PRESENSI BULANAN (2 MODE: REKAP RINGKAS & DETAIL JAM — A4 / F4 LANDSCAPE) =====
@@ -1466,6 +1484,10 @@ function saveBpjsModal(ev, id) {
 }
 
 // ===== 05 / MASTER KARYAWAN =====
+var STANDARD_BANKS = ['BRI', 'BNI', 'Mandiri', 'BCA', 'Bank Jatim', 'BSI', 'BTN'];
+var empSelectedIds = new Set();
+var empVisibleIds = [];
+
 function formatWorkPatternBadge(wp, targetShift) {
   var v = wp || '5_HARI';
   if (v === '5_HARI') return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 whitespace-nowrap">5 Hari</span>';
@@ -1474,6 +1496,58 @@ function formatWorkPatternBadge(wp, targetShift) {
     return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 whitespace-nowrap">Shift' + ts + '</span>';
   }
   return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap">6 Hari</span>';
+}
+
+function buildBankFieldHtml(prefix, currentVal) {
+  var raw = String(currentVal || '').trim();
+  var matched = '';
+  if (raw) {
+    for (var i = 0; i < STANDARD_BANKS.length; i++) {
+      if (STANDARD_BANKS[i].toLowerCase() === raw.toLowerCase()) { matched = STANDARD_BANKS[i]; break; }
+    }
+  }
+  var isOther = !!(raw && !matched);
+  var selVal = matched || (isOther ? '__LAINNYA__' : '');
+  var opts = '<option value="">-- Pilih Bank --</option>' +
+    STANDARD_BANKS.map(function(b) {
+      return '<option value="' + esc(b) + '" ' + (selVal === b ? 'selected' : '') + '>' + esc(b) + '</option>';
+    }).join('') +
+    '<option value="__LAINNYA__" ' + (selVal === '__LAINNYA__' ? 'selected' : '') + '>Lainnya</option>';
+  return '<select id="' + prefix + '-bank" onchange="onBankSelectChange(\'' + prefix + '\')" class="' + INP_CLS + '">' + opts + '</select>' +
+    '<input id="' + prefix + '-bank-other" value="' + esc(isOther ? raw : '') + '" placeholder="Tulis nama bank..." class="' + INP_CLS + ' mt-1.5 ' + (isOther ? '' : 'hidden') + '" />';
+}
+
+function onBankSelectChange(prefix) {
+  var sel = document.getElementById(prefix + '-bank');
+  var other = document.getElementById(prefix + '-bank-other');
+  if (!sel || !other) return;
+  var show = sel.value === '__LAINNYA__';
+  other.classList.toggle('hidden', !show);
+  if (show) other.focus();
+}
+
+function readBankFieldValue(prefix) {
+  var sel = document.getElementById(prefix + '-bank');
+  if (!sel) return '';
+  if (sel.value === '__LAINNYA__') {
+    var other = document.getElementById(prefix + '-bank-other');
+    return other ? other.value.trim() : '';
+  }
+  return sel.value.trim();
+}
+
+function checkNikLengthWarning(inputId, warnId) {
+  var inp = document.getElementById(inputId);
+  var warn = document.getElementById(warnId);
+  if (!inp || !warn) return;
+  var digits = String(inp.value || '').replace(/\D/g, '');
+  if (digits.length > 0 && digits.length !== 16) {
+    warn.textContent = '⚠ NIK berisi ' + digits.length + ' digit (standar KTP 16 digit) — tetap dapat disimpan.';
+    warn.classList.remove('hidden');
+  } else {
+    warn.textContent = '';
+    warn.classList.add('hidden');
+  }
 }
 
 function onAddWorkPatternChange() {
@@ -1490,19 +1564,73 @@ function onEditWorkPatternChange() {
   wrap.classList.toggle('hidden', wpEl.value !== 'SHIFT');
 }
 
+function syncEmpBulkBar() {
+  var bar = document.getElementById('emp-bulk-bar');
+  var cntEl = document.getElementById('emp-bulk-count');
+  var allChk = document.getElementById('emp-select-all');
+  if (cntEl) cntEl.textContent = String(empSelectedIds.size);
+  if (bar) bar.classList.toggle('hidden', empSelectedIds.size === 0);
+  if (allChk) {
+    var visSel = 0;
+    empVisibleIds.forEach(function(id) { if (empSelectedIds.has(id)) visSel++; });
+    allChk.checked = empVisibleIds.length > 0 && visSel === empVisibleIds.length;
+    allChk.indeterminate = visSel > 0 && visSel < empVisibleIds.length;
+  }
+}
+
+function toggleEmpSelect(empId, checked) {
+  if (checked) empSelectedIds.add(empId);
+  else empSelectedIds.delete(empId);
+  syncEmpBulkBar();
+}
+
+function toggleSelectAllVisibleEmployees(checked) {
+  empVisibleIds.forEach(function(id) {
+    if (checked) empSelectedIds.add(id);
+    else empSelectedIds.delete(id);
+  });
+  document.querySelectorAll('.emp-row-chk').forEach(function(cb) {
+    if (empVisibleIds.indexOf(cb.value) !== -1) cb.checked = checked;
+  });
+  syncEmpBulkBar();
+}
+
+function clearEmpSelection() {
+  empSelectedIds.clear();
+  document.querySelectorAll('.emp-row-chk').forEach(function(cb) { cb.checked = false; });
+  syncEmpBulkBar();
+}
+
 function renderEmployees() {
-  var q = (document.getElementById('search-emp').value || '').toLowerCase();
-  var locId = document.getElementById('filter-emp-loc').value;
+  var searchEl = document.getElementById('search-emp');
+  var statusEl = document.getElementById('filter-emp-status');
+  var locEl = document.getElementById('filter-emp-loc');
   var patFilterEl = document.getElementById('filter-emp-pattern');
+  var q = searchEl ? (searchEl.value || '').toLowerCase() : '';
+  var stFilter = statusEl ? statusEl.value : 'AKTIF';
+  var locId = locEl ? locEl.value : '';
   var patFilter = patFilterEl ? patFilterEl.value : '';
+
+  // Bersihkan ID yang sudah tidak ada di daftar karyawan
+  var validIds = new Set();
+  hrCache.employees.forEach(function(e) { validIds.add(e.id); });
+  empSelectedIds.forEach(function(id) { if (!validIds.has(id)) empSelectedIds.delete(id); });
+
+  empVisibleIds = [];
   var aktif = 0, html = '';
   hrCache.employees.forEach(function(e) {
-    if (e.status_kerja === 'AKTIF') aktif++;
+    var isAktif = e.status_kerja === 'AKTIF';
+    if (isAktif) aktif++;
+    if (stFilter === 'AKTIF' && !isAktif) return;
+    if (stFilter === 'NONAKTIF' && isAktif) return;
     if (locId && e.location_id !== locId) return;
     var empPattern = e.work_pattern || '5_HARI';
     if (patFilter && empPattern !== patFilter) return;
     var match = !q || (e.nama_lengkap || '').toLowerCase().indexOf(q) !== -1 || (e.nik_ktp || '').indexOf(q) !== -1 || (e.no_hp || '').indexOf(q) !== -1;
     if (!match) return;
+
+    empVisibleIds.push(e.id);
+    var isSel = empSelectedIds.has(e.id);
     var loc = e.hris_locations ? (esc(e.hris_locations.nama_lokasi) + ' (' + esc(e.hris_locations.kota) + ')') : '-';
     if (hasFeature('people_multi_lokasi')) {
       if (e.allow_all_locations) loc += ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">SEMUA</span>';
@@ -1512,26 +1640,108 @@ function renderEmployees() {
     var shiftTag = e.is_shift_24h ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300 whitespace-nowrap">24J</span>' : '';
     var faceTag = (hasFeature('people_face_rec') && e.face_rec_enabled === false) ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 whitespace-nowrap">Face OFF</span>' : '';
     var korlapTag = (typeof window.getEmpKorlapBadgeHtml === 'function') ? window.getEmpKorlapBadgeHtml(e) : '';
-    var korlapActionBtn = (e.is_korlap && typeof window.openKorlapMembersModal === 'function')
-      ? '<button onclick="window.openKorlapMembersModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30 hover:opacity-90 mr-1.5">Anggota</button>'
+    var korlapActionBtn = (isAktif && e.is_korlap && typeof window.openKorlapMembersModal === 'function')
+      ? '<button type="button" onclick="window.openKorlapMembersModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30 hover:opacity-90 mr-1.5">Anggota</button>'
       : '';
+    var statusToggleBtn = isAktif
+      ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', false)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90 ml-1.5">Nonaktifkan</button>'
+      : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', true)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:opacity-90 ml-1.5">Aktifkan Kembali</button>';
     var bankInfo = (e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + '<div class="text-[11px] font-mono text-slate-400">' + esc(e.no_rekening || '-') + '</div>') : '—';
-    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40' + (isSel ? ' bg-blue-50/50 dark:bg-blue-950/20' : '') + '">' +
+      '<td class="py-3 pl-4 pr-2 w-10"><input type="checkbox" class="emp-row-chk rounded border-slate-300 cursor-pointer" value="' + e.id + '" ' + (isSel ? 'checked' : '') + ' onchange="toggleEmpSelect(\'' + e.id + '\', this.checked)" /></td>' +
       '<td class="py-3 px-4 font-mono text-xs font-semibold">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
       '<td class="py-3 px-4"><div class="font-semibold">' + esc(e.nama_lengkap) + korlapTag + wpTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + loc + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400">' + esc(e.no_hp || '—') + '</td>' +
       '<td class="py-3 px-4 text-xs">' + bankInfo + '</td>' +
       '<td class="py-3 px-4">' + badgeStatus(e.status_kerja) + '</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap">' + korlapActionBtn + '<button onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button></td></tr>';
+      '<td class="py-3 px-4 text-right whitespace-nowrap">' + korlapActionBtn + '<button type="button" onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button>' + statusToggleBtn + '</td></tr>';
   });
-  document.getElementById('k-emp').textContent = aktif;
-  document.getElementById('emp-body').innerHTML = html || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada data karyawan.</td></tr>';
+  var kEmpEl = document.getElementById('k-emp');
+  if (kEmpEl) kEmpEl.textContent = aktif;
+  document.getElementById('emp-body').innerHTML = html || '<tr><td colspan="8" class="py-8 px-4 text-center text-slate-400">Tidak ada data karyawan untuk filter ini.</td></tr>';
+  syncEmpBulkBar();
 }
 
 function autoPinFromKtp() {
-  var ktp = document.getElementById('f-ktp').value.replace(/\D/g, '');
-  if (ktp.length >= 6) document.getElementById('f-pin').value = ktp.slice(-6);
+  var ktpEl = document.getElementById('f-ktp');
+  var pinEl = document.getElementById('f-pin');
+  if (!ktpEl || !pinEl) return;
+  var ktp = ktpEl.value.replace(/\D/g, '');
+  if (ktp.length >= 6) pinEl.value = ktp.slice(-6);
+}
+
+function openAddEmpModal() {
+  var locOpts = '<option value="">-- Pilih Lokasi --</option>' + hrCache.locations.map(function(l) {
+    return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+  }).join('');
+  var korlaps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && !!e.is_korlap; });
+  var korlapOpts = '<option value="">-- Belum Ada / Opsional --</option>' + korlaps.map(function(k) {
+    var ln = (k.hris_locations && k.hris_locations.nama_lokasi) ? k.hris_locations.nama_lokasi : '-';
+    return '<option value="' + k.id + '">' + esc(k.nama_lengkap) + ' (' + esc(ln) + ')</option>';
+  }).join('');
+
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">+ Tambah Karyawan Baru</h3><p class="text-xs text-slate-500 mt-0.5">Data langsung tersinkron dengan akun presensi &amp; BPJS.</p></div>' +
+      '<button type="button" onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
+    '</div>' +
+    '<form onsubmit="addEmployee(event)" class="space-y-4">' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">NIK KTP (Login) <span class="text-rose-600">*</span></label>' +
+          '<input id="f-ktp" placeholder="16 digit NIK KTP" oninput="autoPinFromKtp(); checkNikLengthWarning(\'f-ktp\',\'f-ktp-warn\')" required class="' + INP_CLS + ' font-mono" />' +
+          '<div id="f-ktp-warn" class="hidden mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300"></div>' +
+        '</div>' +
+        '<div><label class="' + LBL_CLS + '">No. KK</label><input id="f-kk" placeholder="3515..." class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nama Lengkap <span class="text-rose-600">*</span></label><input id="f-nama" placeholder="Nama sesuai KTP" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Tanggal Lahir</label><input type="date" id="f-lahir" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Kategori</label><select id="f-kat" class="' + INP_CLS + '"><option value="OS">OS</option><option value="INTERNAL">INTERNAL</option></select></div>' +
+        '<div><label class="' + LBL_CLS + '">Jabatan</label><input id="f-jab" list="dl-jabatan" placeholder="Pilih atau ketik jabatan..." class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Penempatan Utama</label><select id="f-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
+        '<div><label class="' + LBL_CLS + '">Korlap Penilai (Opsional)</label><select id="f-korlap" class="' + INP_CLS + '">' + korlapOpts + '</select></div>' +
+        '<div><label class="' + LBL_CLS + '">No. HP / WA</label><input id="f-hp" placeholder="08..." class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">PIN Login <span class="text-rose-600">*</span></label><input id="f-pin" placeholder="6 angka" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nama Bank</label>' + buildBankFieldHtml('f', '') + '</div>' +
+        '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="f-rek" placeholder="Nomor rekening gaji" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="f-alamat" placeholder="Alamat domisili / KTP" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Pola Kerja</label><select id="f-work-pattern" onchange="onAddWorkPatternChange()" class="' + INP_CLS + '"><option value="5_HARI" selected>5 Hari Kerja (Senin–Jumat)</option><option value="6_HARI">6 Hari Kerja (Senin–Sabtu)</option><option value="SHIFT">Shift / Security (Jadwal Dinamis / 24 Jam)</option></select></div>' +
+        '<div id="f-target-shift-wrap" class="hidden"><label class="' + LBL_CLS + '">Target Shift / Bulan (Opsional)</label><input type="number" id="f-target-shift" min="1" max="31" placeholder="Kosong = fleksibel (misal: 15)" class="' + INP_CLS + ' font-mono" /></div>' +
+      '</div>' +
+      '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700">' +
+        '<label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"><input type="checkbox" id="f-24h" class="rounded" /> Shift 24 Jam (Jaga / Security — batas shift aktif 28 jam)</label>' +
+      '</div>' +
+      '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Batal</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Karyawan</button>' +
+      '</div>' +
+    '</form>'
+  );
+}
+
+function openImportCsvModal() {
+  if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Sekali upload: Biodata (KTP, KK, Tgl Lahir, Alamat, HP, Bank, Rekening, Shift 24 Jam) + PIN otomatis + BPJS.</p></div>' +
+      '<button type="button" onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
+    '</div>' +
+    '<div class="space-y-4">' +
+      '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
+        '<div class="text-xs text-slate-600 dark:text-slate-300">Gunakan template resmi agar seluruh kolom terbaca otomatis.</div>' +
+        '<button type="button" onclick="downloadEmpTemplate()" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">⬇ Download Template CSV</button>' +
+      '</div>' +
+      '<div>' +
+        '<label class="' + LBL_CLS + '">Pilih File CSV</label>' +
+        '<input type="file" id="csv-file" accept=".csv" class="w-full text-xs text-slate-600 dark:text-slate-300 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-2 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-[#1D5BD6] dark:file:bg-blue-500/20 dark:file:text-blue-300 hover:file:bg-blue-100 cursor-pointer" />' +
+      '</div>' +
+      '<div id="import-status" class="text-xs font-semibold"></div>' +
+      '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Tutup</button>' +
+        '<button type="button" id="btn-import-csv" onclick="importEmpCSV()" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Import Sekarang</button>' +
+      '</div>' +
+    '</div>'
+  );
 }
 
 function addEmployee(e) {
@@ -1548,7 +1758,7 @@ function addEmployee(e) {
     nama_lengkap: document.getElementById('f-nama').value.trim(), tanggal_lahir: document.getElementById('f-lahir').value || null,
     kategori: document.getElementById('f-kat').value, jabatan: document.getElementById('f-jab').value.trim(),
     location_id: document.getElementById('f-loc').value || null, no_hp: document.getElementById('f-hp').value.trim(),
-    nama_bank: document.getElementById('f-bank').value.trim(), no_rekening: document.getElementById('f-rek').value.trim(),
+    nama_bank: readBankFieldValue('f'), no_rekening: document.getElementById('f-rek').value.trim(),
     alamat: document.getElementById('f-alamat').value.trim(), is_shift_24h: document.getElementById('f-24h').checked,
     work_pattern: workPattern,
     target_shift_days: targetShiftDays,
@@ -1558,8 +1768,7 @@ function addEmployee(e) {
     sb.from('hris_bpjs').insert([{ company_id: activeCompany.id, employee_id: r.data.id }]).then(function() {
       var pKorlap = (typeof window.onHrEmployeeAdded === 'function') ? window.onHrEmployeeAdded(r.data.id) : Promise.resolve();
       pKorlap.then(function() {
-        e.target.reset();
-        onAddWorkPatternChange();
+        closeModal();
         loadHrData();
         showToast('Karyawan berhasil ditambahkan');
       });
@@ -1571,6 +1780,7 @@ function openEmpModal(empId) {
   var e = hrCache.employees.find(function(x) { return x.id === empId; });
   if (!e) return;
   var curPattern = e.work_pattern || '5_HARI';
+  var isAktif = e.status_kerja === 'AKTIF';
   var extraArr = e.extra_location_ids || [];
   var locOpts = '<option value="">-- Belum Diatur --</option>' + hrCache.locations.map(function(l) {
     return '<option value="' + l.id + '" ' + (e.location_id === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
@@ -1598,16 +1808,24 @@ function openEmpModal(empId) {
 
   var korlapHtml = (typeof window.getEmpModalKorlapHtml === 'function') ? window.getEmpModalKorlapHtml(e) : '';
 
+  var toggleStatusBtn = isAktif
+    ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', false)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90">Nonaktifkan</button>'
+    : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', true)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">Aktifkan Kembali</button>';
+
   openModal(
-    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Biodata & Pengaturan Karyawan</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Biodata &amp; Pengaturan Karyawan</h3><button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
     '<form onsubmit="saveEmpModal(event,\'' + e.id + '\')" class="space-y-4">' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-        '<div><label class="' + LBL_CLS + '">NIK KTP (Login)</label><input id="me-ktp" value="' + esc(e.nik_ktp || '') + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">NIK KTP (Login)</label>' +
+          '<input id="me-ktp" value="' + esc(e.nik_ktp || '') + '" oninput="checkNikLengthWarning(\'me-ktp\',\'me-ktp-warn\')" required class="' + INP_CLS + ' font-mono" />' +
+          '<div id="me-ktp-warn" class="hidden mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300"></div>' +
+        '</div>' +
         '<div><label class="' + LBL_CLS + '">No. KK</label><input id="me-kk" value="' + esc(e.no_kk || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Nama Lengkap</label><input id="me-nama" value="' + esc(e.nama_lengkap || '') + '" required class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">No. HP / WA</label><input id="me-hp" value="' + esc(e.no_hp || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Kategori</label><select id="me-kat" class="' + INP_CLS + '"><option value="OS" ' + (e.kategori === 'OS' ? 'selected' : '') + '>OS</option><option value="INTERNAL" ' + (e.kategori === 'INTERNAL' ? 'selected' : '') + '>INTERNAL</option></select></div>' +
-        '<div><label class="' + LBL_CLS + '">Jabatan</label><input id="me-jab" value="' + esc(e.jabatan || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Jabatan</label><input id="me-jab" list="dl-jabatan" value="' + esc(e.jabatan || '') + '" placeholder="Pilih atau ketik jabatan..." class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Penempatan Utama</label><select id="me-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">Pola Kerja</label><select id="me-work-pattern" onchange="onEditWorkPatternChange()" class="' + INP_CLS + '"><option value="5_HARI" ' + (curPattern === '5_HARI' ? 'selected' : '') + '>5 Hari Kerja (Senin–Jumat)</option><option value="6_HARI" ' + (curPattern === '6_HARI' ? 'selected' : '') + '>6 Hari Kerja (Senin–Sabtu)</option><option value="SHIFT" ' + (curPattern === 'SHIFT' ? 'selected' : '') + '>Shift / Security (Jadwal Dinamis / 24 Jam)</option></select></div>' +
         '<div id="me-target-shift-wrap" class="' + (curPattern === 'SHIFT' ? '' : 'hidden') + ' sm:col-span-2 p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/40">' +
@@ -1615,8 +1833,8 @@ function openEmpModal(empId) {
           '<input type="number" id="me-target-shift" min="1" max="31" value="' + esc(e.target_shift_days || '') + '" placeholder="Kosong = fleksibel (skor mulai 5.00 dikurangi lupa pulang)" class="' + INP_CLS + ' font-mono" />' +
         '</div>' +
         '<div><label class="' + LBL_CLS + '">Tanggal Masuk</label><input type="date" id="me-masuk" value="' + esc(e.tanggal_masuk || '') + '" class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Status Kerja</label><select id="me-st" class="' + INP_CLS + '"><option value="AKTIF" ' + (e.status_kerja === 'AKTIF' ? 'selected' : '') + '>AKTIF</option><option value="RESIGN" ' + (e.status_kerja === 'RESIGN' ? 'selected' : '') + '>RESIGN</option><option value="HABIS_KONTRAK" ' + (e.status_kerja === 'HABIS_KONTRAK' ? 'selected' : '') + '>HABIS_KONTRAK</option></select></div>' +
-        '<div><label class="' + LBL_CLS + '">Nama Bank</label><input id="me-bank" value="' + esc(e.nama_bank || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Status Kerja</label><select id="me-st" class="' + INP_CLS + '"><option value="AKTIF" ' + (e.status_kerja === 'AKTIF' ? 'selected' : '') + '>AKTIF</option><option value="NONAKTIF" ' + (e.status_kerja === 'NONAKTIF' ? 'selected' : '') + '>NONAKTIF</option><option value="RESIGN" ' + (e.status_kerja === 'RESIGN' ? 'selected' : '') + '>RESIGN</option><option value="HABIS_KONTRAK" ' + (e.status_kerja === 'HABIS_KONTRAK' ? 'selected' : '') + '>HABIS_KONTRAK</option></select></div>' +
+        '<div><label class="' + LBL_CLS + '">Nama Bank</label>' + buildBankFieldHtml('me', e.nama_bank || '') + '</div>' +
         '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="me-rek" value="' + esc(e.no_rekening || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Tanggal Lahir</label><input type="date" id="me-lahir" value="' + esc(e.tanggal_lahir || '') + '" class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="me-alamat" value="' + esc(e.alamat || '') + '" class="' + INP_CLS + '" /></div>' +
@@ -1624,14 +1842,16 @@ function openEmpModal(empId) {
       '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700"><label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="me-24h" ' + (e.is_shift_24h ? 'checked' : '') + ' /> Shift 24 Jam (Jaga / Security — batas shift aktif 28 jam)</label></div>' +
       korlapHtml + faceHtml + multiLocHtml +
       '<div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
-        '<div class="flex gap-2">' +
-          '<button type="button" onclick="resetEmpPin(\'' + e.id + '\',\'' + esc(e.nik_ktp || e.nik_karyawan) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700">↻ Reset PIN</button>' +
-          '<button type="button" onclick="deleteEmployee(\'' + e.id + '\')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">Hapus Permanen</button>' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+          '<button type="button" onclick="resetEmpPin(\'' + e.id + '\',\'' + esc(e.nik_ktp || e.nik_karyawan) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Reset PIN</button>' +
+          toggleStatusBtn +
+          '<button type="button" onclick="deleteEmployee(\'' + e.id + '\')" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hapus baris permanen beserta seluruh riwayat">Hapus Permanen</button>' +
         '</div>' +
         '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Perubahan</button>' +
       '</div>' +
     '</form>'
   );
+  checkNikLengthWarning('me-ktp', 'me-ktp-warn');
 }
 
 function saveEmpModal(ev, id) {
@@ -1657,7 +1877,7 @@ function saveEmpModal(ev, id) {
     work_pattern: wpVal,
     target_shift_days: targetShiftVal,
     tanggal_masuk: document.getElementById('me-masuk').value || null,
-    nama_bank: document.getElementById('me-bank').value.trim(),
+    nama_bank: readBankFieldValue('me'),
     no_rekening: document.getElementById('me-rek').value.trim(),
     tanggal_lahir: document.getElementById('me-lahir').value || null,
     alamat: document.getElementById('me-alamat').value.trim(),
@@ -1691,6 +1911,203 @@ function saveEmpModal(ev, id) {
   });
 }
 
+function toggleEmployeeActiveStatus(id, activate) {
+  var e = hrCache.employees.find(function(x) { return x.id === id; });
+  var nm = e ? e.nama_lengkap : 'karyawan ini';
+  var msg = activate
+    ? ('Aktifkan kembali "' + nm + '"?')
+    : ('Nonaktifkan "' + nm + '"?\nData presensi & riwayat evaluasi tetap tersimpan aman (tidak dihapus permanen).');
+  if (!confirm(msg)) return;
+  var payload = activate
+    ? { status_kerja: 'AKTIF', tanggal_keluar: null }
+    : { status_kerja: 'NONAKTIF', tanggal_keluar: getTodayWIB() };
+  sb.from('hris_employees').update(payload).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+    if (r.error) { showToast(r.error.message, true); return; }
+    empSelectedIds.delete(id);
+    function done(toastMsg) {
+      closeModal();
+      loadHrData();
+      showToast(toastMsg);
+    }
+    if (!activate && hasFeature('people_bpjs')) {
+      sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).eq('employee_id', id).eq('company_id', activeCompany.id).then(function() {
+        done(nm + ' dinonaktifkan & status BPJS ditandai perlu nonaktif');
+      });
+    } else {
+      done(activate ? (nm + ' diaktifkan kembali') : (nm + ' dinonaktifkan'));
+    }
+  });
+}
+
+// ===== BULK ACTION MASTER KARYAWAN =====
+function openBulkKorlapModal() {
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  var korlaps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && !!e.is_korlap; });
+  var opts1 = '<option value="">-- Kosongkan / Hapus Semua Korlap --</option>' + korlaps.map(function(k) {
+    var ln = (k.hris_locations && k.hris_locations.nama_lokasi) ? k.hris_locations.nama_lokasi : '-';
+    return '<option value="' + k.id + '">' + esc(k.nama_lengkap) + ' (' + esc(ln) + ')</option>';
+  }).join('');
+  var opts2 = '<option value="">-- Tidak Ada --</option>' + korlaps.map(function(k) {
+    var ln = (k.hris_locations && k.hris_locations.nama_lokasi) ? k.hris_locations.nama_lokasi : '-';
+    return '<option value="' + k.id + '">' + esc(k.nama_lengkap) + ' (' + esc(ln) + ')</option>';
+  }).join('');
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<h3 class="text-base font-bold text-[#0F2942] dark:text-white">Atur / Pindah Korlap Massal</h3>' +
+      '<button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+    '</div>' +
+    '<form onsubmit="applyBulkKorlap(event)" class="space-y-4">' +
+      '<p class="text-xs text-slate-600 dark:text-slate-300">Berlaku untuk <b>' + ids.length + ' karyawan</b> terpilih. Pengaturan ini mengganti daftar Korlap penilai mereka (maksimal 2 Korlap; penugasan ke diri sendiri dilewati otomatis).</p>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        '<div><label class="' + LBL_CLS + '">Korlap Penilai 1</label><select id="bk-korlap-1" class="' + INP_CLS + '">' + opts1 + '</select></div>' +
+        '<div><label class="' + LBL_CLS + '">Korlap Penilai 2 (Opsional)</label><select id="bk-korlap-2" class="' + INP_CLS + '">' + opts2 + '</select></div>' +
+      '</div>' +
+      '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0D9488] hover:bg-teal-700 text-white">Simpan Korlap</button>' +
+      '</div>' +
+    '</form>'
+  );
+}
+
+function applyBulkKorlap(ev) {
+  ev.preventDefault();
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  var k1 = (document.getElementById('bk-korlap-1') || {}).value || '';
+  var k2 = (document.getElementById('bk-korlap-2') || {}).value || '';
+  var desired = [];
+  if (k1) desired.push(k1);
+  if (k2 && desired.indexOf(k2) === -1) desired.push(k2);
+
+  var cid = activeCompany.id;
+  sb.from('os_korlap_members').delete().eq('company_id', cid).in('member_id', ids).then(function(delRes) {
+    if (delRes.error) { showToast('Gagal memperbarui Korlap: ' + delRes.error.message, true); return; }
+    var rows = [];
+    ids.forEach(function(empId) {
+      desired.forEach(function(kid) {
+        if (kid && kid !== empId) rows.push({ company_id: cid, korlap_id: kid, member_id: empId });
+      });
+    });
+    var pIns = rows.length ? sb.from('os_korlap_members').insert(rows) : Promise.resolve({ error: null });
+    pIns.then(function(insRes) {
+      if (insRes && insRes.error) { showToast('Gagal menyimpan Korlap: ' + insRes.error.message, true); return; }
+      clearEmpSelection();
+      closeModal();
+      loadHrData();
+      showToast(desired.length ? ('Korlap diperbarui untuk ' + ids.length + ' karyawan') : ('Korlap dikosongkan untuk ' + ids.length + ' karyawan'));
+    });
+  });
+}
+
+function openBulkPatternModal() {
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<h3 class="text-base font-bold text-[#0F2942] dark:text-white">Ubah Pola Kerja Massal</h3>' +
+      '<button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+    '</div>' +
+    '<form onsubmit="applyBulkPattern(event)" class="space-y-4">' +
+      '<p class="text-xs text-slate-600 dark:text-slate-300">Terapkan pola kerja baru ke <b>' + ids.length + ' karyawan</b> terpilih.</p>' +
+      '<div><label class="' + LBL_CLS + '">Pola Kerja Baru</label><select id="bp-pattern" onchange="onBulkPatternChange()" class="' + INP_CLS + '"><option value="5_HARI">5 Hari Kerja (Senin–Jumat)</option><option value="6_HARI">6 Hari Kerja (Senin–Sabtu)</option><option value="SHIFT">Shift / Security (Jadwal Dinamis / 24 Jam)</option></select></div>' +
+      '<div id="bp-shift-wrap" class="hidden space-y-3 p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/40">' +
+        '<div><label class="' + LBL_CLS + '">Target Shift / Bulan (Opsional)</label><input type="number" id="bp-target-shift" min="1" max="31" placeholder="Kosong = fleksibel (misal: 15)" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<label class="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"><input type="checkbox" id="bp-24h" class="rounded" /> Sekaligus aktifkan mode Shift 24 Jam</label>' +
+      '</div>' +
+      '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Terapkan Pola</button>' +
+      '</div>' +
+    '</form>'
+  );
+}
+
+function onBulkPatternChange() {
+  var p = document.getElementById('bp-pattern');
+  var w = document.getElementById('bp-shift-wrap');
+  if (p && w) w.classList.toggle('hidden', p.value !== 'SHIFT');
+}
+
+function applyBulkPattern(ev) {
+  ev.preventDefault();
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  var wp = document.getElementById('bp-pattern').value;
+  var payload = { work_pattern: wp, target_shift_days: null };
+  if (wp === 'SHIFT') {
+    var ts = parseInt((document.getElementById('bp-target-shift') || {}).value, 10);
+    if (!isNaN(ts) && ts > 0 && ts <= 31) payload.target_shift_days = ts;
+    var chk24 = document.getElementById('bp-24h');
+    if (chk24 && chk24.checked) payload.is_shift_24h = true;
+  }
+  sb.from('hris_employees').update(payload).in('id', ids).eq('company_id', activeCompany.id).then(function(r) {
+    if (r.error) { showToast(r.error.message, true); return; }
+    clearEmpSelection();
+    closeModal();
+    loadHrData();
+    showToast('Pola kerja ' + ids.length + ' karyawan berhasil diperbarui');
+  });
+}
+
+function openBulkLocationModal() {
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  var opts = '<option value="">-- Pilih Lokasi Tujuan --</option>' + hrCache.locations.map(function(l) {
+    return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+  }).join('');
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<h3 class="text-base font-bold text-[#0F2942] dark:text-white">Pindah Lokasi Penempatan Massal</h3>' +
+      '<button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+    '</div>' +
+    '<form onsubmit="applyBulkLocation(event)" class="space-y-4">' +
+      '<p class="text-xs text-slate-600 dark:text-slate-300">Pindahkan penempatan utama untuk <b>' + ids.length + ' karyawan</b> terpilih.</p>' +
+      '<div><label class="' + LBL_CLS + '">Lokasi Penempatan Baru <span class="text-rose-600">*</span></label><select id="bl-loc" required class="' + INP_CLS + '">' + opts + '</select></div>' +
+      '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Pindahkan Lokasi</button>' +
+      '</div>' +
+    '</form>'
+  );
+}
+
+function applyBulkLocation(ev) {
+  ev.preventDefault();
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  var locId = document.getElementById('bl-loc').value;
+  if (!locId) { showToast('Pilih lokasi penempatan terlebih dahulu.', true); return; }
+  sb.from('hris_employees').update({ location_id: locId }).in('id', ids).eq('company_id', activeCompany.id).then(function(r) {
+    if (r.error) { showToast(r.error.message, true); return; }
+    clearEmpSelection();
+    closeModal();
+    loadHrData();
+    showToast('Lokasi penempatan ' + ids.length + ' karyawan diperbarui');
+  });
+}
+
+function bulkDeactivateEmployees() {
+  var ids = Array.from(empSelectedIds);
+  if (!ids.length) return;
+  if (!confirm('Nonaktifkan ' + ids.length + ' karyawan terpilih?\nData presensi & riwayat evaluasi mereka tetap tersimpan aman (tidak dihapus permanen).')) return;
+  var cid = activeCompany.id;
+  sb.from('hris_employees').update({ status_kerja: 'NONAKTIF', tanggal_keluar: getTodayWIB() }).in('id', ids).eq('company_id', cid).then(function(r) {
+    if (r.error) { showToast(r.error.message, true); return; }
+    function done() {
+      clearEmpSelection();
+      loadHrData();
+      showToast(ids.length + ' karyawan berhasil dinonaktifkan');
+    }
+    if (hasFeature('people_bpjs')) {
+      sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).in('employee_id', ids).eq('company_id', cid).then(done);
+    } else {
+      done();
+    }
+  });
+}
+
 function resetEmpFace(id) {
   if (!confirm('Hapus data wajah tersimpan agar terekam ulang saat selfie berikutnya?')) return;
   sb.from('hris_employees').update({ face_descriptor: null }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
@@ -1711,7 +2128,7 @@ function resetEmpPin(id, nik) {
 
 function deleteEmployee(id) {
   var e = hrCache.employees.find(function(x) { return x.id === id; });
-  if (!confirm('Hapus permanen "' + (e ? e.nama_lengkap : 'karyawan ini') + '" beserta seluruh riwayat presensi & BPJS-nya?')) return;
+  if (!confirm('Hapus permanen "' + (e ? e.nama_lengkap : 'karyawan ini') + '" beserta seluruh riwayat presensi & BPJS-nya? (Gunakan "Nonaktifkan" jika ingin mempertahankan riwayat)')) return;
   var cid = activeCompany.id;
   Promise.all([
     sb.from('hris_attendance').delete().eq('employee_id', id).eq('company_id', cid),
@@ -1721,7 +2138,7 @@ function deleteEmployee(id) {
     return sb.from('hris_employees').delete().eq('id', id).eq('company_id', cid);
   }).then(function(r) {
     if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-    else { closeModal(); loadHrData(); showToast('Karyawan dihapus permanen'); }
+    else { empSelectedIds.delete(id); closeModal(); loadHrData(); showToast('Karyawan dihapus permanen'); }
   });
 }
 
@@ -1812,10 +2229,14 @@ function importEmpCSV() {
         return { company_id: activeCompany.id, employee_id: emp.id, no_jkn: m.no_jkn || null, faskes_tk1: m.faskes_tk1 || null, status_jkn: m.no_jkn ? 'AKTIF' : 'BELUM_DAFTAR', no_kpj: m.no_kpj || null, status_kpj: m.no_kpj ? 'AKTIF' : 'BELUM_DAFTAR' };
       });
       sb.from('hris_bpjs').upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true }).then(function() {
-        btn.disabled = false; btn.textContent = 'Import Sekarang';
-        document.getElementById('csv-file').value = '';
-        st.className = 'text-xs font-semibold mt-2 text-emerald-600'; st.textContent = '✓ Berhasil import ' + empRows.length + ' karyawan lengkap!';
+        var btnNow = document.getElementById('btn-import-csv');
+        if (btnNow) { btnNow.disabled = false; btnNow.textContent = 'Import Sekarang'; }
+        var csvEl = document.getElementById('csv-file');
+        if (csvEl) csvEl.value = '';
+        var stNow = document.getElementById('import-status');
+        if (stNow) { stNow.className = 'text-xs font-semibold mt-2 text-emerald-600'; stNow.textContent = '✓ Berhasil import ' + empRows.length + ' karyawan lengkap!'; }
         loadHrData();
+        showToast('Berhasil import ' + empRows.length + ' karyawan');
       });
     });
   };
@@ -1825,9 +2246,12 @@ function importEmpCSV() {
 // ===== 06 / LOKASI PENEMPATAN =====
 function renderLocations() {
   var opts = hrCache.locations.map(function(l) { return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>'; }).join('');
-  document.getElementById('f-loc').innerHTML = '<option value="">-- Pilih Lokasi --</option>' + opts;
+  var fLoc = document.getElementById('f-loc');
+  if (fLoc) fLoc.innerHTML = '<option value="">-- Pilih Lokasi --</option>' + opts;
   ['filter-pres-loc', 'filter-recap-loc', 'filter-bpjs-loc', 'filter-emp-loc'].forEach(function(id) {
-    var el = document.getElementById(id), cur = el.value;
+    var el = document.getElementById(id);
+    if (!el) return;
+    var cur = el.value;
     el.innerHTML = '<option value="">Semua Lokasi</option>' + opts;
     el.value = cur;
   });
