@@ -34,50 +34,50 @@
     if (state.stylesInjected || document.getElementById('korlap-eval-style')) return;
     state.stylesInjected = true;
     var css = [
-      '.ke-sticky-banner{position:sticky;top:0;z-index:45;background:#DC2626;color:#FFF;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 14px rgba(220,38,38,.28);}',
-      '.ke-sticky-banner strong{font-size:13px;display:block;line-height:1.25;}',
-      '.ke-sticky-banner span{font-size:11px;opacity:.92;display:block;margin-top:2px;}',
-      '.ke-sticky-btn{background:#FFF;color:#B91C1C;font-size:12px;font-weight:800;padding:8px 12px;border-radius:8px;white-space:nowrap;flex-shrink:0;}',
-      '.ke-menu-btn{width:100%;padding:14px;font-size:15px;font-weight:800;margin-bottom:10px;background:#FFF;border:1.5px solid #E5E7EB;border-radius:12px;color:#111827;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;}',
-      '.ke-menu-btn.ke-has-pending{border-color:#FCA5A5;background:#FEF2F2;}',
-      '.ke-badge-red{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:#DC2626;color:#FFF;font-size:11px;font-weight:900;font-variant-numeric:tabular-nums;}',
-      '.ke-badge-ok{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800;}',
-      '.ke-panel{background:#FFF;border:2px solid #E5E7EB;border-radius:14px;padding:14px;margin-bottom:14px;}',
-      '.ke-fb-card{background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:14px;padding:13px 14px;margin-bottom:12px;}',
+      '.ke-sticky-banner{position:sticky;top:0;z-index:45;background:#E11D48;color:#FFFFFF;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #BE123C;}',
+      '.ke-sticky-banner strong{font-size:14px;font-weight:800;display:block;line-height:1.3;}',
+      '.ke-sticky-banner span{font-size:12px;opacity:.95;display:block;margin-top:2px;}',
+      '.ke-sticky-btn{background:#FFFFFF;color:#BE123C;font-size:14px;font-weight:800;min-height:44px;padding:10px 14px;border-radius:12px;white-space:nowrap;flex-shrink:0;}',
+      '.ke-menu-btn{width:100%;min-height:54px;padding:14px 16px;font-size:15px;font-weight:700;margin-bottom:10px;background:#FFFFFF;border:1.5px solid #E2E8F0;border-radius:12px;color:#0F2942;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;box-shadow:0 1px 2px rgba(15,41,66,.03);}',
+      '.ke-menu-btn.ke-has-pending{border-color:#FDA4AF;background:#FFF1F2;}',
+      '.ke-badge-red{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 8px;border-radius:9999px;background:#E11D48;color:#FFFFFF;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;}',
+      '.ke-badge-ok{display:inline-flex;align-items:center;padding:4px 10px;border-radius:9999px;background:#D1FAE5;color:#065F46;font-size:12px;font-weight:700;}',
+      '.ke-panel{background:#FFFFFF;border:1.5px solid #E2E8F0;border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 1px 4px rgba(15,41,66,.04);}',
+      '.ke-fb-card{background:#FFFFFF;border:1.5px solid #CBD5E1;border-left:4px solid #0D9488;border-radius:16px;padding:15px 16px;margin-bottom:14px;box-shadow:0 1px 4px rgba(15,41,66,.04);}',
       '.ke-fb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;}',
-      '.ke-fb-pill{display:inline-block;padding:2px 7px;border-radius:999px;background:#EEF2FF;color:#4338CA;font-size:10px;font-weight:800;letter-spacing:.02em;}',
-      '.ke-fb-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;background:#FFF;border:1px solid #E2E8F0;border-radius:10px;margin-top:7px;}',
-      '.ke-fb-row.done{background:#F0FDF4;border-color:#BBF7D0;}',
-      '.ke-fb-btn{padding:7px 11px;border-radius:8px;font-size:12px;font-weight:800;white-space:nowrap;flex-shrink:0;background:#0F172A;color:#FFF;}',
-      '.ke-fb-btn.done{background:#FFF;color:#166534;border:1px solid #86EFAC;}',
-      '.ke-prog-wrap{background:#F3F4F6;height:7px;border-radius:999px;overflow:hidden;margin:8px 0 12px;}',
-      '.ke-prog-bar{background:#16A34A;height:100%;transition:width .25s ease;}',
-      '.ke-tabs{display:flex;gap:6px;margin-bottom:10px;}',
-      '.ke-tab{flex:1;padding:7px 8px;border-radius:8px;font-size:12px;font-weight:700;background:#F3F4F6;color:#4B5563;text-align:center;}',
-      '.ke-tab.active{background:#111827;color:#FFF;}',
-      '.ke-member-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 10px;border:1px solid #E5E7EB;border-radius:10px;margin-bottom:8px;background:#FAFAFA;}',
-      '.ke-member-row.done{background:#F0FDF4;border-color:#BBF7D0;}',
-      '.ke-btn-rate{padding:8px 12px;border-radius:8px;font-size:12px;font-weight:800;white-space:nowrap;flex-shrink:0;}',
-      '.ke-btn-rate.pending{background:#DC2626;color:#FFF;}',
-      '.ke-btn-rate.done{background:#FFF;color:#166534;border:1px solid #86EFAC;}',
-      '.ke-modal-bg{position:fixed;inset:0;z-index:998;background:rgba(15,23,42,.72);display:flex;align-items:flex-end;justify-content:center;padding:0;}',
+      '.ke-fb-pill{display:inline-block;padding:4px 10px;border-radius:9999px;background:#CCFBF1;color:#115E59;font-size:11px;font-weight:800;letter-spacing:.02em;}',
+      '.ke-fb-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 12px;background:#F7F9FC;border:1px solid #E2E8F0;border-radius:12px;margin-top:8px;}',
+      '.ke-fb-row.done{background:#ECFDF5;border-color:#A7F3D0;}',
+      '.ke-fb-btn{min-height:44px;padding:10px 14px;border-radius:12px;font-size:14px;font-weight:700;white-space:nowrap;flex-shrink:0;background:#1D5BD6;color:#FFFFFF;}',
+      '.ke-fb-btn.done{background:#FFFFFF;color:#065F46;border:1.5px solid #6EE7B7;}',
+      '.ke-prog-wrap{background:#E2E8F0;height:8px;border-radius:9999px;overflow:hidden;margin:8px 0 14px;}',
+      '.ke-prog-bar{background:#059669;height:100%;transition:width .25s ease;}',
+      '.ke-tabs{display:flex;gap:8px;margin-bottom:12px;}',
+      '.ke-tab{flex:1;min-height:42px;padding:8px 10px;border-radius:12px;font-size:13px;font-weight:700;background:#F1F5F9;color:#475569;text-align:center;}',
+      '.ke-tab.active{background:#0F2942;color:#FFFFFF;}',
+      '.ke-member-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border:1px solid #E2E8F0;border-radius:12px;margin-bottom:8px;background:#F7F9FC;}',
+      '.ke-member-row.done{background:#ECFDF5;border-color:#A7F3D0;}',
+      '.ke-btn-rate{min-height:44px;padding:10px 14px;border-radius:12px;font-size:14px;font-weight:800;white-space:nowrap;flex-shrink:0;}',
+      '.ke-btn-rate.pending{background:#1D5BD6;color:#FFFFFF;}',
+      '.ke-btn-rate.done{background:#FFFFFF;color:#065F46;border:1.5px solid #6EE7B7;}',
+      '.ke-modal-bg{position:fixed;inset:0;z-index:998;background:rgba(15,41,66,.78);display:flex;align-items:flex-end;justify-content:center;padding:0;}',
       '@media(min-width:520px){.ke-modal-bg{align-items:center;padding:16px;}}',
-      '.ke-modal-card{width:100%;max-width:460px;max-height:92vh;overflow-y:auto;background:#FFF;color:#111827;border-radius:18px 18px 0 0;padding:18px 16px 24px;box-shadow:0 16px 40px rgba(0,0,0,.3);}',
-      '@media(min-width:520px){.ke-modal-card{border-radius:18px;}}',
-      '.ke-ind-box{margin-bottom:13px;}',
-      '.ke-ind-title{font-size:13px;font-weight:800;color:#111827;}',
-      '.ke-ind-hint{font-size:11px;color:#6B7280;margin:2px 0 7px;}',
-      '.ke-score-row{display:flex;gap:7px;}',
-      '.ke-score-btn{flex:1;padding:12px 0;border-radius:10px;border:1.5px solid #D1D5DB;background:#F9FAFB;color:#374151;font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;}',
-      '.ke-score-btn.s-1,.ke-score-btn.s-2{background:#DC2626;border-color:#DC2626;color:#FFF;}',
-      '.ke-score-btn.s-3{background:#D97706;border-color:#D97706;color:#FFF;}',
-      '.ke-score-btn.s-4{background:#111827;border-color:#111827;color:#FFF;}',
-      '.ke-score-btn.s-5{background:#16A34A;border-color:#16A34A;color:#FFF;}',
-      '.ke-textarea{width:100%;padding:10px 12px;border:1.5px solid #D1D5DB;border-radius:10px;font-family:inherit;font-size:14px;resize:vertical;min-height:68px;}',
-      '.ke-textarea.req-missing{border-color:#DC2626;background:#FEF2F2;}',
-      '.ke-note-warn{font-size:11px;font-weight:700;color:#B91C1C;margin-top:4px;}',
-      '.ke-popup-bg{position:fixed;inset:0;z-index:1000;background:rgba(15,23,42,.75);display:flex;align-items:center;justify-content:center;padding:18px;}',
-      '.ke-popup-card{width:100%;max-width:360px;background:#FFF;border-radius:18px;padding:22px 18px;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.3);}'
+      '.ke-modal-card{width:100%;max-width:460px;max-height:92vh;overflow-y:auto;background:#FFFFFF;color:#0F2942;border-radius:18px 18px 0 0;padding:20px 16px 24px;box-shadow:0 12px 32px rgba(15,41,66,.26);}',
+      '@media(min-width:520px){.ke-modal-card{border-radius:16px;}}',
+      '.ke-ind-box{margin-bottom:16px;}',
+      '.ke-ind-title{font-size:15px;font-weight:800;color:#0F2942;}',
+      '.ke-ind-hint{font-size:13px;color:#475569;margin:2px 0 8px;line-height:1.4;}',
+      '.ke-score-row{display:flex;gap:8px;}',
+      '.ke-score-btn{flex:1;min-height:50px;padding:12px 0;border-radius:12px;border:1.5px solid #CBD5E1;background:#F7F9FC;color:#0F2942;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;}',
+      '.ke-score-btn.s-1,.ke-score-btn.s-2{background:#E11D48;border-color:#E11D48;color:#FFFFFF;}',
+      '.ke-score-btn.s-3{background:#D97706;border-color:#D97706;color:#FFFFFF;}',
+      '.ke-score-btn.s-4{background:#1D5BD6;border-color:#1D5BD6;color:#FFFFFF;}',
+      '.ke-score-btn.s-5{background:#059669;border-color:#059669;color:#FFFFFF;}',
+      '.ke-textarea{width:100%;padding:12px 14px;border:1.5px solid #CBD5E1;border-radius:12px;font-family:inherit;font-size:15px;color:#0F2942;resize:vertical;min-height:76px;}',
+      '.ke-textarea.req-missing{border-color:#E11D48;background:#FFF1F2;}',
+      '.ke-note-warn{font-size:13px;font-weight:700;color:#BE123C;margin-top:5px;}',
+      '.ke-popup-bg{position:fixed;inset:0;z-index:1000;background:rgba(15,41,66,.80);display:flex;align-items:center;justify-content:center;padding:18px;}',
+      '.ke-popup-card{width:100%;max-width:360px;background:#FFFFFF;border-radius:16px;padding:24px 20px;text-align:center;border:1px solid #E2E8F0;box-shadow:0 12px 32px rgba(15,41,66,.26);}'
     ].join('');
     var s = document.createElement('style');
     s.id = 'korlap-eval-style';
@@ -357,28 +357,28 @@
     root.innerHTML =
       '<div class="ke-modal-bg" onclick="if(event.target===this) window._keCloseForm()">' +
         '<div class="ke-modal-card">' +
-          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid #E5E7EB;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid #E2E8F0;">' +
             '<div>' +
-              '<div style="font-size:11px;font-weight:800;color:' + (isAnon ? '#4338CA' : '#6B7280') + ';text-transform:uppercase;">' + esc(m.kicker) + '</div>' +
-              '<div style="font-size:17px;font-weight:900;margin-top:2px;">' + esc(m.targetName) + '</div>' +
-              '<div style="font-size:12px;color:#6B7280;">' + esc(m.targetSub) + '</div>' +
+              '<div style="font-size:12px;font-weight:800;color:' + (isAnon ? '#0D9488' : '#1D5BD6') + ';text-transform:uppercase;">' + esc(m.kicker) + '</div>' +
+              '<div style="font-size:18px;font-weight:800;color:#0F2942;margin-top:2px;">' + esc(m.targetName) + '</div>' +
+              '<div style="font-size:14px;color:#475569;">' + esc(m.targetSub) + '</div>' +
             '</div>' +
-            '<button type="button" onclick="window._keCloseForm()" style="background:#F3F4F6;color:#374151;width:32px;height:32px;border-radius:8px;font-weight:800;flex-shrink:0;">✕</button>' +
+            '<button type="button" onclick="window._keCloseForm()" style="background:#F1F5F9;color:#0F2942;min-height:40px;padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;flex-shrink:0;">Tutup</button>' +
           '</div>' +
-          (isAnon ? '<div style="font-size:11px;color:#3730A3;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;padding:7px 10px;margin-bottom:10px;">🔒 <b>Anonim:</b> Nama Anda tidak akan ditampilkan ke Korlap.</div>' : '') +
-          '<div style="font-size:11px;color:#4B5563;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;padding:7px 10px;margin-bottom:12px;">' +
+          (isAnon ? '<div style="font-size:13px;color:#115E59;background:#F0FDFA;border:1px solid #99F6E4;border-radius:12px;padding:10px 12px;margin-bottom:12px;">🔒 <b>Anonim:</b> Nama Anda tidak akan ditampilkan ke Korlap.</div>' : '') +
+          '<div style="font-size:13px;color:#475569;background:#F7F9FC;border:1px solid #E2E8F0;border-radius:12px;padding:9px 12px;margin-bottom:14px;">' +
             'Skala: <b>1</b> Sangat Kurang • <b>2</b> Kurang • <b>3</b> Cukup • <b>4</b> Baik • <b>5</b> Sangat Baik' +
           '</div>' +
-          '<div id="ke-form-err" class="alert alert-err hidden" style="margin-bottom:12px;font-size:13px;"></div>' +
+          '<div id="ke-form-err" class="alert alert-err hidden" style="margin-bottom:12px;font-size:14px;"></div>' +
           indsHtml +
           '<div style="margin-top:10px;">' +
-            '<label>Catatan Singkat ' + (reqNote ? '<span style="color:#DC2626;">(WAJIB karena ada skor 1, 2, atau 5)</span>' : '(Opsional)') + '</label>' +
+            '<label>Catatan Singkat ' + (reqNote ? '<span style="color:#E11D48;">(WAJIB karena ada skor 1, 2, atau 5)</span>' : '(Opsional)') + '</label>' +
             '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan masukan atau alasan singkat...">' + esc(m.notes || '') + '</textarea>' +
             (reqNote ? '<div class="ke-note-warn">Wajib mengisi minimal 3 karakter untuk skor 1, 2, atau 5.</div>' : '') +
           '</div>' +
-          '<div style="display:flex;gap:8px;margin-top:16px;">' +
-            '<button type="button" onclick="window._keCloseForm()" style="flex:1;padding:13px;border-radius:10px;background:#F3F4F6;color:#374151;font-weight:800;font-size:14px;">Batal</button>' +
-            '<button type="button" id="ke-btn-save" onclick="window._keSubmitForm()" style="flex:2;padding:13px;border-radius:10px;background:#111827;color:#FFF;font-weight:800;font-size:14px;">' + (isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN') + '</button>' +
+          '<div style="display:flex;gap:10px;margin-top:18px;">' +
+            '<button type="button" onclick="window._keCloseForm()" style="flex:1;min-height:52px;padding:12px;border-radius:12px;background:#F1F5F9;color:#0F2942;font-weight:700;font-size:15px;">Batal</button>' +
+            '<button type="button" id="ke-btn-save" onclick="window._keSubmitForm()" style="flex:2;min-height:52px;padding:12px;border-radius:12px;background:#1D5BD6;color:#FFFFFF;font-weight:800;font-size:15px;">' + (isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN') + '</button>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -392,11 +392,11 @@
     root.innerHTML =
       '<div class="ke-popup-bg">' +
         '<div class="ke-popup-card">' +
-          '<div style="width:52px;height:52px;border-radius:14px;background:#FEE2E2;color:#DC2626;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;">!</div>' +
-          '<div style="font-size:17px;font-weight:900;color:#111827;">Pengingat Penilaian Korlap</div>' +
-          '<p style="font-size:13px;color:#4B5563;line-height:1.5;margin:8px 0 18px;">Presensi pulang Anda sudah tercatat. Masih ada <b>' + d.pending_count + ' anggota</b> yang belum Anda nilai pada periode aktif.</p>' +
-          '<button type="button" onclick="window._keOpenPanelFromReminder()" style="width:100%;padding:13px;border-radius:10px;background:#DC2626;color:#FFF;font-size:14px;font-weight:800;margin-bottom:8px;">Isi Penilaian Sekarang</button>' +
-          '<button type="button" onclick="window._keDismissPopup()" style="width:100%;padding:11px;border-radius:10px;background:#F3F4F6;color:#374151;font-size:13px;font-weight:700;">Nanti Saja</button>' +
+          '<div style="width:54px;height:54px;border-radius:14px;background:#FFE4E6;color:#E11D48;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">!</div>' +
+          '<div style="font-size:18px;font-weight:800;color:#0F2942;">Pengingat Penilaian Korlap</div>' +
+          '<p style="font-size:14px;color:#475569;line-height:1.5;margin:8px 0 20px;">Presensi pulang Anda sudah tercatat. Masih ada <b>' + d.pending_count + ' anggota</b> yang belum Anda nilai pada periode aktif.</p>' +
+          '<button type="button" onclick="window._keOpenPanelFromReminder()" style="width:100%;min-height:52px;padding:13px;border-radius:12px;background:#E11D48;color:#FFFFFF;font-size:15px;font-weight:800;margin-bottom:10px;">Isi Penilaian Sekarang</button>' +
+          '<button type="button" onclick="window._keDismissPopup()" style="width:100%;min-height:48px;padding:12px;border-radius:12px;background:#F1F5F9;color:#0F2942;font-size:14px;font-weight:700;">Nanti Saja</button>' +
         '</div>' +
       '</div>';
   }
