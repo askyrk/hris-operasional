@@ -182,7 +182,7 @@
     if (!panel || !d || !d.is_korlap) return;
 
     var periods = d.periods || [];
-    var members = d.members || [];
+    var allMembers = d.members || [];
 
     if (!periods.length) {
       panel.innerHTML = '<div style="text-align:center;padding:12px 4px;font-size:13px;color:#6B7280;">Belum ada periode penilaian yang sedang dibuka oleh HR.</div>';
@@ -194,6 +194,12 @@
     }
 
     var activePeriod = periods.find(function(p) { return p.id === state.selectedPeriodId; }) || periods[0];
+    var targetLocs = Array.isArray(activePeriod.target_location_ids) && activePeriod.target_location_ids.length
+      ? activePeriod.target_location_ids
+      : null;
+    var members = targetLocs
+      ? allMembers.filter(function(m) { return !!m.location_id && targetLocs.indexOf(m.location_id) !== -1; })
+      : allMembers;
     var evalMap = getKorlapEvalMap(activePeriod.id);
     var total = members.length;
     var doneCount = 0;
@@ -213,7 +219,7 @@
 
     if (!members.length) {
       panel.innerHTML = periodSelectHtml +
-        '<div style="text-align:center;padding:14px 6px;font-size:13px;color:#6B7280;">Belum ada anggota OS yang ditugaskan ke Anda. Hubungi HR untuk pengaturan anggota binaan.</div>';
+        '<div style="text-align:center;padding:14px 6px;font-size:13px;color:#6B7280;">' + (targetLocs && allMembers.length ? 'Tidak ada anggota binaan Anda di lokasi cakupan periode ini.' : 'Belum ada anggota OS yang ditugaskan ke Anda. Hubungi HR untuk pengaturan anggota binaan.') + '</div>';
       return;
     }
 
@@ -281,6 +287,13 @@
     }
     var activeP = periods.find(function(p) { return p.id === state.selectedFbPeriodId; }) || periods[0];
     var evalMap = getMemberEvalMap(activeP.id);
+    var fbTargetLocs = Array.isArray(activeP.target_location_ids) && activeP.target_location_ids.length
+      ? activeP.target_location_ids
+      : null;
+    var empLocInScope = !fbTargetLocs || (!!d.employee_location_id && fbTargetLocs.indexOf(d.employee_location_id) !== -1);
+    var scopedKorlaps = fbTargetLocs && !empLocInScope
+      ? d.korlaps.filter(function(k) { return !!k.location_id && fbTargetLocs.indexOf(k.location_id) !== -1; })
+      : d.korlaps;
 
     var periodPick = periods.length > 1
       ? '<div style="margin-bottom:8px;"><select onchange="window._keChangeFbPeriod(this.value)" style="padding:7px 10px;font-size:12px;">' +
@@ -290,7 +303,7 @@
         '</select></div>'
       : '';
 
-    var rows = d.korlaps.map(function(k) {
+    var rows = scopedKorlaps.map(function(k) {
       var ev = evalMap[k.id];
       var isDone = !!ev;
       return '<div class="ke-fb-row ' + (isDone ? 'done' : '') + '">' +

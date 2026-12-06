@@ -106,15 +106,60 @@
     return evalCache.periods.find(function(p) { return p.id === evalCache.selectedPeriodId; }) || null;
   }
 
-  function getActiveEvaluatableEmployees() {
+  function isPeriodScoped(period) {
+    return !!(period && Array.isArray(period.target_location_ids) && period.target_location_ids.length > 0);
+  }
+
+  function periodIncludesLocation(period, locationId) {
+    if (!isPeriodScoped(period)) return true;
+    return !!locationId && period.target_location_ids.indexOf(locationId) !== -1;
+  }
+
+  function getPeriodLocations(period) {
+    var locs = hrCache.locations || [];
+    if (!isPeriodScoped(period)) return locs;
+    return locs.filter(function(l) { return period.target_location_ids.indexOf(l.id) !== -1; });
+  }
+
+  function getPeriodTargetLocNames(period) {
+    if (!isPeriodScoped(period)) return [];
+    return period.target_location_ids.map(function(id) {
+      var l = getLocById(id);
+      return l ? l.nama_lokasi : id;
+    });
+  }
+
+  function getPeriodScopeBadgeHtml(period) {
+    if (!isPeriodScoped(period)) {
+      return '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">📍 Semua Lokasi</span>';
+    }
+    var names = getPeriodTargetLocNames(period);
+    var label = names.length === 1
+      ? ('📍 ' + names[0])
+      : ('📍 ' + names.length + ' Lokasi');
+    return '<span title="Cakupan lokasi: ' + esc(names.join(', ')) + '" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 whitespace-nowrap">' + esc(label) + '</span>';
+  }
+
+  function getActiveEvaluatableEmployees(period) {
     return (hrCache.employees || []).filter(function(e) {
-      return e.status_kerja === 'AKTIF' && (e.kategori === 'OS' || !!e.is_korlap);
+      if (e.status_kerja !== 'AKTIF' || (e.kategori !== 'OS' && !e.is_korlap)) return false;
+      if (period && !periodIncludesLocation(period, e.location_id)) return false;
+      return true;
     });
   }
 
   function getActiveKorlaps() {
     return (hrCache.employees || []).filter(function(e) {
       return e.status_kerja === 'AKTIF' && !!e.is_korlap;
+    });
+  }
+
+  function getScopedKorlaps(period, compMap) {
+    var all = getActiveKorlaps();
+    if (!isPeriodScoped(period)) return all;
+    return all.filter(function(k) {
+      if (periodIncludesLocation(period, k.location_id)) return true;
+      return !!(compMap && compMap[k.id] && compMap[k.id].totalMembers > 0);
     });
   }
 
@@ -136,10 +181,13 @@
     return map;
   }
 
-  function getUnassignedActiveOS() {
+  function getUnassignedActiveOS(period) {
     var mMap = getMemberKorlapsMap();
     return (hrCache.employees || []).filter(function(e) {
-      return e.status_kerja === 'AKTIF' && e.kategori === 'OS' && !e.is_korlap && (!mMap[e.id] || mMap[e.id].length === 0);
+      if (e.status_kerja !== 'AKTIF' || e.kategori !== 'OS' || e.is_korlap) return false;
+      if (mMap[e.id] && mMap[e.id].length > 0) return false;
+      if (period && !periodIncludesLocation(period, e.location_id)) return false;
+      return true;
     });
   }
 
@@ -200,21 +248,21 @@
   function badgeRecommendation(rec, isPartialOpen, finalScore) {
     var lbl = recommendationLabel(rec, isPartialOpen, finalScore);
     if (isPartialOpen || rec === 'DATA_BELUM_LENGKAP') {
-      return '<span title="Periode masih terbuka dan sebagian komponen penilaian masih menunggu" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + esc(lbl) + '</span>';
+      return '<span title="Periode masih terbuka dan sebagian komponen penilaian masih menunggu" class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + esc(lbl) + '</span>';
     }
     if (rec === 'SANGAT_BAIK') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">' + esc(lbl) + '</span>';
+      return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">' + esc(lbl) + '</span>';
     }
     if (rec === 'BAIK' || rec === 'PERTAHANKAN') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/70 dark:border-blue-500/20">' + esc(lbl) + '</span>';
+      return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/70 dark:border-blue-500/20">' + esc(lbl) + '</span>';
     }
     if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/20">' + esc(lbl) + '</span>';
+      return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/20">' + esc(lbl) + '</span>';
     }
     if (rec === 'EVALUASI_KONTRAK') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/20">' + esc(lbl) + '</span>';
+      return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/20">' + esc(lbl) + '</span>';
     }
-    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Menunggu Data</span>';
+    return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Menunggu Data</span>';
   }
 
   function recommendationPrintCls(rec, isPartialOpen) {
@@ -283,7 +331,9 @@
     var pastCutOff = period.cut_off_date ? (today > period.cut_off_date) : false;
 
     getActiveKorlaps().forEach(function(k) {
-      var memberIds = (kmMap[k.id] || []).filter(function(mid) { return !!activeEmpMap[mid] && mid !== k.id; });
+      var memberIds = (kmMap[k.id] || []).filter(function(mid) {
+        return !!activeEmpMap[mid] && mid !== k.id && periodIncludesLocation(period, activeEmpMap[mid].location_id);
+      });
       var total = memberIds.length;
       var evMap = korlapEvalsByEvaluator[k.id] || {};
       var done = 0, onTime = 0, late = 0;
@@ -517,7 +567,7 @@
     });
 
     var mKorlapMap = getMemberKorlapsMap();
-    var emps = getActiveEvaluatableEmployees();
+    var emps = getActiveEvaluatableEmployees(period);
 
     if (isFinal) {
       var empIdSet = {};
@@ -728,7 +778,7 @@
     if (!root) return;
 
     var period = getSelectedPeriod();
-    var unassigned = getUnassignedActiveOS();
+    var unassigned = getUnassignedActiveOS(period);
     var rows = buildEvaluationRows(period);
 
     var navBadge = document.getElementById('nav-eval-badge');
@@ -745,21 +795,27 @@
       : '—';
 
     var compMap = computeKorlapComplianceMap(period);
+    var scopedKorlaps = getScopedKorlaps(period, compMap);
     var korlapTotalPairs = 0, korlapDonePairs = 0;
-    Object.keys(compMap).forEach(function(kid) {
-      korlapTotalPairs += compMap[kid].totalMembers;
-      korlapDonePairs += compMap[kid].doneCount;
+    scopedKorlaps.forEach(function(k) {
+      var cm = compMap[k.id];
+      if (cm) {
+        korlapTotalPairs += cm.totalMembers;
+        korlapDonePairs += cm.doneCount;
+      }
     });
 
     var activeLocIds = {};
-    getActiveEvaluatableEmployees().forEach(function(e) { if (e.location_id) activeLocIds[e.location_id] = true; });
+    getActiveEvaluatableEmployees(period).forEach(function(e) { if (e.location_id) activeLocIds[e.location_id] = true; });
     var totalActiveLocs = Object.keys(activeLocIds).length;
     var pejabatDoneLocs = {};
-    evalCache.tokens.forEach(function(t) { if (t.used_at && !t.revoked_at) pejabatDoneLocs[t.location_id] = true; });
+    evalCache.tokens.forEach(function(t) {
+      if (t.used_at && !t.revoked_at && periodIncludesLocation(period, t.location_id)) pejabatDoneLocs[t.location_id] = true;
+    });
     var redFlagCount = rows.filter(function(r) { return r.hasRedFlag; }).length;
 
     var periodOpts = evalCache.periods.map(function(p) {
-      var st = p.status === 'finalized' ? '🔒 Terkunci' : '● Terbuka';
+      var st = p.status === 'finalized' ? 'Terkunci' : 'Terbuka';
       return '<option value="' + p.id + '" ' + (period && p.id === period.id ? 'selected' : '') + '>' +
         esc(p.nama_periode) + ' (' + (FREQ_LABELS[p.frequency] || p.frequency) + ' • ' + st + ')</option>';
     }).join('');
@@ -773,25 +829,26 @@
               '<p class="text-xs text-amber-800/80 dark:text-amber-300/80">Segera tugaskan Korlap agar penilaian teknis harian dan feedback anonim berjalan optimal.</p>' +
             '</div>' +
           '</div>' +
-          '<button onclick="window._hrEvalSwitchSubTab(\'korlap\')" class="self-start sm:self-auto px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 shrink-0">Lihat & Atur Korlap</button>' +
+          '<button onclick="window._hrEvalSwitchSubTab(\'korlap\')" class="self-start sm:self-auto px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 shrink-0 whitespace-nowrap">Lihat & Atur Korlap</button>' +
         '</div>'
       : '';
 
     var periodBarHtml = period
-      ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">' +
-          '<div class="flex flex-wrap items-center gap-2.5">' +
-            '<select id="eval-period-select" onchange="window._hrEvalSelectPeriod(this.value)" class="px-3.5 py-2 text-sm font-semibold rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 max-w-md">' + periodOpts + '</select>' +
+      ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-3">' +
+          '<div class="flex flex-wrap items-center gap-2 min-w-0">' +
+            '<select id="eval-period-select" onchange="window._hrEvalSelectPeriod(this.value)" class="px-3.5 py-2 text-sm font-semibold rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 max-w-full sm:max-w-sm">' + periodOpts + '</select>' +
             (period.status === 'finalized'
-              ? '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">🔒 Finalized • ' + formatIndoDate(period.finalized_at ? period.finalized_at.slice(0, 10) : '') + '</span>'
-              : '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">● Open (Aktif)</span>') +
-            '<span class="text-xs font-mono text-slate-500">' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ' • Cut-off: <b class="text-slate-800 dark:text-slate-200">' + formatIndoDate(period.cut_off_date) + '</b></span>' +
+              ? '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">🔒 Finalized • ' + formatIndoDate(period.finalized_at ? period.finalized_at.slice(0, 10) : '') + '</span>'
+              : '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20 whitespace-nowrap">● Open (Aktif)</span>') +
+            getPeriodScopeBadgeHtml(period) +
+            '<span class="text-xs font-mono text-slate-500 whitespace-nowrap">' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ' • Cut-off: <b class="text-slate-800 dark:text-slate-200">' + formatIndoDate(period.cut_off_date) + '</b></span>' +
           '</div>' +
-          '<div class="flex flex-wrap items-center gap-2">' +
+          '<div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">' +
+            '<button onclick="window._hrEvalOpenLocPrintModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">🖨 Rekap Lokasi (A4)</button>' +
             (period.status === 'open'
-              ? '<button onclick="window._hrEvalOpenFinalizeModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">🔒 Finalisasi Periode</button>' +
-                '<button onclick="window._hrEvalDeletePeriod(\'' + period.id + '\')" title="Hapus Periode" class="px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20">Hapus</button>'
+              ? '<button onclick="window._hrEvalOpenFinalizeModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm whitespace-nowrap">🔒 Finalisasi Periode</button>' +
+                '<button onclick="window._hrEvalDeletePeriod(\'' + period.id + '\')" title="Hapus Periode" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 whitespace-nowrap">Hapus</button>'
               : '') +
-            '<button onclick="window._hrEvalOpenLocPrintModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">🖨 Rekap Lokasi (A4)</button>' +
           '</div>' +
         '</div>'
       : '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center">' +
@@ -801,10 +858,11 @@
         '</div>';
 
     var activeCriteriaCount = evalCache.criteria.filter(function(c) { return c.is_active; }).length;
+    var scopedTokenCount = evalCache.tokens.filter(function(t) { return !t.revoked_at && periodIncludesLocation(period, t.location_id); }).length;
     var subTabs = [
       { id: 'ringkasan', label: 'Ringkasan & Skor', count: rows.length },
-      { id: 'korlap', label: 'Kepatuhan Korlap', count: getActiveKorlaps().length },
-      { id: 'pejabat', label: 'Link Pejabat Lokasi', count: evalCache.tokens.filter(function(t) { return !t.revoked_at; }).length },
+      { id: 'korlap', label: 'Kepatuhan Korlap', count: scopedKorlaps.length },
+      { id: 'pejabat', label: 'Link Pejabat Lokasi', count: scopedTokenCount },
       { id: 'insiden', label: 'Log Insiden', count: evalCache.incidents.length },
       { id: 'indikator', label: '⚙ Pengaturan Indikator', count: activeCriteriaCount }
     ];
@@ -870,7 +928,9 @@
     }
 
     var f = evalCache.filters;
-    var locOpts = '<option value="">Semua Lokasi</option>' + (hrCache.locations || []).map(function(l) {
+    var scopedLocs = getPeriodLocations(period);
+    if (f.loc && !periodIncludesLocation(period, f.loc)) f.loc = '';
+    var locOpts = '<option value="">' + (isPeriodScoped(period) ? 'Semua Lokasi Periode' : 'Semua Lokasi') + '</option>' + scopedLocs.map(function(l) {
       return '<option value="' + l.id + '" ' + (f.loc === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
     }).join('');
 
@@ -1015,7 +1075,7 @@
 
   // ===== SUB-TAB 2: KEPATUHAN KORLAP & MANAJEMEN ANGGOTA =====
   function renderSubTabKorlap(period, compMap, unassigned) {
-    var korlaps = getActiveKorlaps();
+    var korlaps = getScopedKorlaps(period, compMap);
     var fbByKorlap = {};
     evalCache.evaluations.forEach(function(ev) {
       if (ev.evaluator_type !== 'OS_TO_KORLAP') return;
@@ -1059,7 +1119,7 @@
         '<td class="py-3 px-4">' +
           '<div class="flex items-center gap-2"><span class="font-mono text-xs font-bold tabular-nums">' + c.doneCount + '/' + c.totalMembers + '</span><div class="w-20 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="h-full bg-emerald-500" style="width:' + pct + '%"></div></div></div>' +
         '</td>' +
-        '<td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ' + stCls + '">' + esc(c.statusLabel) + '</span></td>' +
+        '<td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ' + stCls + '">' + esc(c.statusLabel) + '</span></td>' +
         '<td class="py-3 px-4 font-mono text-xs font-bold tabular-nums ' + scoreColorCls(c.score) + '">' + (c.score !== null ? c.score.toFixed(2) : '—') + '</td>' +
         '<td class="py-3 px-4">' + (fbAvg !== null ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(fbAvg) + '">' + fbAvg.toFixed(2) + '</span> <span class="text-[10px] text-slate-400">(' + fbList.length + ')</span>' : '<span class="text-xs text-slate-400">—</span>') + '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
@@ -1101,7 +1161,7 @@
               '<th class="py-3 px-4">Korlap</th><th class="py-3 px-4">Anggota</th><th class="py-3 px-4">Progres Nilai</th><th class="py-3 px-4">Ketepatan Waktu</th><th class="py-3 px-4">Skor Kepatuhan</th><th class="py-3 px-4">Feedback Anonim</th><th class="py-3 px-4 text-right">Aksi</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (korlapRows || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Belum ada karyawan berstatus Korlap. Aktifkan di Master Karyawan.</td></tr>') +
+              (korlapRows || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">' + (isPeriodScoped(period) ? 'Tidak ada Korlap pada cakupan lokasi periode ini.' : 'Belum ada karyawan berstatus Korlap. Aktifkan di Master Karyawan.') + '</td></tr>') +
             '</tbody>' +
           '</table>' +
         '</div>' +
@@ -1117,8 +1177,9 @@
     }
 
     var defaultExp = addDaysStr(getTodayWIB(), 7);
-    var locOpts = (hrCache.locations || []).map(function(l) {
-      var cnt = getActiveEvaluatableEmployees().filter(function(e) { return e.location_id === l.id; }).length;
+    var scopedLocs = getPeriodLocations(period);
+    var locOpts = scopedLocs.map(function(l) {
+      var cnt = getActiveEvaluatableEmployees(period).filter(function(e) { return e.location_id === l.id; }).length;
       return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ') — ' + cnt + ' personel</option>';
     }).join('');
 
@@ -1127,7 +1188,7 @@
           '<h3 class="text-sm font-bold mb-1">+ Generate Link Penilaian Pejabat Lokasi</h3>' +
           '<p class="text-xs text-slate-500 mb-4">Pejabat menilai langsung tanpa login memakai indikator dinamis (membedakan indikator OS vs Korlap). Link otomatis nonaktif setelah disubmit.</p>' +
           '<form onsubmit="window._hrEvalCreateToken(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
-            '<div><label class="' + LBL_CLS + '">Lokasi Penempatan</label><select id="tok-loc" required class="' + INP_CLS + '">' + (locOpts || '<option value="">Belum ada lokasi</option>') + '</select></div>' +
+            '<div><label class="' + LBL_CLS + '">Lokasi Penempatan</label><select id="tok-loc" required class="' + INP_CLS + '">' + (locOpts || '<option value="">Belum ada lokasi pada periode ini</option>') + '</select></div>' +
             '<div><label class="' + LBL_CLS + '">Nama Pejabat (Opsional)</label><input id="tok-name" placeholder="Bpk/Ibu ..." class="' + INP_CLS + '" /></div>' +
             '<div><label class="' + LBL_CLS + '">Jabatan (Opsional)</label><input id="tok-jab" placeholder="Kasubag / PIC" class="' + INP_CLS + '" /></div>' +
             '<div><label class="' + LBL_CLS + '">No. WA Pejabat (Opsional)</label><input id="tok-wa" placeholder="08..." class="' + INP_CLS + ' font-mono" /></div>' +
@@ -1138,7 +1199,8 @@
       : '';
 
     var nowMs = Date.now();
-    var tokRows = evalCache.tokens.map(function(t) {
+    var scopedTokens = evalCache.tokens.filter(function(t) { return periodIncludesLocation(period, t.location_id); });
+    var tokRows = scopedTokens.map(function(t) {
       var loc = getLocById(t.location_id);
       var locName = loc ? (loc.nama_lokasi + ' (' + loc.kota + ')') : '-';
       var url = window.location.origin + '/eval.html?token=' + encodeURIComponent(t.token);
@@ -1148,12 +1210,12 @@
       var isActive = !isRevoked && !isUsed && !isExpired;
 
       var stHtml = isUsed
-        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">✓ Sudah Diisi</span><div class="text-[10px] text-slate-400 mt-0.5 font-mono">' + formatDateTimeWIB(t.used_at) + '</div>'
+        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">✓ Sudah Diisi</span><div class="text-[10px] text-slate-400 mt-0.5 font-mono">' + formatDateTimeWIB(t.used_at) + '</div>'
         : (isRevoked
-            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800">Dibatalkan</span>'
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 whitespace-nowrap">Dibatalkan</span>'
             : (isExpired
-                ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">Kedaluwarsa</span>'
-                : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">Aktif • Menunggu</span>'));
+                ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 whitespace-nowrap">Kedaluwarsa</span>'
+                : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 whitespace-nowrap">Aktif • Menunggu</span>'));
 
       var waNum = formatWaNumber(t.pejabat_wa);
       var waDraft = 'Yth. ' + (t.pejabat_name || 'Bapak/Ibu Pejabat Penanggung Jawab') + ',\n\n' +
@@ -1200,6 +1262,9 @@
   // ===== SUB-TAB 4: LOG INSIDEN REAL-TIME =====
   function renderSubTabInsiden() {
     var activeEmps = (hrCache.employees || []).filter(function(e) { return e.status_kerja === 'AKTIF'; });
+    var incLocOpts = '<option value="">Semua Lokasi</option>' + (hrCache.locations || []).map(function(l) {
+      return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + (l.kota ? (' (' + esc(l.kota) + ')') : '') + '</option>';
+    }).join('');
     var empOpts = activeEmps.map(function(e) {
       return '<option value="' + e.id + '">' + esc(e.nama_lengkap) + ' — ' + esc(getEmpLocName(e)) + '</option>';
     }).join('');
@@ -1231,8 +1296,9 @@
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">' +
         '<h3 class="text-sm font-bold mb-1">+ Catat Insiden / Apresiasi Real-Time</h3>' +
         '<p class="text-xs text-slate-500 mb-4">Terkait langsung ke profil karyawan (aman saat rotasi lokasi) dan tampil otomatis di samping profil saat evaluasi.</p>' +
-        '<form onsubmit="window._hrEvalAddIncident(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">' +
-          '<div><label class="' + LBL_CLS + '">Karyawan</label><select id="inc-emp" required class="' + INP_CLS + '">' + empOpts + '</select></div>' +
+        '<form onsubmit="window._hrEvalAddIncident(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
+          '<div><label class="' + LBL_CLS + '">Filter Lokasi</label><select id="inc-loc" onchange="window._hrEvalFilterIncidentEmps(this.value)" class="' + INP_CLS + '">' + incLocOpts + '</select></div>' +
+          '<div><label class="' + LBL_CLS + '">Karyawan</label><select id="inc-emp" required class="' + INP_CLS + '">' + (empOpts || '<option value="">Tidak ada karyawan</option>') + '</select></div>' +
           '<div><label class="' + LBL_CLS + '">Tanggal Kejadian</label><input type="date" id="inc-date" value="' + getTodayWIB() + '" required class="' + INP_CLS + '" /></div>' +
           '<div><label class="' + LBL_CLS + '">Kategori</label><select id="inc-cat" class="' + INP_CLS + '">' +
             '<option value="KOMPLAIN_KLIEN">Komplain Klien</option>' +
@@ -1242,9 +1308,9 @@
             '<option value="LAINNYA">Catatan Lainnya</option>' +
           '</select></div>' +
           '<div><label class="' + LBL_CLS + '">Pelapor / Sumber</label><input id="inc-rep" placeholder="Pejabat / Korlap / HR" class="' + INP_CLS + '" /></div>' +
-          '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Judul Singkat</label><input id="inc-title" required placeholder="Contoh: Komplain area lobby kurang bersih / Pujian bantu tamu" class="' + INP_CLS + '" /></div>' +
-          '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Kronologi / Keterangan</label><input id="inc-desc" placeholder="Detail singkat kejadian & tindak lanjut" class="' + INP_CLS + '" /></div>' +
-          '<div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-1"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
+          '<div class="sm:col-span-1 lg:col-span-2"><label class="' + LBL_CLS + '">Judul Singkat</label><input id="inc-title" required placeholder="Contoh: Komplain area lobby kurang bersih / Pujian bantu tamu" class="' + INP_CLS + '" /></div>' +
+          '<div class="sm:col-span-1 lg:col-span-3"><label class="' + LBL_CLS + '">Kronologi / Keterangan</label><input id="inc-desc" placeholder="Detail singkat kejadian & tindak lanjut" class="' + INP_CLS + '" /></div>' +
+          '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
         '</form>' +
       '</div>' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
@@ -1549,6 +1615,21 @@
     var endDef = ym + '-' + String(lastD).padStart(2, '0');
     var cutDef = addDaysStr(endDef, 3);
     var monthName = new Date(startDef + 'T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    var allLocs = hrCache.locations || [];
+    var allEvalEmps = getActiveEvaluatableEmployees();
+
+    var locChecklistHtml = allLocs.length
+      ? allLocs.map(function(l) {
+          var cnt = allEvalEmps.filter(function(e) { return e.location_id === l.id; }).length;
+          return '<label class="flex items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer">' +
+            '<span class="flex items-center gap-2.5 min-w-0">' +
+              '<input type="checkbox" value="' + l.id + '" onchange="window._hrEvalUpdatePeriodLocCount()" class="ep-loc-chk rounded shrink-0" />' +
+              '<span class="text-xs font-semibold truncate">' + esc(l.nama_lokasi) + (l.kota ? (' <span class="font-normal text-slate-500">(' + esc(l.kota) + ')</span>') : '') + '</span>' +
+            '</span>' +
+            '<span class="text-[11px] font-mono text-slate-400 shrink-0">' + cnt + ' org</span>' +
+          '</label>';
+        }).join('')
+      : '<div class="p-3 text-center text-xs text-slate-400">Belum ada data lokasi penempatan.</div>';
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
@@ -1570,6 +1651,29 @@
           '<div><label class="' + LBL_CLS + '">Tanggal Selesai</label><input type="date" id="ep-end" value="' + endDef + '" required class="' + INP_CLS + '" /></div>' +
           '<div><label class="' + LBL_CLS + '">Cut-Off Penilaian</label><input type="date" id="ep-cut" value="' + cutDef + '" required class="' + INP_CLS + '" /></div>' +
         '</div>' +
+        '<div class="space-y-2">' +
+          '<label class="' + LBL_CLS + '">Cakupan Lokasi</label>' +
+          '<div class="grid grid-cols-2 gap-2.5">' +
+            '<label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer text-xs font-semibold">' +
+              '<input type="radio" name="ep-scope" value="ALL" checked onchange="window._hrEvalTogglePeriodScope()" />' +
+              '<span>Semua Lokasi</span>' +
+            '</label>' +
+            '<label class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer text-xs font-semibold">' +
+              '<input type="radio" name="ep-scope" value="SPECIFIC" onchange="window._hrEvalTogglePeriodScope()" />' +
+              '<span>Pilih Lokasi Tertentu</span>' +
+            '</label>' +
+          '</div>' +
+          '<div id="ep-loc-box" class="hidden rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">' +
+            '<div class="px-3 py-2 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-[11px]">' +
+              '<span id="ep-loc-count" class="font-semibold text-slate-600 dark:text-slate-300">0 lokasi dipilih</span>' +
+              '<div class="flex gap-2">' +
+                '<button type="button" onclick="window._hrEvalSelectAllPeriodLocs(true)" class="font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline">Pilih Semua</button>' +
+                '<button type="button" onclick="window._hrEvalSelectAllPeriodLocs(false)" class="font-medium text-slate-500 hover:underline">Kosongkan</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">' + locChecklistHtml + '</div>' +
+          '</div>' +
+        '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div><label class="' + LBL_CLS + '">Target Hari Kerja (Opsional)</label><input type="number" id="ep-workdays" min="1" placeholder="Otomatis hitung Senin–Sabtu" class="' + INP_CLS + ' font-mono" /></div>' +
           '<div><label class="' + LBL_CLS + '">Catatan Periode (Opsional)</label><input id="ep-notes" placeholder="Misal: Evaluasi jelang perpanjangan kontrak" class="' + INP_CLS + '" /></div>' +
@@ -1581,6 +1685,25 @@
         '</div>' +
       '</form>'
     );
+  };
+
+  window._hrEvalTogglePeriodScope = function() {
+    var checked = document.querySelector('input[name="ep-scope"]:checked');
+    var box = document.getElementById('ep-loc-box');
+    if (!box) return;
+    box.classList.toggle('hidden', !checked || checked.value !== 'SPECIFIC');
+    window._hrEvalUpdatePeriodLocCount();
+  };
+
+  window._hrEvalSelectAllPeriodLocs = function(selectAll) {
+    document.querySelectorAll('.ep-loc-chk').forEach(function(cb) { cb.checked = !!selectAll; });
+    window._hrEvalUpdatePeriodLocCount();
+  };
+
+  window._hrEvalUpdatePeriodLocCount = function() {
+    var cnt = document.querySelectorAll('.ep-loc-chk:checked').length;
+    var el = document.getElementById('ep-loc-count');
+    if (el) el.textContent = cnt + ' lokasi dipilih';
   };
 
   window._hrEvalPresetFreq = function() {
@@ -1630,6 +1753,21 @@
     var start = document.getElementById('ep-start').value;
     var end = document.getElementById('ep-end').value;
     if (end < start) { showToast('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.', true); return; }
+
+    var scopeRadio = document.querySelector('input[name="ep-scope"]:checked');
+    var scopeMode = scopeRadio ? scopeRadio.value : 'ALL';
+    var targetLocationIds = null;
+    if (scopeMode === 'SPECIFIC') {
+      targetLocationIds = [];
+      document.querySelectorAll('.ep-loc-chk:checked').forEach(function(cb) {
+        if (cb.value) targetLocationIds.push(cb.value);
+      });
+      if (targetLocationIds.length === 0) {
+        showToast('Pilih minimal 1 lokasi untuk cakupan periode tertentu.', true);
+        return;
+      }
+    }
+
     var wd = parseInt(document.getElementById('ep-workdays').value, 10);
     var btn = document.getElementById('btn-ep-save');
     btn.disabled = true; btn.textContent = 'Menyimpan...';
@@ -1644,6 +1782,7 @@
         end_date: end,
         cut_off_date: document.getElementById('ep-cut').value,
         target_work_days: (!isNaN(wd) && wd > 0) ? wd : null,
+        target_location_ids: targetLocationIds,
         notes: document.getElementById('ep-notes').value.trim() || null,
         status: 'open',
         created_by: uid
@@ -2207,7 +2346,9 @@
   window._hrEvalOpenLocPrintModal = function() {
     var period = getSelectedPeriod();
     if (!period) return;
-    var locOpts = '<option value="ALL">Semua Lokasi (Gabungan)</option>' + (hrCache.locations || []).map(function(l) {
+    var scopedLocs = getPeriodLocations(period);
+    var allLbl = isPeriodScoped(period) ? 'Semua Lokasi Periode (Gabungan)' : 'Semua Lokasi (Gabungan)';
+    var locOpts = '<option value="ALL">' + allLbl + '</option>' + scopedLocs.map(function(l) {
       return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
     }).join('');
     openModal(
@@ -2236,7 +2377,9 @@
       return locId === 'ALL' || r.emp.location_id === locId;
     });
     var locObj = locId !== 'ALL' ? getLocById(locId) : null;
-    var locLabel = locObj ? (locObj.nama_lokasi + ' — ' + locObj.kota) : 'Seluruh Lokasi Penempatan';
+    var locLabel = locObj
+      ? (locObj.nama_lokasi + ' — ' + locObj.kota)
+      : (isPeriodScoped(period) ? ('Cakupan Periode: ' + getPeriodTargetLocNames(period).join(', ')) : 'Seluruh Lokasi Penempatan');
     var b = (activeCompany && activeCompany.branding) || {};
     var compName = b.company_name || 'Portal HRIS';
     var logoHtml = b.logo_url ? '<img src="' + esc(b.logo_url) + '" alt="Logo" />' : '<div style="font-weight:800;font-size:15px;">' + esc(compName) + '</div>';
@@ -2346,9 +2489,25 @@
     });
   };
 
+  window._hrEvalFilterIncidentEmps = function(locId) {
+    var sel = document.getElementById('inc-emp');
+    if (!sel) return;
+    var activeEmps = (hrCache.employees || []).filter(function(e) {
+      if (e.status_kerja !== 'AKTIF') return false;
+      if (locId && e.location_id !== locId) return false;
+      return true;
+    });
+    sel.innerHTML = activeEmps.length
+      ? activeEmps.map(function(e) {
+          return '<option value="' + e.id + '">' + esc(e.nama_lengkap) + ' — ' + esc(getEmpLocName(e)) + '</option>';
+        }).join('')
+      : '<option value="">Tidak ada karyawan di lokasi ini</option>';
+  };
+
   window._hrEvalAddIncident = function(ev) {
     ev.preventDefault();
     var empId = document.getElementById('inc-emp').value;
+    if (!empId) { showToast('Pilih karyawan terlebih dahulu.', true); return; }
     var emp = getEmpById(empId);
     var cat = document.getElementById('inc-cat').value;
     var sev = cat === 'APRESIASI' ? 'POSITIF' : (cat === 'SP' ? 'TINGGI' : 'SEDANG');
