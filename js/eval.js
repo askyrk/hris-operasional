@@ -1,14 +1,20 @@
-// ===== MODUL PENILAIAN PEJABAT LOKASI (TANPA LOGIN BERTOKEN) =====
+// ===== MODUL PENILAIAN PEJABAT LOKASI (TANPA LOGIN BERTOKEN — DINAMIS V2) =====
 (function() {
-  var PEJABAT_INDICATORS = [
-    { key: 'etika_sikap', label: 'Etika & Sikap Kerja', desc: 'Sopan santun, kerapian penampilan, komunikasi dengan staf/tamu' },
-    { key: 'kualitas_kerja', label: 'Kualitas Hasil Kerja', desc: 'Ketuntasan tugas harian sesuai standar layanan instansi' },
-    { key: 'responsif', label: 'Responsif & Koordinasi', desc: 'Kecepatan tanggap saat diminta bantuan atau ada kendala lapangan' }
+  var FALLBACK_OS_CRITERIA = [
+    { code: 'etika_sikap', label: 'Etika & Sikap Kerja', description: 'Sopan santun, kerapian penampilan, komunikasi dengan staf/tamu' },
+    { code: 'kualitas_kerja', label: 'Kualitas Hasil Kerja', description: 'Ketuntasan tugas harian sesuai standar layanan instansi' },
+    { code: 'responsif', label: 'Responsif & Koordinasi', description: 'Kecepatan tanggap saat diminta bantuan atau ada kendala' }
+  ];
+
+  var FALLBACK_KORLAP_CRITERIA = [
+    { code: 'pengawasan_tim', label: 'Pengawasan & Disiplin Tim', description: 'Memastikan seluruh personel OS di lokasi bekerja tertib & rapi' },
+    { code: 'komunikasi_instansi', label: 'Komunikasi dengan Instansi', description: 'Kecepatan komunikasi & keterbukaan laporan ke Pejabat lokasi' },
+    { code: 'penanganan_kendala', label: 'Penanganan Kendala Lapangan', description: 'Kecepatan solusi saat ada komplain, absen mendadak, atau rotasi' }
   ];
 
   var evalToken = '';
   var evalPayload = null;
-  var evalState = {}; // { [employeeId]: { scores: { etika_sikap, kualitas_kerja, responsif }, notes: '' } }
+  var evalState = {}; // { [employeeId]: { scores: { [code]: 1..5 }, notes: '' } }
 
   function initTheme() {
     if (localStorage.getItem('hris_dark') === '1') {
@@ -43,6 +49,21 @@
     if (isNaN(d.getTime())) return iso;
     return d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' }) +
       ' ' + d.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }) + ' WIB';
+  }
+
+  function getCriteriaForEmp(emp) {
+    if (!evalPayload) return FALLBACK_OS_CRITERIA;
+    if (emp && emp.is_korlap) {
+      var ck = evalPayload.criteria_korlap;
+      return (Array.isArray(ck) && ck.length > 0) ? ck : FALLBACK_KORLAP_CRITERIA;
+    }
+    var co = evalPayload.criteria_os;
+    return (Array.isArray(co) && co.length > 0) ? co : FALLBACK_OS_CRITERIA;
+  }
+
+  function getEmpObj(empId) {
+    var emps = (evalPayload && evalPayload.employees) || [];
+    return emps.find(function(e) { return e.id === empId; }) || null;
   }
 
   function showErrorState(code, msg) {
@@ -82,19 +103,23 @@
   }
 
   function needsNoteForEmp(empId) {
+    var emp = getEmpObj(empId);
+    var criteria = getCriteriaForEmp(emp);
     var st = evalState[empId];
     if (!st || !st.scores) return false;
-    return PEJABAT_INDICATORS.some(function(ind) {
-      var v = st.scores[ind.key];
+    return criteria.some(function(ind) {
+      var v = st.scores[ind.code];
       return v === 1 || v === 2 || v === 5;
     });
   }
 
   function isEmpComplete(empId) {
+    var emp = getEmpObj(empId);
+    var criteria = getCriteriaForEmp(emp);
     var st = evalState[empId];
-    if (!st || !st.scores) return false;
-    var allScored = PEJABAT_INDICATORS.every(function(ind) {
-      var v = st.scores[ind.key];
+    if (!st || !st.scores || !criteria.length) return false;
+    var allScored = criteria.every(function(ind) {
+      var v = st.scores[ind.code];
       return v >= 1 && v <= 5;
     });
     if (!allScored) return false;
@@ -103,11 +128,14 @@
   }
 
   function updateEmpCardUI(empId) {
+    var emp = getEmpObj(empId);
+    var criteria = getCriteriaForEmp(emp);
     var st = evalState[empId] || { scores: {}, notes: '' };
-    PEJABAT_INDICATORS.forEach(function(ind) {
-      var val = st.scores[ind.key] || 0;
+
+    criteria.forEach(function(ind) {
+      var val = st.scores[ind.code] || 0;
       for (var n = 1; n <= 5; n++) {
-        var btn = document.getElementById('pill-' + empId + '-' + ind.key + '-' + n);
+        var btn = document.getElementById('pill-' + empId + '-' + ind.code + '-' + n);
         if (!btn) continue;
         btn.className = 'score-pill flex-1 py-2.5 rounded-xl border text-sm font-mono font-bold tabular-nums ' +
           (val === n
@@ -119,9 +147,7 @@
     var reqNote = needsNoteForEmp(empId);
     var noteHint = document.getElementById('note-req-' + empId);
     var noteInput = document.getElementById('note-inp-' + empId);
-    if (noteHint) {
-      noteHint.classList.toggle('hidden', !reqNote);
-    }
+    if (noteHint) noteHint.classList.toggle('hidden', !reqNote);
     if (noteInput) {
       var missingNote = reqNote && String(st.notes || '').trim().length < 3;
       noteInput.classList.toggle('border-rose-400', missingNote);
@@ -131,9 +157,10 @@
     var badge = document.getElementById('card-status-' + empId);
     if (badge) {
       var done = isEmpComplete(empId);
-      var allScored = PEJABAT_INDICATORS.every(function(ind) { return st.scores[ind.key] >= 1; });
+      var allScored = criteria.length > 0 && criteria.every(function(ind) { return st.scores[ind.code] >= 1; });
       if (done) {
-        var avg = ((st.scores.etika_sikap + st.scores.kualitas_kerja + st.scores.responsif) / 3).toFixed(2);
+        var sum = criteria.reduce(function(acc, ind) { return acc + Number(st.scores[ind.code] || 0); }, 0);
+        var avg = (sum / criteria.length).toFixed(2);
         badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20';
         badge.textContent = '✓ ' + avg;
       } else if (allScored && reqNote) {
@@ -158,9 +185,9 @@
     document.getElementById('ev-progress-bar').style.width = pct + '%';
   }
 
-  window.setPejabatScore = function(empId, indKey, val) {
+  window.setPejabatScore = function(empId, indCode, val) {
     if (!evalState[empId]) evalState[empId] = { scores: {}, notes: '' };
-    evalState[empId].scores[indKey] = val;
+    evalState[empId].scores[indCode] = val;
     showFormAlert('');
     updateEmpCardUI(empId);
   };
@@ -214,21 +241,23 @@
       var html = '';
       emps.forEach(function(e, idx) {
         evalState[e.id] = { scores: {}, notes: '' };
+        var criteria = getCriteriaForEmp(e);
         var korlapTag = e.is_korlap
           ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30">KORLAP</span>'
           : '';
         var indHtml = '';
-        PEJABAT_INDICATORS.forEach(function(ind) {
+        criteria.forEach(function(ind) {
           var btns = '';
           for (var n = 1; n <= 5; n++) {
-            btns += '<button type="button" id="pill-' + e.id + '-' + ind.key + '-' + n + '" onclick="setPejabatScore(\'' + e.id + '\',\'' + ind.key + '\',' + n + ')" ' +
+            btns += '<button type="button" id="pill-' + e.id + '-' + esc(ind.code) + '-' + n + '" onclick="setPejabatScore(\'' + e.id + '\',\'' + esc(ind.code) + '\',' + n + ')" ' +
               'class="score-pill flex-1 py-2.5 rounded-xl border text-sm font-mono font-bold tabular-nums bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400">' + n + '</button>';
           }
           indHtml += '<div class="space-y-1.5">' +
             '<div class="flex items-baseline justify-between gap-2">' +
               '<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">' + esc(ind.label) + '</span>' +
-              '<span class="text-[11px] text-slate-400 hidden sm:inline">' + esc(ind.desc) + '</span>' +
+              (ind.description ? '<span class="text-[11px] text-slate-400 hidden sm:inline">' + esc(ind.description) + '</span>' : '') +
             '</div>' +
+            (ind.description ? '<p class="text-[11px] text-slate-400 sm:hidden">' + esc(ind.description) + '</p>' : '') +
             '<div class="flex gap-2">' + btns + '</div>' +
           '</div>';
         });
@@ -241,7 +270,7 @@
                 '<div class="flex items-center gap-2 flex-wrap">' +
                   '<h3 class="text-sm font-bold truncate">' + esc(e.nama_lengkap) + '</h3>' + korlapTag +
                 '</div>' +
-                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(e.jabatan || e.kategori || 'Tenaga OS') + '</p>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(e.jabatan || e.kategori || 'Tenaga OS') + (e.is_korlap ? ' • Indikator Supervisi Korlap' : '') + '</p>' +
               '</div>' +
             '</div>' +
             '<span id="card-status-' + e.id + '" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 shrink-0">Belum Lengkap</span>' +
@@ -281,13 +310,14 @@
     var items = [];
     for (var i = 0; i < evalPayload.employees.length; i++) {
       var emp = evalPayload.employees[i];
+      var criteria = getCriteriaForEmp(emp);
       var st = evalState[emp.id] || { scores: {}, notes: '' };
-      var allScored = PEJABAT_INDICATORS.every(function(ind) {
-        var v = st.scores[ind.key];
+      var allScored = criteria.every(function(ind) {
+        var v = st.scores[ind.code];
         return v >= 1 && v <= 5;
       });
       if (!allScored) {
-        showFormAlert('Penilaian untuk "' + emp.nama_lengkap + '" belum lengkap. Mohon isi semua 3 indikator.');
+        showFormAlert('Penilaian untuk "' + emp.nama_lengkap + '" belum lengkap. Mohon isi semua ' + criteria.length + ' indikator.');
         var card = document.getElementById('card-emp-' + emp.id);
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
@@ -298,13 +328,11 @@
         if (inp) { inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp.focus(); }
         return;
       }
+      var cleanScores = {};
+      criteria.forEach(function(ind) { cleanScores[ind.code] = st.scores[ind.code]; });
       items.push({
         employee_id: emp.id,
-        scores: {
-          etika_sikap: st.scores.etika_sikap,
-          kualitas_kerja: st.scores.kualitas_kerja,
-          responsif: st.scores.responsif
-        },
+        scores: cleanScores,
         notes: String(st.notes || '').trim()
       });
     }

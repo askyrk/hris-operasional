@@ -1,20 +1,31 @@
-// ===== MODUL PENILAIAN ANGGOTA KHUSUS KORLAP (LAZY-LOADED HANYA JIKA is_korlap = true) =====
+// ===== MODUL EVALUASI PORTAL KARYAWAN V2 =====
+// 1) Mode Korlap -> Anggota OS (dinamis, sticky banner, badge merah, popup pasca absen pulang)
+// 2) Mode Anggota OS -> Korlap (kartu ringan non-intrusif, upward feedback anonim, dinamis)
 (function() {
-  var KORLAP_INDICATORS = [
-    { key: 'kedisiplinan', label: 'Kedisiplinan & Kehadiran', hint: 'Ketepatan hadir, seragam, sikap kerja' },
-    { key: 'kualitas_teknis', label: 'Kualitas Kerja Teknis', hint: 'Kerapian, hasil kerja harian sesuai target' },
-    { key: 'kepatuhan_sop', label: 'Kepatuhan SOP & Instruksi', hint: 'Mengikuti prosedur, keselamatan & arahan' },
-    { key: 'kerjasama', label: 'Kerja Sama & Inisiatif', hint: 'Koordinasi tim & kecepatan tanggap' }
+  var FALLBACK_KORLAP_CRITERIA = [
+    { code: 'kedisiplinan', label: 'Kedisiplinan & Kehadiran', description: 'Ketepatan hadir, seragam, sikap kerja' },
+    { code: 'kualitas_teknis', label: 'Kualitas Kerja Teknis', description: 'Kerapian, hasil kerja harian sesuai target' },
+    { code: 'kepatuhan_sop', label: 'Kepatuhan SOP & Instruksi', description: 'Mengikuti prosedur, keselamatan & arahan' },
+    { code: 'kerjasama', label: 'Kerja Sama & Inisiatif', description: 'Koordinasi tim & kecepatan tanggap' }
+  ];
+
+  var FALLBACK_MEMBER_CRITERIA = [
+    { code: 'kejelasan_arahan', label: 'Kejelasan Arahan Kerja', description: 'Petunjuk tugas & jadwal jelas dan adil' },
+    { code: 'dukungan_kendala', label: 'Dukungan & Respon Kendala', description: 'Cepat membantu saat ada kendala lapangan' },
+    { code: 'sikap_komunikasi', label: 'Sikap & Komunikasi', description: 'Sopan, menghargai anggota, dan objektif' }
   ];
 
   var state = {
     session: null,
-    data: null, // { korlap_id, korlap_name, periods, members, evaluations, pending_count }
+    // Korlap -> Anggota
+    korlapData: null,
     selectedPeriodId: '',
-    filterMode: 'ALL', // ALL | PENDING | DONE
-    editingEmpId: null,
-    formScores: {},
-    formNotes: '',
+    filterMode: 'ALL',
+    // Anggota -> Korlap (Upward Feedback Anonim)
+    memberData: null,
+    selectedFbPeriodId: '',
+    // Modal aktif (mode: 'KORLAP_TO_OS' | 'OS_TO_KORLAP')
+    modal: null, // { mode, periodId, targetId, targetName, targetSub, criteria, scores, notes }
     clockOutReminderQueued: false,
     stylesInjected: false
   };
@@ -32,6 +43,13 @@
       '.ke-badge-red{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:#DC2626;color:#FFF;font-size:11px;font-weight:900;font-variant-numeric:tabular-nums;}',
       '.ke-badge-ok{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:800;}',
       '.ke-panel{background:#FFF;border:2px solid #E5E7EB;border-radius:14px;padding:14px;margin-bottom:14px;}',
+      '.ke-fb-card{background:#F8FAFC;border:1.5px solid #CBD5E1;border-radius:14px;padding:13px 14px;margin-bottom:12px;}',
+      '.ke-fb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;}',
+      '.ke-fb-pill{display:inline-block;padding:2px 7px;border-radius:999px;background:#EEF2FF;color:#4338CA;font-size:10px;font-weight:800;letter-spacing:.02em;}',
+      '.ke-fb-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 10px;background:#FFF;border:1px solid #E2E8F0;border-radius:10px;margin-top:7px;}',
+      '.ke-fb-row.done{background:#F0FDF4;border-color:#BBF7D0;}',
+      '.ke-fb-btn{padding:7px 11px;border-radius:8px;font-size:12px;font-weight:800;white-space:nowrap;flex-shrink:0;background:#0F172A;color:#FFF;}',
+      '.ke-fb-btn.done{background:#FFF;color:#166534;border:1px solid #86EFAC;}',
       '.ke-prog-wrap{background:#F3F4F6;height:7px;border-radius:999px;overflow:hidden;margin:8px 0 12px;}',
       '.ke-prog-bar{background:#16A34A;height:100%;transition:width .25s ease;}',
       '.ke-tabs{display:flex;gap:6px;margin-bottom:10px;}',
@@ -73,16 +91,22 @@
     return isNaN(d.getTime()) ? ymd : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
-  function ensureContainers() {
-    // 1. Sticky banner di paling atas body (di atas view-emp)
+  function ensureBaseContainers() {
+    if (!document.getElementById('ke-modal-root')) {
+      var modalRoot = document.createElement('div');
+      modalRoot.id = 'ke-modal-root';
+      document.body.appendChild(modalRoot);
+    }
+  }
+
+  function ensureKorlapContainers() {
+    ensureBaseContainers();
     if (!document.getElementById('ke-sticky-banner')) {
       var banner = document.createElement('div');
       banner.id = 'ke-sticky-banner';
       banner.className = 'ke-sticky-banner hidden';
       document.body.insertBefore(banner, document.body.firstChild);
     }
-
-    // 2. Menu & Panel Penilaian Korlap di dalam #view-emp (sebelum tombol Riwayat Presensi)
     if (!document.getElementById('ke-menu-wrap')) {
       var viewEmp = document.getElementById('view-emp');
       if (viewEmp) {
@@ -99,28 +123,36 @@
         else viewEmp.appendChild(wrap);
       }
     }
+  }
 
-    // 3. Modal Form Penilaian & Pop-up Pengingat
-    if (!document.getElementById('ke-modal-root')) {
-      var modalRoot = document.createElement('div');
-      modalRoot.id = 'ke-modal-root';
-      document.body.appendChild(modalRoot);
+  function ensureMemberFeedbackContainer() {
+    ensureBaseContainers();
+    if (!document.getElementById('ke-member-fb-wrap')) {
+      var viewEmp = document.getElementById('view-emp');
+      if (viewEmp) {
+        var wrap = document.createElement('div');
+        wrap.id = 'ke-member-fb-wrap';
+        var histBtn = viewEmp.querySelector('.menu-btn');
+        if (histBtn) viewEmp.insertBefore(wrap, histBtn);
+        else viewEmp.appendChild(wrap);
+      }
     }
   }
 
-  function getEvalMap(periodId) {
+  // ===== 1. RENDER KORLAP -> ANGGOTA OS =====
+  function getKorlapEvalMap(periodId) {
     var map = {};
-    var evals = (state.data && state.data.evaluations) || [];
+    var evals = (state.korlapData && state.korlapData.evaluations) || [];
     evals.forEach(function(ev) {
       if (ev.period_id === periodId) map[ev.employee_id] = ev;
     });
     return map;
   }
 
-  function renderBannerAndMenu() {
-    ensureContainers();
-    var d = state.data;
+  function renderKorlapBannerAndMenu() {
+    var d = state.korlapData;
     if (!d || !d.is_korlap) return;
+    ensureKorlapContainers();
 
     var pending = d.pending_count || 0;
     var banner = document.getElementById('ke-sticky-banner');
@@ -144,10 +176,10 @@
     }
   }
 
-  function renderPanel() {
+  function renderKorlapPanel() {
     var panel = document.getElementById('ke-panel');
-    var d = state.data;
-    if (!panel || !d) return;
+    var d = state.korlapData;
+    if (!panel || !d || !d.is_korlap) return;
 
     var periods = d.periods || [];
     var members = d.members || [];
@@ -162,7 +194,7 @@
     }
 
     var activePeriod = periods.find(function(p) { return p.id === state.selectedPeriodId; }) || periods[0];
-    var evalMap = getEvalMap(activePeriod.id);
+    var evalMap = getKorlapEvalMap(activePeriod.id);
     var total = members.length;
     var doneCount = 0;
     members.forEach(function(m) { if (evalMap[m.id]) doneCount++; });
@@ -201,7 +233,7 @@
           '<div style="font-size:11px;color:#6B7280;margin-top:2px;">' + esc(m.jabatan || 'Tenaga OS') + ' • ' + esc(m.location_name || '-') + '</div>' +
           (isDone ? '<div style="font-size:11px;font-weight:700;color:#166534;margin-top:3px;">Nilai tersimpan: ' + Number(ev.avg_score).toFixed(2) + ' / 5.00' + (ev.is_late ? ' (Telat)' : '') + '</div>' : '') +
         '</div>' +
-        '<button type="button" class="ke-btn-rate ' + (isDone ? 'done' : 'pending') + '" onclick="window._keOpenForm(\'' + m.id + '\')">' +
+        '<button type="button" class="ke-btn-rate ' + (isDone ? 'done' : 'pending') + '" onclick="window._keOpenKorlapForm(\'' + m.id + '\')">' +
           (isDone ? 'Ubah' : 'Nilai') +
         '</button>' +
       '</div>';
@@ -223,9 +255,75 @@
       '<div style="font-size:11px;color:#6B7280;margin-top:8px;line-height:1.4;">Catatan: Skor dan komentar Anda bersifat rahasia untuk HR dan tidak ditampilkan pada akun anggota OS.</div>';
   }
 
-  function needsNote() {
-    return KORLAP_INDICATORS.some(function(ind) {
-      var v = state.formScores[ind.key];
+  // ===== 2. RENDER KARTU RINGAN NON-INTRUSIF: ANGGOTA OS -> KORLAP (ANONIM) =====
+  function getMemberEvalMap(periodId) {
+    var map = {};
+    var evals = (state.memberData && state.memberData.evaluations) || [];
+    evals.forEach(function(ev) {
+      if (ev.period_id === periodId) map[ev.korlap_id] = ev;
+    });
+    return map;
+  }
+
+  function renderMemberFeedbackCard() {
+    var d = state.memberData;
+    var wrap = document.getElementById('ke-member-fb-wrap');
+    if (!d || !d.has_korlap || !d.periods || !d.periods.length || !d.korlaps || !d.korlaps.length) {
+      if (wrap) wrap.innerHTML = '';
+      return;
+    }
+    ensureMemberFeedbackContainer();
+    wrap = document.getElementById('ke-member-fb-wrap');
+
+    var periods = d.periods;
+    if (!state.selectedFbPeriodId || !periods.some(function(p) { return p.id === state.selectedFbPeriodId; })) {
+      state.selectedFbPeriodId = periods[0].id;
+    }
+    var activeP = periods.find(function(p) { return p.id === state.selectedFbPeriodId; }) || periods[0];
+    var evalMap = getMemberEvalMap(activeP.id);
+
+    var periodPick = periods.length > 1
+      ? '<div style="margin-bottom:8px;"><select onchange="window._keChangeFbPeriod(this.value)" style="padding:7px 10px;font-size:12px;">' +
+          periods.map(function(p) {
+            return '<option value="' + p.id + '" ' + (p.id === activeP.id ? 'selected' : '') + '>' + esc(p.nama_periode) + '</option>';
+          }).join('') +
+        '</select></div>'
+      : '';
+
+    var rows = d.korlaps.map(function(k) {
+      var ev = evalMap[k.id];
+      var isDone = !!ev;
+      return '<div class="ke-fb-row ' + (isDone ? 'done' : '') + '">' +
+        '<div style="min-width:0;">' +
+          '<div style="font-size:13px;font-weight:800;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(k.nama_lengkap) + '</div>' +
+          '<div style="font-size:11px;color:#64748B;">' + (isDone ? ('Terkirim ✓ (Rata-rata ' + Number(ev.avg_score).toFixed(2) + ')') : 'Koordinator Lapangan Anda') + '</div>' +
+        '</div>' +
+        '<button type="button" class="ke-fb-btn ' + (isDone ? 'done' : '') + '" onclick="window._keOpenMemberFbForm(\'' + k.id + '\')">' +
+          (isDone ? 'Ubah' : 'Beri Masukan') +
+        '</button>' +
+      '</div>';
+    }).join('');
+
+    wrap.innerHTML =
+      '<div class="ke-fb-card">' +
+        '<div class="ke-fb-head">' +
+          '<div>' +
+            '<span class="ke-fb-pill">MASUKAN ANONIM • ' + esc(activeP.nama_periode) + '</span>' +
+            '<div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:4px;">Evaluasi Kinerja Korlap</div>' +
+            '<div style="font-size:11px;color:#475569;margin-top:2px;line-height:1.4;">Identitas Anda dirahasiakan. Korlap tidak dapat melihat siapa yang mengirim nilai.</div>' +
+          '</div>' +
+        '</div>' +
+        periodPick +
+        rows +
+      '</div>';
+  }
+
+  // ===== 3. MODAL FORM DINAMIS BERSAMA (KORLAP_TO_OS & OS_TO_KORLAP) =====
+  function modalNeedsNote() {
+    var m = state.modal;
+    if (!m || !m.criteria) return false;
+    return m.criteria.some(function(ind) {
+      var v = m.scores[ind.code];
       return v === 1 || v === 2 || v === 5;
     });
   }
@@ -233,30 +331,25 @@
   function renderFormModal() {
     var root = document.getElementById('ke-modal-root');
     if (!root) return;
-    if (!state.editingEmpId) {
+    var m = state.modal;
+    if (!m) {
       root.innerHTML = '';
       return;
     }
 
-    var member = (state.data.members || []).find(function(m) { return m.id === state.editingEmpId; });
-    var period = (state.data.periods || []).find(function(p) { return p.id === state.selectedPeriodId; });
-    if (!member || !period) {
-      root.innerHTML = '';
-      return;
-    }
+    var isAnon = m.mode === 'OS_TO_KORLAP';
+    var reqNote = modalNeedsNote();
+    var noteMissing = reqNote && String(m.notes || '').trim().length < 3;
 
-    var reqNote = needsNote();
-    var noteMissing = reqNote && String(state.formNotes || '').trim().length < 3;
-
-    var indsHtml = KORLAP_INDICATORS.map(function(ind) {
-      var cur = state.formScores[ind.key] || 0;
+    var indsHtml = m.criteria.map(function(ind) {
+      var cur = m.scores[ind.code] || 0;
       var btns = '';
       for (var n = 1; n <= 5; n++) {
-        btns += '<button type="button" class="ke-score-btn ' + (cur === n ? ('s-' + n) : '') + '" onclick="window._keSetScore(\'' + ind.key + '\',' + n + ')">' + n + '</button>';
+        btns += '<button type="button" class="ke-score-btn ' + (cur === n ? ('s-' + n) : '') + '" onclick="window._keSetScore(\'' + esc(ind.code) + '\',' + n + ')">' + n + '</button>';
       }
       return '<div class="ke-ind-box">' +
         '<div class="ke-ind-title">' + esc(ind.label) + '</div>' +
-        '<div class="ke-ind-hint">' + esc(ind.hint) + '</div>' +
+        (ind.description ? '<div class="ke-ind-hint">' + esc(ind.description) + '</div>' : '<div style="height:5px;"></div>') +
         '<div class="ke-score-row">' + btns + '</div>' +
       '</div>';
     }).join('');
@@ -266,12 +359,13 @@
         '<div class="ke-modal-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid #E5E7EB;">' +
             '<div>' +
-              '<div style="font-size:11px;font-weight:800;color:#6B7280;text-transform:uppercase;">' + esc(period.nama_periode) + '</div>' +
-              '<div style="font-size:17px;font-weight:900;margin-top:2px;">' + esc(member.nama_lengkap) + '</div>' +
-              '<div style="font-size:12px;color:#6B7280;">' + esc(member.jabatan || 'Tenaga OS') + ' • ' + esc(member.location_name || '-') + '</div>' +
+              '<div style="font-size:11px;font-weight:800;color:' + (isAnon ? '#4338CA' : '#6B7280') + ';text-transform:uppercase;">' + esc(m.kicker) + '</div>' +
+              '<div style="font-size:17px;font-weight:900;margin-top:2px;">' + esc(m.targetName) + '</div>' +
+              '<div style="font-size:12px;color:#6B7280;">' + esc(m.targetSub) + '</div>' +
             '</div>' +
             '<button type="button" onclick="window._keCloseForm()" style="background:#F3F4F6;color:#374151;width:32px;height:32px;border-radius:8px;font-weight:800;flex-shrink:0;">✕</button>' +
           '</div>' +
+          (isAnon ? '<div style="font-size:11px;color:#3730A3;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;padding:7px 10px;margin-bottom:10px;">🔒 <b>Anonim:</b> Nama Anda tidak akan ditampilkan ke Korlap.</div>' : '') +
           '<div style="font-size:11px;color:#4B5563;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;padding:7px 10px;margin-bottom:12px;">' +
             'Skala: <b>1</b> Sangat Kurang • <b>2</b> Kurang • <b>3</b> Cukup • <b>4</b> Baik • <b>5</b> Sangat Baik' +
           '</div>' +
@@ -279,19 +373,19 @@
           indsHtml +
           '<div style="margin-top:10px;">' +
             '<label>Catatan Singkat ' + (reqNote ? '<span style="color:#DC2626;">(WAJIB karena ada skor 1, 2, atau 5)</span>' : '(Opsional)') + '</label>' +
-            '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan alasan singkat atau kejadian menonjol...">' + esc(state.formNotes || '') + '</textarea>' +
+            '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan masukan atau alasan singkat...">' + esc(m.notes || '') + '</textarea>' +
             (reqNote ? '<div class="ke-note-warn">Wajib mengisi minimal 3 karakter untuk skor 1, 2, atau 5.</div>' : '') +
           '</div>' +
           '<div style="display:flex;gap:8px;margin-top:16px;">' +
             '<button type="button" onclick="window._keCloseForm()" style="flex:1;padding:13px;border-radius:10px;background:#F3F4F6;color:#374151;font-weight:800;font-size:14px;">Batal</button>' +
-            '<button type="button" id="ke-btn-save" onclick="window._keSubmitForm()" style="flex:2;padding:13px;border-radius:10px;background:#111827;color:#FFF;font-weight:800;font-size:14px;">SIMPAN PENILAIAN</button>' +
+            '<button type="button" id="ke-btn-save" onclick="window._keSubmitForm()" style="flex:2;padding:13px;border-radius:10px;background:#111827;color:#FFF;font-weight:800;font-size:14px;">' + (isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN') + '</button>' +
           '</div>' +
         '</div>' +
       '</div>';
   }
 
   function showClockOutReminderPopup() {
-    var d = state.data;
+    var d = state.korlapData;
     if (!d || !d.is_korlap || (d.pending_count || 0) <= 0) return;
     var root = document.getElementById('ke-modal-root');
     if (!root) return;
@@ -307,15 +401,15 @@
       '</div>';
   }
 
-  function fetchKorlapTasks(prefetchedData) {
-    if (prefetchedData && prefetchedData.ok) {
-      state.data = prefetchedData;
-      if (prefetchedData.is_korlap) {
+  function fetchKorlapTasks(prefetched) {
+    if (prefetched && prefetched.ok) {
+      state.korlapData = prefetched;
+      if (prefetched.is_korlap) {
         injectStyles();
-        renderBannerAndMenu();
-        renderPanel();
+        renderKorlapBannerAndMenu();
+        renderKorlapPanel();
       }
-      return Promise.resolve(prefetchedData);
+      return Promise.resolve(prefetched);
     }
     if (!state.session) return Promise.resolve(null);
     return sb.rpc('os_korlap_get_tasks', {
@@ -326,24 +420,53 @@
     }).then(function(res) {
       var d = res.data;
       if (res.error || !d || !d.ok) return null;
-      state.data = d;
+      state.korlapData = d;
       if (d.is_korlap) {
         injectStyles();
-        renderBannerAndMenu();
-        renderPanel();
+        renderKorlapBannerAndMenu();
+        renderKorlapPanel();
       }
       return d;
     });
   }
 
-  // ===== HANDLER GLOBAL MODUL KORLAP =====
+  function fetchMemberTasks(prefetched) {
+    if (prefetched && prefetched.ok) {
+      state.memberData = prefetched;
+      if (prefetched.has_korlap && prefetched.periods && prefetched.periods.length > 0) {
+        injectStyles();
+        renderMemberFeedbackCard();
+      }
+      return Promise.resolve(prefetched);
+    }
+    if (!state.session) return Promise.resolve(null);
+    return sb.rpc('os_member_get_korlap_tasks', {
+      p_nik: state.session.nik,
+      p_pin: state.session.pin,
+      p_company_slug: tenantContext.slug,
+      p_domain: tenantContext.domain
+    }).then(function(res) {
+      var d = res.data;
+      if (res.error || !d || !d.ok) return null;
+      state.memberData = d;
+      if (d.has_korlap && d.periods && d.periods.length > 0) {
+        injectStyles();
+        renderMemberFeedbackCard();
+      } else {
+        renderMemberFeedbackCard();
+      }
+      return d;
+    });
+  }
+
+  // ===== HANDLER GLOBAL =====
   window._keTogglePanel = function() {
     var p = document.getElementById('ke-panel');
     var arr = document.getElementById('ke-menu-arrow');
     if (!p) return;
     p.classList.toggle('hidden');
     if (arr) arr.textContent = p.classList.contains('hidden') ? '▾' : '▴';
-    if (!p.classList.contains('hidden')) renderPanel();
+    if (!p.classList.contains('hidden')) renderKorlapPanel();
   };
 
   window._keOpenPanelFromReminder = function() {
@@ -353,55 +476,101 @@
     if (p) {
       p.classList.remove('hidden');
       if (arr) arr.textContent = '▴';
-      renderPanel();
+      renderKorlapPanel();
       p.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
   window._keDismissPopup = function() {
     var root = document.getElementById('ke-modal-root');
-    if (root && !state.editingEmpId) root.innerHTML = '';
+    if (root && !state.modal) root.innerHTML = '';
   };
 
   window._keChangePeriod = function(pid) {
     state.selectedPeriodId = pid;
-    renderPanel();
+    renderKorlapPanel();
+  };
+
+  window._keChangeFbPeriod = function(pid) {
+    state.selectedFbPeriodId = pid;
+    renderMemberFeedbackCard();
   };
 
   window._keSetFilter = function(mode) {
     state.filterMode = mode;
-    renderPanel();
+    renderKorlapPanel();
   };
 
-  window._keOpenForm = function(empId) {
-    var evalMap = getEvalMap(state.selectedPeriodId);
-    var existing = evalMap[empId];
-    state.editingEmpId = empId;
-    state.formScores = existing && existing.scores ? Object.assign({}, existing.scores) : {};
-    state.formNotes = existing ? (existing.notes || '') : '';
+  window._keOpenKorlapForm = function(empId) {
+    var d = state.korlapData;
+    if (!d) return;
+    var member = (d.members || []).find(function(m) { return m.id === empId; });
+    var period = (d.periods || []).find(function(p) { return p.id === state.selectedPeriodId; });
+    if (!member || !period) return;
+    var existing = getKorlapEvalMap(period.id)[empId];
+    var criteria = (Array.isArray(period.criteria) && period.criteria.length > 0) ? period.criteria : FALLBACK_KORLAP_CRITERIA;
+
+    state.modal = {
+      mode: 'KORLAP_TO_OS',
+      periodId: period.id,
+      targetId: member.id,
+      kicker: period.nama_periode,
+      targetName: member.nama_lengkap,
+      targetSub: (member.jabatan || 'Tenaga OS') + ' • ' + (member.location_name || '-'),
+      criteria: criteria,
+      scores: existing && existing.scores ? Object.assign({}, existing.scores) : {},
+      notes: existing ? (existing.notes || '') : ''
+    };
+    renderFormModal();
+  };
+
+  window._keOpenMemberFbForm = function(korlapId) {
+    var d = state.memberData;
+    if (!d) return;
+    var korlap = (d.korlaps || []).find(function(k) { return k.id === korlapId; });
+    var period = (d.periods || []).find(function(p) { return p.id === state.selectedFbPeriodId; });
+    if (!korlap || !period) return;
+    var existing = getMemberEvalMap(period.id)[korlapId];
+    var criteria = (Array.isArray(period.criteria) && period.criteria.length > 0) ? period.criteria : FALLBACK_MEMBER_CRITERIA;
+
+    state.modal = {
+      mode: 'OS_TO_KORLAP',
+      periodId: period.id,
+      targetId: korlap.id,
+      kicker: 'Masukan Anonim • ' + period.nama_periode,
+      targetName: korlap.nama_lengkap,
+      targetSub: 'Koordinator Lapangan • ' + (korlap.location_name || '-'),
+      criteria: criteria,
+      scores: existing && existing.scores ? Object.assign({}, existing.scores) : {},
+      notes: existing ? (existing.notes || '') : ''
+    };
     renderFormModal();
   };
 
   window._keCloseForm = function() {
-    state.editingEmpId = null;
+    state.modal = null;
     renderFormModal();
   };
 
-  window._keSetScore = function(key, val) {
-    state.formScores[key] = val;
+  window._keSetScore = function(code, val) {
+    if (!state.modal) return;
+    state.modal.scores[code] = val;
     renderFormModal();
   };
 
   window._keSetNote = function(val) {
-    state.formNotes = val;
+    if (!state.modal) return;
+    state.modal.notes = val;
     var inp = document.getElementById('ke-note-input');
     if (inp) {
-      var missing = needsNote() && String(val || '').trim().length < 3;
+      var missing = modalNeedsNote() && String(val || '').trim().length < 3;
       inp.classList.toggle('req-missing', missing);
     }
   };
 
   window._keSubmitForm = function() {
+    var m = state.modal;
+    if (!m) return;
     var errEl = document.getElementById('ke-form-err');
     function showErr(msg) {
       if (!errEl) return;
@@ -410,73 +579,99 @@
     }
     if (errEl) errEl.classList.add('hidden');
 
-    var allValid = KORLAP_INDICATORS.every(function(ind) {
-      var v = state.formScores[ind.key];
+    var allValid = m.criteria.every(function(ind) {
+      var v = m.scores[ind.code];
       return v >= 1 && v <= 5;
     });
     if (!allValid) {
-      showErr('Mohon tap angka 1–5 untuk semua 4 indikator.');
+      showErr('Mohon tap angka 1–5 untuk semua ' + m.criteria.length + ' indikator.');
       return;
     }
 
-    var notesTrim = String(state.formNotes || '').trim();
-    if (needsNote() && notesTrim.length < 3) {
+    var notesTrim = String(m.notes || '').trim();
+    if (modalNeedsNote() && notesTrim.length < 3) {
       showErr('Catatan singkat wajib diisi karena ada skor 1, 2, atau 5.');
       var inp = document.getElementById('ke-note-input');
       if (inp) inp.focus();
       return;
     }
 
+    var cleanScores = {};
+    m.criteria.forEach(function(ind) { cleanScores[ind.code] = m.scores[ind.code]; });
+
     var btn = document.getElementById('ke-btn-save');
     if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
 
-    sb.rpc('os_korlap_submit_eval', {
-      p_nik: state.session.nik,
-      p_pin: state.session.pin,
-      p_period_id: state.selectedPeriodId,
-      p_employee_id: state.editingEmpId,
-      p_scores: {
-        kedisiplinan: state.formScores.kedisiplinan,
-        kualitas_teknis: state.formScores.kualitas_teknis,
-        kepatuhan_sop: state.formScores.kepatuhan_sop,
-        kerjasama: state.formScores.kerjasama
-      },
-      p_notes: notesTrim,
-      p_company_slug: tenantContext.slug,
-      p_domain: tenantContext.domain
-    }).then(function(res) {
-      if (btn) { btn.disabled = false; btn.textContent = 'SIMPAN PENILAIAN'; }
+    var isAnon = m.mode === 'OS_TO_KORLAP';
+    var rpcName = isAnon ? 'os_member_submit_korlap_eval' : 'os_korlap_submit_eval';
+    var rpcParams = isAnon
+      ? {
+          p_nik: state.session.nik,
+          p_pin: state.session.pin,
+          p_period_id: m.periodId,
+          p_korlap_id: m.targetId,
+          p_scores: cleanScores,
+          p_notes: notesTrim,
+          p_company_slug: tenantContext.slug,
+          p_domain: tenantContext.domain
+        }
+      : {
+          p_nik: state.session.nik,
+          p_pin: state.session.pin,
+          p_period_id: m.periodId,
+          p_employee_id: m.targetId,
+          p_scores: cleanScores,
+          p_notes: notesTrim,
+          p_company_slug: tenantContext.slug,
+          p_domain: tenantContext.domain
+        };
+
+    sb.rpc(rpcName, rpcParams).then(function(res) {
+      if (btn) { btn.disabled = false; btn.textContent = isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN'; }
       var d = res.data;
       if (res.error || !d || !d.ok) {
         showErr((d && d.message) || (res.error && res.error.message) || 'Gagal menyimpan penilaian.');
         return;
       }
-      state.editingEmpId = null;
+      state.modal = null;
       renderFormModal();
-      fetchKorlapTasks().then(function() {
+      var refreshP = isAnon ? fetchMemberTasks() : fetchKorlapTasks();
+      refreshP.then(function() {
         if (typeof showEmpMsg === 'function') {
-          showEmpMsg('Penilaian anggota berhasil disimpan (Rata-rata: ' + Number(d.avg_score).toFixed(2) + ').', true);
+          showEmpMsg(
+            isAnon
+              ? 'Masukan anonim untuk Korlap berhasil dikirim. Terima kasih!'
+              : ('Penilaian anggota berhasil disimpan (Rata-rata: ' + Number(d.avg_score).toFixed(2) + ').'),
+            true
+          );
         }
       });
     }).catch(function() {
-      if (btn) { btn.disabled = false; btn.textContent = 'SIMPAN PENILAIAN'; }
+      if (btn) { btn.disabled = false; btn.textContent = isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN'; }
       showErr('Koneksi terganggu. Coba simpan kembali.');
     });
   };
 
-  // Entry point dipanggil oleh emp.js hanya saat karyawan is_korlap = true
-  window.initKorlapEval = function(session, prefetchedData) {
+  // Entry point V2 dari emp.js:
+  // opts = { korlapData?: ..., memberData?: ..., loadKorlap?: boolean, loadMember?: boolean }
+  window.initEmpEval = function(session, opts) {
     state.session = session;
-    fetchKorlapTasks(prefetchedData);
+    opts = opts || {};
+    if (opts.korlapData || opts.loadKorlap) fetchKorlapTasks(opts.korlapData || null);
+    if (opts.memberData || opts.loadMember) fetchMemberTasks(opts.memberData || null);
   };
 
-  // Hook dipanggil emp.js SETELAH presensi pulang berhasil dicatat (anti-blokir)
+  // Alias kompatibilitas V1
+  window.initKorlapEval = function(session, prefetchedData) {
+    window.initEmpEval(session, { korlapData: prefetchedData, loadKorlap: true, loadMember: true });
+  };
+
+  // Hook dipanggil emp.js SETELAH presensi pulang berhasil dicatat (hanya untuk Korlap, anti-blokir)
   window.onKorlapClockOutSuccess = function() {
-    if (!state.data || !state.data.is_korlap || (state.data.pending_count || 0) <= 0) return;
+    if (!state.korlapData || !state.korlapData.is_korlap || (state.korlapData.pending_count || 0) <= 0) return;
     state.clockOutReminderQueued = true;
   };
 
-  // Hook dipanggil saat user menekan tombol SELESAI pada overlay presensi
   window.onKorlapOverlayClosed = function() {
     if (!state.clockOutReminderQueued) return;
     state.clockOutReminderQueued = false;

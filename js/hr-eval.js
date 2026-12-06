@@ -1,4 +1,4 @@
-// ===== MODUL PENILAIAN TENAGA OUTSOURCING (OS) & KORLAP — ADMIN / HR =====
+// ===== MODUL PENILAIAN TENAGA OUTSOURCING (OS) & KORLAP V2 — ADMIN / HR =====
 (function() {
   var FREQ_LABELS = {
     BIWEEKLY: '2 Mingguan',
@@ -6,6 +6,13 @@
     QUARTERLY: 'Triwulanan',
     CUSTOM: 'Custom'
   };
+
+  var CRITERIA_ROLES = [
+    { key: 'korlap_to_os', label: 'Korlap → OS', desc: 'Indikator teknis harian yang dinilai Korlap untuk anggota OS binaannya.' },
+    { key: 'pejabat_to_os', label: 'Pejabat → OS', desc: 'Indikator makro layanan yang dinilai Pejabat Lokasi untuk tenaga OS.' },
+    { key: 'pejabat_to_korlap', label: 'Pejabat → Korlap', desc: 'Indikator supervisi & koordinasi yang dinilai Pejabat Lokasi khusus untuk Korlap.' },
+    { key: 'os_to_korlap', label: 'Anggota → Korlap (Anonim)', desc: 'Indikator upward feedback anonim dari anggota OS terhadap Korlap-nya.' }
+  ];
 
   var INCIDENT_META = {
     KOMPLAIN_KLIEN: { label: 'Komplain Klien', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200/70 dark:border-rose-500/20' },
@@ -15,27 +22,23 @@
     LAINNYA: { label: 'Lainnya', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700' }
   };
 
-  var HRD_INDICATORS = [
-    { key: 'kepemimpinan', label: 'Kepemimpinan & Pengawasan Tim', desc: 'Kemampuan mengarahkan anggota & menjaga disiplin lapangan' },
-    { key: 'komunikasi_laporan', label: 'Komunikasi & Pelaporan ke HR', desc: 'Kecepatan eskalasi masalah & ketertiban administrasi' },
-    { key: 'problem_solving', label: 'Penanganan Masalah Lapangan', desc: 'Inisiatif menyelesaikan komplain klien & penggantian shift' }
-  ];
-
   var evalCache = {
     loadedCompanyId: null,
     periods: [],
     selectedPeriodId: '',
-    activeSubTab: 'ringkasan', // ringkasan | korlap | pejabat | insiden
+    activeSubTab: 'ringkasan', // ringkasan | korlap | pejabat | insiden | indikator
+    activeCriteriaRole: 'korlap_to_os',
+    criteria: [],
     korlapMembers: [],
     evaluations: [],
+    adjustments: [],
     tokens: [],
     incidents: [],
     periodAttendance: [],
     snapshots: [],
     filters: { q: '', loc: '', role: 'ALL', cond: 'ALL' },
     incFilter: { empId: '', cat: '' },
-    memberModal: { korlapId: null, selectedSet: {} },
-    hrdForm: { empId: null, scores: {}, notes: '' }
+    memberModal: { korlapId: null, selectedSet: {} }
   };
 
   // ===== HELPER MATEMATIKA & FORMAT =====
@@ -47,6 +50,43 @@
     return Math.max(min, Math.min(max, val));
   }
 
+  function formatSigned(val) {
+    var n = round2(Number(val) || 0);
+    if (n > 0) return '+' + n.toFixed(2);
+    if (n < 0) return n.toFixed(2);
+    return '0.00';
+  }
+
+  function slugifyCode(label) {
+    var base = String(label || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32);
+    return base || ('ind_' + Math.random().toString(36).slice(2, 7));
+  }
+
+  function formatCriteriaLabel(code, snapshotArr) {
+    if (Array.isArray(snapshotArr)) {
+      var found = snapshotArr.find(function(c) { return c.code === code; });
+      if (found && found.label) return found.label;
+    }
+    var fromDb = evalCache.criteria.find(function(c) { return c.code === code; });
+    if (fromDb && fromDb.label) return fromDb.label;
+    return String(code || '').replace(/_/g, ' ').replace(/\b\w/g, function(ch) { return ch.toUpperCase(); });
+  }
+
+  function formatScoresInline(ev) {
+    if (!ev || !ev.scores) return '';
+    var snap = Array.isArray(ev.criteria_snapshot) ? ev.criteria_snapshot : null;
+    var keys = snap && snap.length
+      ? snap.map(function(c) { return c.code; }).filter(function(k) { return ev.scores[k] !== undefined; })
+      : Object.keys(ev.scores);
+    return keys.map(function(k) {
+      return esc(formatCriteriaLabel(k, snap)) + ': <b>' + esc(ev.scores[k]) + '</b>';
+    }).join(' • ');
+  }
+
   function countWorkDaysMonSat(startYmd, endYmd) {
     if (!startYmd || !endYmd || endYmd < startYmd) return 1;
     var count = 0;
@@ -55,7 +95,7 @@
     while (cur <= endYmd && guard < 400) {
       var p = cur.split('-');
       var dt = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)));
-      if (dt.getUTCDay() !== 0) count++; // Senin - Sabtu
+      if (dt.getUTCDay() !== 0) count++;
       cur = addDaysStr(cur, 1);
       guard++;
     }
@@ -79,7 +119,7 @@
   }
 
   function getMemberKorlapsMap() {
-    var map = {}; // { member_id: [korlap_id, ...] }
+    var map = {};
     evalCache.korlapMembers.forEach(function(km) {
       if (!map[km.member_id]) map[km.member_id] = [];
       map[km.member_id].push(km.korlap_id);
@@ -88,7 +128,7 @@
   }
 
   function getKorlapMembersMap() {
-    var map = {}; // { korlap_id: [member_id, ...] }
+    var map = {};
     evalCache.korlapMembers.forEach(function(km) {
       if (!map[km.korlap_id]) map[km.korlap_id] = [];
       map[km.korlap_id].push(km.member_id);
@@ -163,10 +203,10 @@
     return 'Menunggu Data';
   }
 
-  // ===== KALKULASI RUMUS DINAMIS, KEPATUHAN KORLAP, RED FLAG, & TREN =====
+  // ===== KALKULASI RUMUS DINAMIS V2, KEPATUHAN KORLAP, FEEDBACK ANGGOTA, HR ADJUSTMENT, RED FLAG & TREN =====
   function computeAttendanceByEmp(period) {
     var byEmp = {};
-    if (!period) return byEmp;
+    if (!period) return { byEmp: byEmp, targetDays: 1, periodStarted: false, anyAttInPeriod: false };
     var emp24 = {};
     (hrCache.employees || []).forEach(function(e) { emp24[e.id] = !!e.is_shift_24h; });
 
@@ -191,10 +231,7 @@
     Object.keys(byEmp).forEach(function(empId) {
       var m = byEmp[empId];
       m.targetDays = targetDays;
-      if (!periodStarted) {
-        m.score = null;
-        return;
-      }
+      if (!periodStarted) { m.score = null; return; }
       var effDays = m.hadir + m.dl + m.cuti + (m.sakit * 0.75) + (m.izin * 0.5);
       var ratio = clamp(effDays / Math.max(1, targetDays), 0, 1);
       var penalty = Math.min(1.0, m.lupa * 0.15);
@@ -205,7 +242,7 @@
   }
 
   function computeKorlapComplianceMap(period) {
-    var result = {}; // { korlapId: { totalMembers, doneCount, onTimeCount, lateCount, pendingCount, score, statusLabel } }
+    var result = {};
     if (!period) return result;
     var kmMap = getKorlapMembersMap();
     var activeEmpMap = {};
@@ -277,7 +314,6 @@
   }
 
   function computeTrendForEmp(empId, currentPeriodId) {
-    // Urutkan periode berdasarkan end_date ASC
     var periodDateMap = {};
     evalCache.periods.forEach(function(p) { periodDateMap[p.id] = p.end_date || p.start_date || ''; });
 
@@ -323,8 +359,8 @@
     return 'PERTAHANKAN';
   }
 
-  // Rumus normalisasi dinamis: Σ(Skor_i × Bobot_i) / Σ(Bobot Komponen Terisi)
-  function computeDynamicWeightedScore(components) {
+  // Rumus normalisasi dinamis V2 + HR Adjustment opsional (clamp 1.00 - 5.00)
+  function computeDynamicWeightedScore(components, hrAdjustment) {
     var weightedSum = 0;
     var activeWeightSum = 0;
     var weightsUsed = { effective_total: 0, nominal_total: 0, components: {} };
@@ -346,13 +382,18 @@
     });
 
     weightsUsed.effective_total = activeWeightSum;
-    // Hitung bobot efektif persentase per komponen
     Object.keys(weightsUsed.components).forEach(function(k) {
       var item = weightsUsed.components[k];
       item.effective_pct = (item.used && activeWeightSum > 0) ? round2((item.nominal / activeWeightSum) * 100) : 0;
     });
 
-    var finalScore = activeWeightSum > 0 ? round2(weightedSum / activeWeightSum) : null;
+    var baseScore = activeWeightSum > 0 ? round2(weightedSum / activeWeightSum) : null;
+    var adj = round2(Number(hrAdjustment) || 0);
+    var finalScore = baseScore !== null ? round2(clamp(baseScore + adj, 1.00, 5.00)) : null;
+
+    weightsUsed.base_score = baseScore;
+    weightsUsed.hr_adjustment = adj;
+
     var totalComp = components.length;
     var completenessLabel = '';
     if (filledCount === totalComp) {
@@ -364,6 +405,7 @@
     }
 
     return {
+      baseScore: baseScore,
       finalScore: finalScore,
       weightsUsed: weightsUsed,
       filledCount: filledCount,
@@ -373,10 +415,9 @@
     };
   }
 
-  function detectRedFlags(korlapEvals, pejabatEval, hrdEval, isKorlap) {
+  function detectRedFlags(korlapEvals, pejabatEval, memberFbEvals, isKorlap) {
     var flags = [];
     if (!isKorlap) {
-      // Korlap A vs Korlap B
       if (korlapEvals.length >= 2) {
         var sA = Number(korlapEvals[0].avg_score);
         var sB = Number(korlapEvals[1].avg_score);
@@ -385,7 +426,6 @@
           flags.push('Korlap (' + (korlapEvals[0].evaluator_name || 'A') + ': ' + sA.toFixed(2) + ') vs (' + (korlapEvals[1].evaluator_name || 'B') + ': ' + sB.toFixed(2) + ') Δ' + diffAB.toFixed(2));
         }
       }
-      // Korlap vs Pejabat
       if (korlapEvals.length > 0 && pejabatEval) {
         var kAvg = round2(korlapEvals.reduce(function(acc, x) { return acc + Number(x.avg_score); }, 0) / korlapEvals.length);
         var pSc = Number(pejabatEval.avg_score);
@@ -395,13 +435,13 @@
         }
       }
     } else {
-      // Korlap: Pejabat vs HRD
-      if (pejabatEval && hrdEval) {
+      // Korlap V2: Pejabat vs Feedback Anggota Anonim
+      if (pejabatEval && memberFbEvals.length > 0) {
         var pVal = Number(pejabatEval.avg_score);
-        var hVal = Number(hrdEval.avg_score);
-        var diffPH = round2(Math.abs(pVal - hVal));
-        if (diffPH >= 1.5) {
-          flags.push('Pejabat (' + pVal.toFixed(2) + ') vs HRD (' + hVal.toFixed(2) + ') Δ' + diffPH.toFixed(2));
+        var fbAvg = round2(memberFbEvals.reduce(function(acc, x) { return acc + Number(x.avg_score); }, 0) / memberFbEvals.length);
+        var diffPF = round2(Math.abs(pVal - fbAvg));
+        if (diffPF >= 1.5) {
+          flags.push('Pejabat (' + pVal.toFixed(2) + ') vs Feedback Anggota (' + fbAvg.toFixed(2) + ') Δ' + diffPF.toFixed(2));
         }
       }
     }
@@ -411,7 +451,6 @@
     };
   }
 
-  // Menghasilkan daftar baris evaluasi (dari snapshot jika finalized, atau live calc jika open)
   function buildEvaluationRows(period) {
     if (!period) return [];
     var isFinal = period.status === 'finalized';
@@ -422,19 +461,23 @@
       if (s.period_id === period.id) snapMap[s.employee_id] = s;
     });
 
-    // Kelompokkan raw evaluations per employee_id
+    var adjMap = {};
+    evalCache.adjustments.forEach(function(a) {
+      adjMap[a.employee_id] = a;
+    });
+
     var evalByEmp = {};
     evalCache.evaluations.forEach(function(ev) {
-      if (!evalByEmp[ev.employee_id]) evalByEmp[ev.employee_id] = { korlap: [], pejabat: null, hrd: null };
+      if (!evalByEmp[ev.employee_id]) evalByEmp[ev.employee_id] = { korlap: [], pejabat: null, memberFb: [], hrdLegacy: null };
       if (ev.evaluator_type === 'KORLAP') evalByEmp[ev.employee_id].korlap.push(ev);
       else if (ev.evaluator_type === 'PEJABAT') evalByEmp[ev.employee_id].pejabat = ev;
-      else if (ev.evaluator_type === 'HRD') evalByEmp[ev.employee_id].hrd = ev;
+      else if (ev.evaluator_type === 'OS_TO_KORLAP') evalByEmp[ev.employee_id].memberFb.push(ev);
+      else if (ev.evaluator_type === 'HRD') evalByEmp[ev.employee_id].hrdLegacy = ev;
     });
 
     var mKorlapMap = getMemberKorlapsMap();
     var emps = getActiveEvaluatableEmployees();
 
-    // Jika finalized, sertakan juga karyawan yang ada di snapshot walau sudah resign setelah periode
     if (isFinal) {
       var empIdSet = {};
       emps.forEach(function(e) { empIdSet[e.id] = true; });
@@ -447,12 +490,14 @@
     }
 
     return emps.map(function(emp) {
-      var raw = evalByEmp[emp.id] || { korlap: [], pejabat: null, hrd: null };
+      var raw = evalByEmp[emp.id] || { korlap: [], pejabat: null, memberFb: [], hrdLegacy: null };
       var snap = snapMap[emp.id] || null;
+      var adjRec = adjMap[emp.id] || null;
       var incSum = computeIncidentSummary(emp.id, period);
       var trend = computeTrendForEmp(emp.id, period.id);
 
       if (isFinal && snap) {
+        var snapAdj = snap.hr_adjustment !== null && snap.hr_adjustment !== undefined ? Number(snap.hr_adjustment) : 0;
         return {
           emp: emp,
           isKorlap: !!snap.is_korlap_snapshot,
@@ -463,7 +508,10 @@
           scoreKorlap: snap.score_korlap !== null ? Number(snap.score_korlap) : null,
           scoreCompliance: snap.score_korlap_compliance !== null ? Number(snap.score_korlap_compliance) : null,
           scorePejabat: snap.score_pejabat !== null ? Number(snap.score_pejabat) : null,
-          scoreHrd: snap.score_hrd !== null ? Number(snap.score_hrd) : null,
+          scoreMemberFeedback: snap.score_member_feedback !== null && snap.score_member_feedback !== undefined ? Number(snap.score_member_feedback) : null,
+          hrAdjustment: snapAdj,
+          hrNote: snap.hr_note || '',
+          baseScore: (snap.weights_used && snap.weights_used.base_score !== undefined) ? snap.weights_used.base_score : (snap.final_score !== null ? Number(snap.final_score) : null),
           finalScore: snap.final_score !== null ? Number(snap.final_score) : null,
           weightsUsed: snap.weights_used || {},
           completenessLabel: snap.completeness_label || '-',
@@ -479,14 +527,12 @@
         };
       }
 
-      // Perhitungan LIVE (periode masih open — TIDAK mengunci fallback)
       var isKorlap = !!emp.is_korlap;
       var attMeta = attData.byEmp[emp.id] || { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, lupa: 0, totalRecords: 0, targetDays: attData.targetDays, score: null };
       var scorePresensi = null;
       if (attMeta.score !== null && attMeta.score !== undefined) {
         scorePresensi = attMeta.score;
       } else if (attData.periodStarted && attData.anyAttInPeriod) {
-        // Perusahaan sudah memiliki data presensi di periode ini, namun karyawan 0 kehadiran
         scorePresensi = 1.00;
         attMeta.score = 1.00;
       }
@@ -495,16 +541,24 @@
         ? round2(raw.korlap.reduce(function(acc, x) { return acc + Number(x.avg_score); }, 0) / raw.korlap.length)
         : null;
       var scorePejabat = raw.pejabat ? Number(raw.pejabat.avg_score) : null;
-      var scoreHrd = raw.hrd ? Number(raw.hrd.avg_score) : null;
+      var scoreMemberFeedback = raw.memberFb.length > 0
+        ? round2(raw.memberFb.reduce(function(acc, x) { return acc + Number(x.avg_score); }, 0) / raw.memberFb.length)
+        : null;
       var compInfo = compMap[emp.id] || null;
       var scoreCompliance = (isKorlap && compInfo) ? compInfo.score : null;
 
+      var hrAdj = adjRec ? round2(Number(adjRec.adjustment_score) || 0) : 0;
+      var hrNote = adjRec ? (adjRec.notes || '') : '';
+
+      // Skema Bobot V2:
+      // - OS Biasa: Presensi 30% + Korlap 35% + Pejabat 35%
+      // - Korlap:   Presensi 25% + Kepatuhan 25% + Pejabat 30% + Feedback Anggota 20%
       var components = isKorlap
         ? [
-            { key: 'presensi', shortLabel: 'Presensi', weight: 20, score: scorePresensi },
-            { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 20, score: scoreCompliance },
+            { key: 'presensi', shortLabel: 'Presensi', weight: 25, score: scorePresensi },
+            { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 25, score: scoreCompliance },
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 30, score: scorePejabat },
-            { key: 'hrd', shortLabel: 'HRD', weight: 30, score: scoreHrd }
+            { key: 'feedback_anggota', shortLabel: 'Feedback Anggota', weight: 20, score: scoreMemberFeedback }
           ]
         : [
             { key: 'presensi', shortLabel: 'Presensi', weight: 30, score: scorePresensi },
@@ -512,16 +566,12 @@
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 35, score: scorePejabat }
           ];
 
-      var calc = computeDynamicWeightedScore(components);
-      var rf = detectRedFlags(raw.korlap, raw.pejabat, raw.hrd, isKorlap);
+      var calc = computeDynamicWeightedScore(components, hrAdj);
+      var rf = detectRedFlags(raw.korlap, raw.pejabat, raw.memberFb, isKorlap);
 
-      // Selama periode open, tampilkan status menunggu yang jelas (jangan kunci fallback)
-      var liveStatusLabel = '';
-      if (calc.missingLabels.length === 0) {
-        liveStatusLabel = 'Siap Finalisasi (' + calc.filledCount + '/' + calc.totalComp + ')';
-      } else {
-        liveStatusLabel = 'Menunggu ' + calc.missingLabels.join(', ');
-      }
+      var liveStatusLabel = calc.missingLabels.length === 0
+        ? ('Siap Finalisasi (' + calc.filledCount + '/' + calc.totalComp + ')')
+        : ('Menunggu ' + calc.missingLabels.join(', '));
 
       var rec = computeRecommendation(calc.finalScore, incSum, trend);
 
@@ -535,7 +585,10 @@
         scoreKorlap: scoreKorlap,
         scoreCompliance: scoreCompliance,
         scorePejabat: scorePejabat,
-        scoreHrd: scoreHrd,
+        scoreMemberFeedback: scoreMemberFeedback,
+        hrAdjustment: hrAdj,
+        hrNote: hrNote,
+        baseScore: calc.baseScore,
         finalScore: calc.finalScore,
         weightsUsed: calc.weightsUsed,
         completenessLabel: calc.completenessLabel,
@@ -562,23 +615,33 @@
       sb.from('os_eval_periods').select('*').eq('company_id', cid).order('start_date', { ascending: false }),
       sb.from('os_korlap_members').select('*').eq('company_id', cid),
       sb.from('os_incidents').select('*, hris_employees(nama_lengkap, jabatan), hris_locations(nama_lokasi)').eq('company_id', cid).order('incident_date', { ascending: false }).order('created_at', { ascending: false }),
-      sb.from('os_eval_snapshots').select('*').eq('company_id', cid)
+      sb.from('os_eval_snapshots').select('*').eq('company_id', cid),
+      sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true })
     ]).then(function(res) {
       evalCache.periods = (res[0] && res[0].data) || [];
       evalCache.korlapMembers = (res[1] && res[1].data) || [];
       evalCache.incidents = (res[2] && res[2].data) || [];
       evalCache.snapshots = (res[3] && res[3].data) || [];
+      evalCache.criteria = (res[4] && res[4].data) || [];
+
+      var ensureP = Promise.resolve();
+      if (evalCache.criteria.length === 0) {
+        ensureP = sb.rpc('os_hr_ensure_default_criteria', { p_company_id: cid }).then(function() {
+          return sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true });
+        }).then(function(cRes) {
+          evalCache.criteria = (cRes && cRes.data) || [];
+        });
+      }
 
       if (!evalCache.selectedPeriodId || !evalCache.periods.some(function(p) { return p.id === evalCache.selectedPeriodId; })) {
         var openP = evalCache.periods.find(function(p) { return p.status === 'open'; });
         evalCache.selectedPeriodId = openP ? openP.id : (evalCache.periods[0] ? evalCache.periods[0].id : '');
       }
 
-      // Sinkronkan dropdown Korlap di form Master Karyawan & badge karyawan
       renderEmpFormKorlapDropdown();
       if (typeof renderEmployees === 'function') renderEmployees();
 
-      return loadSelectedPeriodDetails(silent);
+      return ensureP.then(function() { return loadSelectedPeriodDetails(silent); });
     });
   }
 
@@ -587,6 +650,7 @@
     var period = getSelectedPeriod();
     if (!period) {
       evalCache.evaluations = [];
+      evalCache.adjustments = [];
       evalCache.tokens = [];
       evalCache.periodAttendance = [];
       renderEvalPage();
@@ -601,11 +665,13 @@
         .select('employee_id, tanggal, jam_masuk, jam_pulang, status')
         .eq('company_id', cid)
         .gte('tanggal', period.start_date)
-        .lte('tanggal', period.end_date)
+        .lte('tanggal', period.end_date),
+      sb.from('os_eval_adjustments').select('*').eq('company_id', cid).eq('period_id', period.id)
     ]).then(function(res) {
       evalCache.evaluations = (res[0] && res[0].data) || [];
       evalCache.tokens = (res[1] && res[1].data) || [];
       evalCache.periodAttendance = (res[2] && res[2].data) || [];
+      evalCache.adjustments = (res[3] && res[3].data) || [];
       renderEvalPage();
       if (!silent) showToast('Data evaluasi diperbarui');
     });
@@ -620,7 +686,6 @@
     var unassigned = getUnassignedActiveOS();
     var rows = buildEvaluationRows(period);
 
-    // Update badge sidebar jika ada unassigned atau red flag
     var navBadge = document.getElementById('nav-eval-badge');
     if (navBadge) {
       var rfTotal = rows.filter(function(r) { return r.hasRedFlag; }).length;
@@ -629,7 +694,6 @@
       navBadge.classList.toggle('hidden', warnCnt === 0);
     }
 
-    // Hitung KPI
     var scoredRows = rows.filter(function(r) { return r.finalScore !== null; });
     var avgScore = scoredRows.length > 0
       ? round2(scoredRows.reduce(function(acc, r) { return acc + r.finalScore; }, 0) / scoredRows.length).toFixed(2)
@@ -661,7 +725,7 @@
             '<span class="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-sm flex items-center justify-center shrink-0">!</span>' +
             '<div>' +
               '<p class="text-sm font-bold text-amber-900 dark:text-amber-200">' + unassigned.length + ' OS aktif belum punya Korlap</p>' +
-              '<p class="text-xs text-amber-800/80 dark:text-amber-300/80">Segera tugaskan Korlap agar penilaian teknis harian mereka dapat tercatat.</p>' +
+              '<p class="text-xs text-amber-800/80 dark:text-amber-300/80">Segera tugaskan Korlap agar penilaian teknis harian dan feedback anonim berjalan optimal.</p>' +
             '</div>' +
           '</div>' +
           '<button onclick="window._hrEvalSwitchSubTab(\'korlap\')" class="self-start sm:self-auto px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 shrink-0">Lihat & Atur Korlap</button>' +
@@ -691,11 +755,13 @@
           '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">+ Buka Periode Penilaian Pertama</button>' +
         '</div>';
 
+    var activeCriteriaCount = evalCache.criteria.filter(function(c) { return c.is_active; }).length;
     var subTabs = [
       { id: 'ringkasan', label: 'Ringkasan & Skor', count: rows.length },
       { id: 'korlap', label: 'Kepatuhan Korlap', count: getActiveKorlaps().length },
       { id: 'pejabat', label: 'Link Pejabat Lokasi', count: evalCache.tokens.filter(function(t) { return !t.revoked_at; }).length },
-      { id: 'insiden', label: 'Log Insiden', count: evalCache.incidents.length }
+      { id: 'insiden', label: 'Log Insiden', count: evalCache.incidents.length },
+      { id: 'indikator', label: '⚙ Pengaturan Indikator', count: activeCriteriaCount }
     ];
 
     var subTabBar = '<div class="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 gap-1">' +
@@ -711,7 +777,8 @@
     if (evalCache.activeSubTab === 'ringkasan') bodyContent = renderSubTabRingkasan(period, rows);
     else if (evalCache.activeSubTab === 'korlap') bodyContent = renderSubTabKorlap(period, compMap, unassigned);
     else if (evalCache.activeSubTab === 'pejabat') bodyContent = renderSubTabPejabat(period);
-    else bodyContent = renderSubTabInsiden(period);
+    else if (evalCache.activeSubTab === 'insiden') bodyContent = renderSubTabInsiden(period);
+    else bodyContent = renderSubTabIndikator();
 
     root.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">' +
@@ -720,6 +787,7 @@
           '<h2 class="text-2xl font-bold tracking-tight">Penilaian Tenaga OS & Korlap</h2>' +
         '</div>' +
         '<div class="flex items-center gap-2 flex-wrap">' +
+          '<button onclick="window._hrEvalSwitchSubTab(\'indikator\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⚙ Indikator</button>' +
           '<button onclick="window._hrEvalRefresh()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">↻ Muat Ulang</button>' +
           '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 shadow-sm">+ Periode Baru</button>' +
         '</div>' +
@@ -750,7 +818,7 @@
       bodyContent;
   }
 
-  // ===== SUB-TAB 1: RINGKASAN & SKOR =====
+  // ===== SUB-TAB 1: RINGKASAN & SKOR V2 =====
   function renderSubTabRingkasan(period, rows) {
     if (!period) {
       return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-8 text-center text-sm text-slate-400">Pilih atau buat periode penilaian terlebih dahulu.</div>';
@@ -793,14 +861,27 @@
               '<div class="text-[10px] text-slate-400">' + r.raw.korlap.length + ' Korlap</div>'
             : '<span class="text-[11px] text-amber-600 dark:text-amber-400">' + (r.assignedKorlapIds.length ? 'Menunggu' : 'Blm ada Korlap') + '</span>');
 
-      var colHrdHtml = r.isKorlap
-        ? (r.scoreHrd !== null
-            ? '<div class="flex items-center gap-1.5"><span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreHrd) + '">' + r.scoreHrd.toFixed(2) + '</span>' +
-              (!r.isFinalized ? '<button onclick="window._hrEvalOpenHrdModal(\'' + e.id + '\')" class="text-[10px] underline text-slate-500 hover:text-slate-900 dark:hover:text-white">Ubah</button>' : '') + '</div>'
-            : (!r.isFinalized
-                ? '<button onclick="window._hrEvalOpenHrdModal(\'' + e.id + '\')" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Nilai HRD</button>'
-                : '<span class="text-xs text-slate-400">—</span>'))
+      // Kolom Feedback Anggota (Anonim) — khusus Korlap
+      var colFbHtml = r.isKorlap
+        ? (r.scoreMemberFeedback !== null
+            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreMemberFeedback) + '">' + r.scoreMemberFeedback.toFixed(2) + '</span>' +
+              '<div class="text-[10px] text-slate-400">' + r.raw.memberFb.length + ' anonim</div>'
+            : '<span class="text-[11px] text-slate-400">Menunggu</span>')
         : '<span class="text-slate-300 dark:text-slate-600">—</span>';
+
+      // Kolom Penyesuaian HR Opsional (OS & Korlap)
+      var adjCls = r.hrAdjustment > 0
+        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200/70'
+        : (r.hrAdjustment < 0
+            ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200/70'
+            : 'bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700');
+      var colAdjHtml = !r.isFinalized
+        ? '<button onclick="window._hrEvalOpenAdjModal(\'' + e.id + '\')" title="' + esc(r.hrNote || 'Penyesuaian opsional HR') + '" class="px-2 py-1 rounded-lg text-xs font-mono font-semibold border hover:opacity-85 ' + adjCls + '">' +
+            (r.hrAdjustment !== 0 ? formatSigned(r.hrAdjustment) : '± 0') +
+          '</button>'
+        : (r.hrAdjustment !== 0
+            ? '<span title="' + esc(r.hrNote || '') + '" class="px-2 py-0.5 rounded-lg text-xs font-mono font-semibold border ' + adjCls + '">' + formatSigned(r.hrAdjustment) + '</span>'
+            : '<span class="text-xs font-mono text-slate-400">0</span>');
 
       var trendCls = r.trend.direction === 'NAIK' ? 'text-emerald-600 dark:text-emerald-400'
         : (r.trend.direction === 'TURUN' ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500');
@@ -830,7 +911,8 @@
             ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePejabat) + '">' + r.scorePejabat.toFixed(2) + '</span>'
             : '<span class="text-[11px] text-amber-600 dark:text-amber-400">Menunggu</span>') +
         '</td>' +
-        '<td class="py-3 px-4">' + colHrdHtml + '</td>' +
+        '<td class="py-3 px-4">' + colFbHtml + '</td>' +
+        '<td class="py-3 px-4 whitespace-nowrap">' + colAdjHtml + '</td>' +
         '<td class="py-3 px-4">' +
           '<div class="font-mono text-base font-bold tabular-nums ' + scoreColorCls(r.finalScore) + '">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</div>' +
           statusPill + redFlagPill +
@@ -868,16 +950,16 @@
       '<div class="overflow-x-auto">' +
         '<table class="w-full text-left border-collapse text-sm">' +
           '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-            '<th class="py-3 px-4">Personel</th><th class="py-3 px-4">Presensi</th><th class="py-3 px-4">Korlap / Kepatuhan</th><th class="py-3 px-4">Pejabat</th><th class="py-3 px-4">HRD (Korlap)</th><th class="py-3 px-4">Skor Akhir</th><th class="py-3 px-4">Rekomendasi & Tren</th><th class="py-3 px-4 text-right">Aksi</th>' +
+            '<th class="py-3 px-4">Personel</th><th class="py-3 px-4">Presensi</th><th class="py-3 px-4">Korlap / Kepatuhan</th><th class="py-3 px-4">Pejabat</th><th class="py-3 px-4">Feedback Anggota</th><th class="py-3 px-4">± HR</th><th class="py-3 px-4">Skor Akhir</th><th class="py-3 px-4">Rekomendasi & Tren</th><th class="py-3 px-4 text-right">Aksi</th>' +
           '</tr></thead>' +
           '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-            (bodyHtml || '<tr><td colspan="8" class="py-8 px-4 text-center text-slate-400">Tidak ada personel yang sesuai filter.</td></tr>') +
+            (bodyHtml || '<tr><td colspan="9" class="py-8 px-4 text-center text-slate-400">Tidak ada personel yang sesuai filter.</td></tr>') +
           '</tbody>' +
         '</table>' +
       '</div>' +
       '<div class="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">' +
         '<span>Menampilkan <b>' + filtered.length + '</b> dari <b>' + rows.length + '</b> personel.</span>' +
-        '<span class="font-mono">Rumus Dinamis: Σ(Skor × Bobot) / Σ(Bobot Terisi) • OS (30/35/35) • Korlap (20/20/30/30)</span>' +
+        '<span class="font-mono">Normalisasi Dinamis • OS (30/35/35) • Korlap (25/25/30/20) • ± Penyesuaian HR Opsional (Clamp 1–5)</span>' +
       '</div>' +
     '</div>';
   }
@@ -885,6 +967,13 @@
   // ===== SUB-TAB 2: KEPATUHAN KORLAP & MANAJEMEN ANGGOTA =====
   function renderSubTabKorlap(period, compMap, unassigned) {
     var korlaps = getActiveKorlaps();
+    var fbByKorlap = {};
+    evalCache.evaluations.forEach(function(ev) {
+      if (ev.evaluator_type !== 'OS_TO_KORLAP') return;
+      if (!fbByKorlap[ev.employee_id]) fbByKorlap[ev.employee_id] = [];
+      fbByKorlap[ev.employee_id].push(Number(ev.avg_score));
+    });
+
     var korlapRows = korlaps.map(function(k) {
       var c = compMap[k.id] || { totalMembers: 0, doneCount: 0, pendingCount: 0, lateCount: 0, score: null, statusLabel: 'Tanpa Anggota' };
       var pct = c.totalMembers > 0 ? Math.round((c.doneCount / c.totalMembers) * 100) : 0;
@@ -893,6 +982,9 @@
         : (c.pendingCount === 0 && c.lateCount === 0
             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
             : (c.pendingCount === 0 ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'));
+
+      var fbList = fbByKorlap[k.id] || [];
+      var fbAvg = fbList.length ? round2(fbList.reduce(function(a, b) { return a + b; }, 0) / fbList.length) : null;
 
       var waNum = formatWaNumber(k.no_hp);
       var waBtn = '';
@@ -904,8 +996,8 @@
         waBtn = '<a href="https://wa.me/' + waNum + '?text=' + encodeURIComponent(waMsg) + '" target="_blank" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300">💬 Ingatkan WA</a>';
       }
 
-      var hrdBtn = (period && period.status === 'open')
-        ? '<button onclick="window._hrEvalOpenHrdModal(\'' + k.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-900 dark:bg-white text-white dark:text-slate-900">Nilai HRD</button>'
+      var adjBtn = (period && period.status === 'open')
+        ? '<button onclick="window._hrEvalOpenAdjModal(\'' + k.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">± HR</button>'
         : '';
 
       return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
@@ -916,10 +1008,11 @@
         '</td>' +
         '<td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ' + stCls + '">' + esc(c.statusLabel) + '</span></td>' +
         '<td class="py-3 px-4 font-mono text-xs font-bold tabular-nums ' + scoreColorCls(c.score) + '">' + (c.score !== null ? c.score.toFixed(2) : '—') + '</td>' +
+        '<td class="py-3 px-4">' + (fbAvg !== null ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(fbAvg) + '">' + fbAvg.toFixed(2) + '</span> <span class="text-[10px] text-slate-400">(' + fbList.length + ')</span>' : '<span class="text-xs text-slate-400">—</span>') + '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
           waBtn +
           '<button onclick="window.openKorlapMembersModal(\'' + k.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Atur Anggota</button>' +
-          hrdBtn +
+          adjBtn +
         '</div></td>' +
       '</tr>';
     }).join('');
@@ -947,15 +1040,15 @@
     return '<div class="space-y-4">' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
         '<div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">' +
-          '<div><h3 class="text-sm font-bold">Dashboard Kepatuhan Korlap</h3><p class="text-xs text-slate-500">Aktifkan status Korlap melalui menu <b>Master Karyawan → Detail / Edit</b>.</p></div>' +
+          '<div><h3 class="text-sm font-bold">Dashboard Kepatuhan Korlap</h3><p class="text-xs text-slate-500">Bobot Korlap: Presensi 25% • Kepatuhan Evaluasi 25% • Pejabat 30% • Feedback Anggota Anonim 20%.</p></div>' +
         '</div>' +
         '<div class="overflow-x-auto">' +
           '<table class="w-full text-left border-collapse text-sm">' +
             '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-              '<th class="py-3 px-4">Korlap</th><th class="py-3 px-4">Anggota</th><th class="py-3 px-4">Progres Nilai</th><th class="py-3 px-4">Ketepatan Waktu</th><th class="py-3 px-4">Skor Kepatuhan</th><th class="py-3 px-4 text-right">Aksi</th>' +
+              '<th class="py-3 px-4">Korlap</th><th class="py-3 px-4">Anggota</th><th class="py-3 px-4">Progres Nilai</th><th class="py-3 px-4">Ketepatan Waktu</th><th class="py-3 px-4">Skor Kepatuhan</th><th class="py-3 px-4">Feedback Anonim</th><th class="py-3 px-4 text-right">Aksi</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (korlapRows || '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada karyawan berstatus Korlap. Aktifkan di Master Karyawan.</td></tr>') +
+              (korlapRows || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Belum ada karyawan berstatus Korlap. Aktifkan di Master Karyawan.</td></tr>') +
             '</tbody>' +
           '</table>' +
         '</div>' +
@@ -979,7 +1072,7 @@
     var genForm = period.status === 'open'
       ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">' +
           '<h3 class="text-sm font-bold mb-1">+ Generate Link Penilaian Pejabat Lokasi</h3>' +
-          '<p class="text-xs text-slate-500 mb-4">Pejabat dapat menilai langsung tanpa login. Link otomatis nonaktif setelah disubmit.</p>' +
+          '<p class="text-xs text-slate-500 mb-4">Pejabat menilai langsung tanpa login memakai indikator dinamis (membedakan indikator OS vs Korlap). Link otomatis nonaktif setelah disubmit.</p>' +
           '<form onsubmit="window._hrEvalCreateToken(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
             '<div><label class="' + LBL_CLS + '">Lokasi Penempatan</label><select id="tok-loc" required class="' + INP_CLS + '">' + (locOpts || '<option value="">Belum ada lokasi</option>') + '</select></div>' +
             '<div><label class="' + LBL_CLS + '">Nama Pejabat (Opsional)</label><input id="tok-name" placeholder="Bpk/Ibu ..." class="' + INP_CLS + '" /></div>' +
@@ -1123,6 +1216,276 @@
     '</div>';
   }
 
+  // ===== SUB-TAB 5 (BARU V2): PENGATURAN INDIKATOR PENILAIAN CUSTOM =====
+  function renderSubTabIndikator() {
+    var activeRole = evalCache.activeCriteriaRole || 'korlap_to_os';
+    var roleMeta = CRITERIA_ROLES.find(function(r) { return r.key === activeRole; }) || CRITERIA_ROLES[0];
+    var list = evalCache.criteria
+      .filter(function(c) { return c.target_role === activeRole; })
+      .sort(function(a, b) { return (a.sort_order - b.sort_order) || (a.created_at < b.created_at ? -1 : 1); });
+
+    var activeCount = list.filter(function(c) { return c.is_active; }).length;
+    var nextOrder = list.length ? (Math.max.apply(null, list.map(function(c) { return c.sort_order || 0; })) + 1) : 1;
+
+    var roleTabs = CRITERIA_ROLES.map(function(r) {
+      var cnt = evalCache.criteria.filter(function(c) { return c.target_role === r.key && c.is_active; }).length;
+      var act = r.key === activeRole;
+      return '<button onclick="window._hrEvalSetCriteriaRole(\'' + r.key + '\')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ' +
+        (act ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800') + '">' +
+        esc(r.label) + ' <span class="font-mono opacity-75">(' + cnt + ')</span></button>';
+    }).join('');
+
+    var rowsHtml = list.map(function(c, idx) {
+      return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ' + (!c.is_active ? 'opacity-55' : '') + '">' +
+        '<td class="py-3 px-4 font-mono text-xs font-bold whitespace-nowrap">' +
+          '<div class="inline-flex items-center gap-1">' +
+            '<span class="w-5 text-center">' + (c.sort_order || idx + 1) + '</span>' +
+            '<button onclick="window._hrEvalMoveCriteria(\'' + c.id + '\', -1)" ' + (idx === 0 ? 'disabled' : '') + ' title="Naikkan urutan" class="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] disabled:opacity-30">↑</button>' +
+            '<button onclick="window._hrEvalMoveCriteria(\'' + c.id + '\', 1)" ' + (idx === list.length - 1 ? 'disabled' : '') + ' title="Turunkan urutan" class="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-[10px] disabled:opacity-30">↓</button>' +
+          '</div>' +
+        '</td>' +
+        '<td class="py-3 px-4">' +
+          '<div class="font-semibold text-sm">' + esc(c.label) + '</div>' +
+          '<div class="text-xs text-slate-500 mt-0.5">' + esc(c.description || '—') + '</div>' +
+          '<div class="text-[10px] font-mono text-slate-400 mt-0.5">kode: ' + esc(c.code) + '</div>' +
+        '</td>' +
+        '<td class="py-3 px-4 whitespace-nowrap">' +
+          (c.is_active
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">Aktif</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">Nonaktif</span>') +
+        '</td>' +
+        '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
+          '<button onclick="window._hrEvalOpenEditCriteriaModal(\'' + c.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Edit</button>' +
+          '<button onclick="window._hrEvalToggleCriteria(\'' + c.id + '\', ' + (!c.is_active) + ')" class="px-2.5 py-1 rounded-lg text-xs font-semibold ' + (c.is_active ? 'text-amber-700 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-300' : 'text-emerald-700 bg-emerald-50 dark:bg-emerald-500/15 dark:text-emerald-300') + '">' + (c.is_active ? 'Nonaktifkan' : 'Aktifkan') + '</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+
+    return '<div class="space-y-4">' +
+      '<div class="flex flex-wrap gap-2">' + roleTabs + '</div>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">' +
+        '<div class="flex flex-wrap items-start justify-between gap-2 mb-4">' +
+          '<div>' +
+            '<h3 class="text-sm font-bold">+ Tambah Indikator — ' + esc(roleMeta.label) + '</h3>' +
+            '<p class="text-xs text-slate-500 mt-0.5">' + esc(roleMeta.desc) + '</p>' +
+          '</div>' +
+          '<span class="text-[11px] text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">Perubahan berlaku untuk periode baru (arsip lama aman via snapshot)</span>' +
+        '</div>' +
+        '<form onsubmit="window._hrEvalAddCriteria(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3">' +
+          '<div class="sm:col-span-4"><label class="' + LBL_CLS + '">Nama Indikator</label><input id="cr-label" required placeholder="Contoh: Kerapian Seragam & APD" class="' + INP_CLS + '" /></div>' +
+          '<div class="sm:col-span-6"><label class="' + LBL_CLS + '">Deskripsi Singkat (Panduan Penilai)</label><input id="cr-desc" placeholder="Penjelasan singkat apa yang dinilai..." class="' + INP_CLS + '" /></div>' +
+          '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Urutan</label><input type="number" id="cr-order" value="' + nextOrder + '" min="1" required class="' + INP_CLS + ' font-mono" /></div>' +
+          '<div class="sm:col-span-12 flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Indikator</button></div>' +
+        '</form>' +
+      '</div>' +
+      (activeCount === 0 ? '<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">Peringatan: Tidak ada indikator aktif pada jalur ini. Sistem akan menggunakan indikator default hingga minimal 1 indikator diaktifkan.</div>' : '') +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="overflow-x-auto">' +
+          '<table class="w-full text-left border-collapse text-sm">' +
+            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
+              '<th class="py-3 px-4">Urutan</th><th class="py-3 px-4">Indikator & Panduan</th><th class="py-3 px-4">Status</th><th class="py-3 px-4 text-right">Aksi</th>' +
+            '</tr></thead>' +
+            '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+              (rowsHtml || '<tr><td colspan="4" class="py-8 px-4 text-center text-slate-400">Belum ada indikator pada jalur ini.</td></tr>') +
+            '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  window._hrEvalSetCriteriaRole = function(role) {
+    evalCache.activeCriteriaRole = role;
+    renderEvalPage();
+  };
+
+  window._hrEvalAddCriteria = function(ev) {
+    ev.preventDefault();
+    var role = evalCache.activeCriteriaRole;
+    var label = document.getElementById('cr-label').value.trim();
+    var desc = document.getElementById('cr-desc').value.trim();
+    var order = parseInt(document.getElementById('cr-order').value, 10) || 1;
+    if (!label) return;
+
+    var baseCode = slugifyCode(label);
+    var code = baseCode;
+    var exists = function(cd) {
+      return evalCache.criteria.some(function(c) { return c.target_role === role && c.code === cd; });
+    };
+    var n = 2;
+    while (exists(code)) { code = baseCode + '_' + n; n++; }
+
+    sb.from('os_eval_criteria').insert([{
+      company_id: activeCompany.id,
+      target_role: role,
+      code: code,
+      label: label,
+      description: desc || null,
+      sort_order: order,
+      is_active: true
+    }]).then(function(r) {
+      if (r.error) showToast('Gagal tambah indikator: ' + r.error.message, true);
+      else loadEvalData(true).then(function() { showToast('Indikator baru ditambahkan'); });
+    });
+  };
+
+  window._hrEvalOpenEditCriteriaModal = function(id) {
+    var c = evalCache.criteria.find(function(x) { return x.id === id; });
+    if (!c) return;
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<h3 class="text-base font-bold">Edit Indikator Penilaian</h3>' +
+        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+      '</div>' +
+      '<form onsubmit="window._hrEvalSaveEditCriteria(event, \'' + c.id + '\')" class="space-y-4">' +
+        '<div><label class="' + LBL_CLS + '">Nama Indikator</label><input id="ecr-label" value="' + esc(c.label) + '" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Deskripsi Singkat</label><input id="ecr-desc" value="' + esc(c.description || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Urutan Tampil</label><input type="number" id="ecr-order" value="' + (c.sort_order || 1) + '" min="1" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div class="flex justify-end gap-2 pt-2">' +
+          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
+          '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan</button>' +
+        '</div>' +
+      '</form>'
+    );
+  };
+
+  window._hrEvalSaveEditCriteria = function(ev, id) {
+    ev.preventDefault();
+    sb.from('os_eval_criteria').update({
+      label: document.getElementById('ecr-label').value.trim(),
+      description: document.getElementById('ecr-desc').value.trim() || null,
+      sort_order: parseInt(document.getElementById('ecr-order').value, 10) || 1,
+      updated_at: new Date().toISOString()
+    }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) showToast('Gagal: ' + r.error.message, true);
+      else { closeModal(); loadEvalData(true).then(function() { showToast('Indikator diperbarui'); }); }
+    });
+  };
+
+  window._hrEvalToggleCriteria = function(id, nextActive) {
+    sb.from('os_eval_criteria').update({
+      is_active: !!nextActive,
+      updated_at: new Date().toISOString()
+    }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) showToast('Gagal: ' + r.error.message, true);
+      else loadEvalData(true).then(function() { showToast(nextActive ? 'Indikator diaktifkan' : 'Indikator dinonaktifkan'); });
+    });
+  };
+
+  window._hrEvalMoveCriteria = function(id, dir) {
+    var role = evalCache.activeCriteriaRole;
+    var list = evalCache.criteria
+      .filter(function(c) { return c.target_role === role; })
+      .sort(function(a, b) { return (a.sort_order - b.sort_order) || (a.created_at < b.created_at ? -1 : 1); });
+    var idx = list.findIndex(function(c) { return c.id === id; });
+    var swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return;
+
+    var cur = list[idx], target = list[swapIdx];
+    var oCur = cur.sort_order || (idx + 1);
+    var oTgt = target.sort_order || (swapIdx + 1);
+    if (oCur === oTgt) { oCur = idx + 1; oTgt = swapIdx + 1; }
+
+    Promise.all([
+      sb.from('os_eval_criteria').update({ sort_order: oTgt, updated_at: new Date().toISOString() }).eq('id', cur.id).eq('company_id', activeCompany.id),
+      sb.from('os_eval_criteria').update({ sort_order: oCur, updated_at: new Date().toISOString() }).eq('id', target.id).eq('company_id', activeCompany.id)
+    ]).then(function() {
+      loadEvalData(true);
+    });
+  };
+
+  // ===== MODAL PENYESUAIAN HR OPSIONAL (+/- POIN + CATATAN) =====
+  window._hrEvalOpenAdjModal = function(empId) {
+    var period = getSelectedPeriod();
+    var emp = getEmpById(empId);
+    if (!period || !emp || period.status !== 'open') return;
+
+    var rows = buildEvaluationRows(period);
+    var r = rows.find(function(x) { return x.emp.id === empId; });
+    var curAdj = r ? r.hrAdjustment : 0;
+    var curNote = r ? (r.hrNote || '') : '';
+    var baseSc = r && r.baseScore !== null ? r.baseScore : null;
+
+    var presets = [-0.50, -0.25, 0, 0.25, 0.50];
+    var presetBtns = presets.map(function(v) {
+      return '<button type="button" onclick="window._hrEvalPickAdjPreset(' + v + ')" class="flex-1 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-slate-400 text-xs font-mono font-bold">' + (v > 0 ? '+' + v.toFixed(2) : v.toFixed(2)) + '</button>';
+    }).join('');
+
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<div><h3 class="text-base font-bold">Penyesuaian Skor HR (Opsional)</h3><p class="text-xs text-slate-500">' + esc(emp.nama_lengkap) + ' • ' + esc(period.nama_periode) + '</p></div>' +
+        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+      '</div>' +
+      '<form onsubmit="window._hrEvalSaveAdj(event, \'' + emp.id + '\')" class="space-y-4">' +
+        '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between text-xs">' +
+          '<span class="text-slate-500">Skor Dasar (Sebelum Penyesuaian)</span>' +
+          '<span class="font-mono font-bold text-sm">' + (baseSc !== null ? baseSc.toFixed(2) : '—') + ' / 5.00</span>' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Pilihan Cepat Penyesuaian</label>' +
+          '<div class="flex gap-2 mb-2.5">' + presetBtns + '</div>' +
+          '<label class="' + LBL_CLS + '">Nilai Penyesuaian (-2.00 s/d +2.00)</label>' +
+          '<input type="number" step="0.05" min="-2" max="2" id="adj-val" value="' + curAdj.toFixed(2) + '" required class="' + INP_CLS + ' font-mono font-bold" />' +
+          '<p class="text-[11px] text-slate-500 mt-1">Default 0.00 (tidak mengubah kelengkapan rapor). Skor akhir otomatis dibatasi pada rentang 1.00 – 5.00.</p>' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Catatan / Alasan Penyesuaian HR</label>' +
+          '<textarea id="adj-note" rows="2" placeholder="Wajib diisi jika nilai penyesuaian ≠ 0 (misal: Potongan SP1 / Bonus inisiatif lembur darurat)..." class="' + INP_CLS + '">' + esc(curNote) + '</textarea>' +
+        '</div>' +
+        '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
+          '<button type="submit" id="btn-adj-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Penyesuaian</button>' +
+        '</div>' +
+      '</form>'
+    );
+  };
+
+  window._hrEvalPickAdjPreset = function(val) {
+    var el = document.getElementById('adj-val');
+    if (el) el.value = Number(val).toFixed(2);
+  };
+
+  window._hrEvalSaveAdj = function(ev, empId) {
+    ev.preventDefault();
+    var period = getSelectedPeriod();
+    if (!period || period.status !== 'open') return;
+    var val = round2(parseFloat(document.getElementById('adj-val').value));
+    if (isNaN(val) || val < -2 || val > 2) { showToast('Penyesuaian harus antara -2.00 sampai +2.00.', true); return; }
+    var note = document.getElementById('adj-note').value.trim();
+    if (val !== 0 && note.length < 3) { showToast('Isi alasan/catatan singkat jika memberi penyesuaian skor.', true); return; }
+
+    var btn = document.getElementById('btn-adj-save');
+    btn.disabled = true; btn.textContent = 'Menyimpan...';
+
+    sb.auth.getUser().then(function(uRes) {
+      var uid = (uRes.data && uRes.data.user) ? uRes.data.user.id : null;
+      if (val === 0 && !note) {
+        return sb.from('os_eval_adjustments')
+          .delete()
+          .eq('company_id', activeCompany.id)
+          .eq('period_id', period.id)
+          .eq('employee_id', empId);
+      }
+      return sb.from('os_eval_adjustments').upsert([{
+        company_id: activeCompany.id,
+        period_id: period.id,
+        employee_id: empId,
+        adjustment_score: val,
+        notes: note || null,
+        updated_by: uid,
+        updated_at: new Date().toISOString()
+      }], { onConflict: 'period_id,employee_id' });
+    }).then(function(r) {
+      if (r.error) {
+        btn.disabled = false; btn.textContent = 'Simpan Penyesuaian';
+        showToast('Gagal: ' + r.error.message, true);
+        return;
+      }
+      closeModal();
+      loadSelectedPeriodDetails(true).then(function() { showToast('Penyesuaian HR tersimpan'); });
+    });
+  };
+
   // ===== MODAL PERIODE FLEKSIBEL =====
   window._hrEvalOpenNewPeriodModal = function() {
     var today = getTodayWIB();
@@ -1158,6 +1521,7 @@
           '<div><label class="' + LBL_CLS + '">Target Hari Kerja (Opsional)</label><input type="number" id="ep-workdays" min="1" placeholder="Otomatis hitung Senin–Sabtu" class="' + INP_CLS + ' font-mono" /></div>' +
           '<div><label class="' + LBL_CLS + '">Catatan Periode (Opsional)</label><input id="ep-notes" placeholder="Misal: Evaluasi jelang perpanjangan kontrak" class="' + INP_CLS + '" /></div>' +
         '</div>' +
+        '<p class="text-[11px] text-slate-500">Daftar indikator aktif saat ini otomatis di-snapshot ke periode ini agar arsip laporan tetap konsisten.</p>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
           '<button type="submit" id="btn-ep-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Buka Periode</button>' +
@@ -1249,7 +1613,7 @@
     });
   };
 
-  // ===== MODAL FINALISASI PERIODE (KUNCI SNAPSHOT AUDIT TRAIL) =====
+  // ===== MODAL FINALISASI PERIODE (KUNCI SNAPSHOT AUDIT TRAIL V2) =====
   window._hrEvalOpenFinalizeModal = function() {
     var period = getSelectedPeriod();
     if (!period || period.status !== 'open') return;
@@ -1267,8 +1631,8 @@
       '<div class="space-y-4 text-sm">' +
         '<p class="text-slate-600 dark:text-slate-300">Anda akan memfinalisasi periode <b>' + esc(period.nama_periode) + '</b>. Setelah difinalisasi:</p>' +
         '<ul class="list-disc pl-5 text-xs text-slate-600 dark:text-slate-400 space-y-1">' +
-          '<li>Korlap dan Pejabat Lokasi <b>tidak lagi dapat</b> mengirim atau mengubah nilai pada periode ini.</li>' +
-          '<li>Skor akhir dihitung dengan rumus normalisasi dinamis dan <b>dikunci permanen</b> sebagai snapshot audit trail beserta bobot efektif dan label kelengkapannya.</li>' +
+          '<li>Korlap, Pejabat Lokasi, dan Anggota OS <b>tidak lagi dapat</b> mengirim atau mengubah nilai pada periode ini.</li>' +
+          '<li>Skor akhir (termasuk penyesuaian HR opsional jika ada, di-clamp 1.00–5.00) <b>dikunci permanen</b> sebagai snapshot audit trail.</li>' +
           '<li>Hasil final otomatis masuk ke riwayat <b>Tren 3 Periode</b>.</li>' +
         '</ul>' +
         '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">' +
@@ -1307,7 +1671,10 @@
           score_korlap: r.scoreKorlap,
           score_korlap_compliance: r.scoreCompliance,
           score_pejabat: r.scorePejabat,
-          score_hrd: r.scoreHrd,
+          score_member_feedback: r.scoreMemberFeedback,
+          score_hrd: null,
+          hr_adjustment: r.hrAdjustment || 0,
+          hr_note: r.hrNote || null,
           final_score: r.finalScore,
           weights_used: r.weightsUsed,
           completeness_label: r.completenessLabel,
@@ -1406,7 +1773,7 @@
 
     return (hrCache.employees || []).filter(function(e) {
       if (e.status_kerja !== 'AKTIF') return false;
-      if (e.id === korlapId) return false; // Sembunyikan diri sendiri!
+      if (e.id === korlapId) return false;
       if (e.kategori !== 'OS' && !e.is_korlap) return false;
       if (locId && e.location_id !== locId) return false;
       if (jab && String(e.jabatan || '').trim() !== jab) return false;
@@ -1513,121 +1880,7 @@
     });
   };
 
-  // ===== MODAL PENILAIAN HRD UNTUK KORLAP =====
-  window._hrEvalOpenHrdModal = function(korlapId) {
-    var period = getSelectedPeriod();
-    var emp = getEmpById(korlapId);
-    if (!period || !emp || period.status !== 'open') return;
-
-    var existing = evalCache.evaluations.find(function(ev) {
-      return ev.evaluator_type === 'HRD' && ev.employee_id === korlapId;
-    });
-    evalCache.hrdForm = {
-      empId: korlapId,
-      scores: existing && existing.scores ? Object.assign({}, existing.scores) : {},
-      notes: existing ? (existing.notes || '') : ''
-    };
-    renderHrdModalContent(emp, period);
-  };
-
-  function renderHrdModalContent(emp, period) {
-    var st = evalCache.hrdForm;
-    var reqNote = HRD_INDICATORS.some(function(i) { var v = st.scores[i.key]; return v === 1 || v === 2 || v === 5; });
-
-    var indHtml = HRD_INDICATORS.map(function(ind) {
-      var cur = st.scores[ind.key] || 0;
-      var btns = '';
-      for (var n = 1; n <= 5; n++) {
-        var actCls = cur === n
-          ? (n <= 2 ? 'bg-rose-600 border-rose-600 text-white' : (n === 3 ? 'bg-amber-600 border-amber-600 text-white' : (n === 5 ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-900 dark:bg-white border-slate-900 dark:border-white text-white dark:text-slate-900')))
-          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300';
-        btns += '<button type="button" onclick="window._hrEvalSetHrdScore(\'' + ind.key + '\',' + n + ')" class="flex-1 py-2 rounded-xl border font-mono font-bold text-sm ' + actCls + '">' + n + '</button>';
-      }
-      return '<div class="space-y-1.5">' +
-        '<div><div class="text-xs font-bold">' + esc(ind.label) + '</div><div class="text-[11px] text-slate-500">' + esc(ind.desc) + '</div></div>' +
-        '<div class="flex gap-2">' + btns + '</div>' +
-      '</div>';
-    }).join('');
-
-    openModal(
-      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
-        '<div><h3 class="text-base font-bold">Penilaian HRD untuk Korlap</h3><p class="text-xs text-slate-500">' + esc(emp.nama_lengkap) + ' • ' + esc(period.nama_periode) + '</p></div>' +
-        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
-      '</div>' +
-      '<div class="space-y-4">' +
-        indHtml +
-        '<div>' +
-          '<label class="' + LBL_CLS + '">Catatan Evaluasi HRD ' + (reqNote ? '<span class="text-rose-600">(Wajib karena ada skor 1, 2, atau 5)</span>' : '(Opsional)') + '</label>' +
-          '<textarea id="hrd-note" rows="2" oninput="window._hrEvalSetHrdNote(this.value)" class="' + INP_CLS + '" placeholder="Catatan pembinaan / apresiasi HRD...">' + esc(st.notes) + '</textarea>' +
-        '</div>' +
-        '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
-          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="button" id="btn-hrd-save" onclick="window._hrEvalSaveHrd()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Nilai HRD</button>' +
-        '</div>' +
-      '</div>'
-    );
-  }
-
-  window._hrEvalSetHrdScore = function(key, val) {
-    evalCache.hrdForm.scores[key] = val;
-    var emp = getEmpById(evalCache.hrdForm.empId);
-    var period = getSelectedPeriod();
-    if (emp && period) renderHrdModalContent(emp, period);
-  };
-
-  window._hrEvalSetHrdNote = function(val) {
-    evalCache.hrdForm.notes = val;
-  };
-
-  window._hrEvalSaveHrd = function() {
-    var st = evalCache.hrdForm;
-    var period = getSelectedPeriod();
-    if (!period || !st.empId) return;
-    var s1 = st.scores.kepemimpinan, s2 = st.scores.komunikasi_laporan, s3 = st.scores.problem_solving;
-    if (!(s1 >= 1 && s2 >= 1 && s3 >= 1)) { showToast('Lengkapi semua 3 indikator penilaian HRD.', true); return; }
-    var reqNote = (s1 === 1 || s1 === 2 || s1 === 5 || s2 === 1 || s2 === 2 || s2 === 5 || s3 === 1 || s3 === 2 || s3 === 5);
-    var notes = String(st.notes || '').trim();
-    if (reqNote && notes.length < 3) { showToast('Wajib isi catatan singkat karena ada skor 1, 2, atau 5.', true); return; }
-
-    var avg = round2((s1 + s2 + s3) / 3);
-    var btn = document.getElementById('btn-hrd-save');
-    btn.disabled = true; btn.textContent = 'Menyimpan...';
-
-    sb.auth.getUser().then(function(uRes) {
-      var user = uRes.data && uRes.data.user;
-      var payload = {
-        company_id: activeCompany.id,
-        period_id: period.id,
-        employee_id: st.empId,
-        evaluator_type: 'HRD',
-        evaluator_user_id: user ? user.id : null,
-        evaluator_name: user ? user.email : 'Admin HR',
-        scores: { kepemimpinan: s1, komunikasi_laporan: s2, problem_solving: s3 },
-        avg_score: avg,
-        notes: notes || null,
-        submitted_at: new Date().toISOString(),
-        is_late: getTodayWIB() > period.cut_off_date,
-        updated_at: new Date().toISOString()
-      };
-      var existing = evalCache.evaluations.find(function(ev) {
-        return ev.evaluator_type === 'HRD' && ev.employee_id === st.empId;
-      });
-      if (existing) {
-        return sb.from('os_evaluations').update(payload).eq('id', existing.id).eq('company_id', activeCompany.id);
-      }
-      return sb.from('os_evaluations').insert([payload]);
-    }).then(function(r) {
-      if (r.error) {
-        btn.disabled = false; btn.textContent = 'Simpan Nilai HRD';
-        showToast('Gagal: ' + r.error.message, true);
-        return;
-      }
-      closeModal();
-      loadSelectedPeriodDetails(true).then(function() { showToast('Penilaian HRD tersimpan'); });
-    });
-  };
-
-  // ===== MODAL DETAIL EVALUASI + LOG INSIDEN DI SAMPING PROFIL =====
+  // ===== MODAL DETAIL EVALUASI V2 + LOG INSIDEN DI SAMPING PROFIL =====
   window._hrEvalOpenDetailModal = function(empId) {
     var period = getSelectedPeriod();
     if (!period) return;
@@ -1656,34 +1909,46 @@
     var rawNotesHtml = '';
     if (r.raw.korlap.length > 0) {
       r.raw.korlap.forEach(function(ev) {
-        var sc = ev.scores || {};
         rawNotesHtml += '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">' +
           '<div class="flex justify-between text-xs"><span class="font-bold">Korlap: ' + esc(ev.evaluator_name || '-') + '</span><span class="font-mono font-bold">' + Number(ev.avg_score).toFixed(2) + ' / 5.00</span></div>' +
-          '<div class="text-[11px] font-mono text-slate-500 mt-1">Disiplin: ' + (sc.kedisiplinan || '-') + ' • Teknis: ' + (sc.kualitas_teknis || '-') + ' • SOP: ' + (sc.kepatuhan_sop || '-') + ' • Tim: ' + (sc.kerjasama || '-') + '</div>' +
+          '<div class="text-[11px] font-mono text-slate-500 mt-1 leading-relaxed">' + formatScoresInline(ev) + '</div>' +
           (ev.notes ? '<div class="text-xs text-slate-700 dark:text-slate-300 mt-1.5 italic">"' + esc(ev.notes) + '"</div>' : '') +
         '</div>';
       });
     }
     if (r.raw.pejabat) {
-      var psc = r.raw.pejabat.scores || {};
       rawNotesHtml += '<div class="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/70 dark:border-blue-800/50">' +
         '<div class="flex justify-between text-xs"><span class="font-bold">Pejabat: ' + esc(r.raw.pejabat.evaluator_name || '-') + '</span><span class="font-mono font-bold">' + Number(r.raw.pejabat.avg_score).toFixed(2) + ' / 5.00</span></div>' +
-        '<div class="text-[11px] font-mono text-slate-500 mt-1">Etika: ' + (psc.etika_sikap || '-') + ' • Kualitas: ' + (psc.kualitas_kerja || '-') + ' • Responsif: ' + (psc.responsif || '-') + '</div>' +
+        '<div class="text-[11px] font-mono text-slate-500 mt-1 leading-relaxed">' + formatScoresInline(r.raw.pejabat) + '</div>' +
         (r.raw.pejabat.notes ? '<div class="text-xs text-slate-700 dark:text-slate-300 mt-1.5 italic">"' + esc(r.raw.pejabat.notes) + '"</div>' : '') +
       '</div>';
     }
-    if (r.raw.hrd) {
-      var hsc = r.raw.hrd.scores || {};
+    if (r.raw.memberFb.length > 0) {
+      var fbNotes = r.raw.memberFb.filter(function(x) { return !!x.notes; }).map(function(x, i) {
+        return '<li class="text-xs text-slate-700 dark:text-slate-300 italic">Anonim #' + (i + 1) + ' (' + Number(x.avg_score).toFixed(2) + '): "' + esc(x.notes) + '"</li>';
+      }).join('');
       rawNotesHtml += '<div class="p-3 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/70 dark:border-indigo-800/50">' +
-        '<div class="flex justify-between text-xs"><span class="font-bold">HRD: ' + esc(r.raw.hrd.evaluator_name || 'Admin HR') + '</span><span class="font-mono font-bold">' + Number(r.raw.hrd.avg_score).toFixed(2) + ' / 5.00</span></div>' +
-        '<div class="text-[11px] font-mono text-slate-500 mt-1">Pimpin: ' + (hsc.kepemimpinan || '-') + ' • Laporan: ' + (hsc.komunikasi_laporan || '-') + ' • Solusi: ' + (hsc.problem_solving || '-') + '</div>' +
-        (r.raw.hrd.notes ? '<div class="text-xs text-slate-700 dark:text-slate-300 mt-1.5 italic">"' + esc(r.raw.hrd.notes) + '"</div>' : '') +
+        '<div class="flex justify-between text-xs"><span class="font-bold">Feedback Anggota Anonim (' + r.raw.memberFb.length + ' responden)</span><span class="font-mono font-bold">' + (r.scoreMemberFeedback !== null ? r.scoreMemberFeedback.toFixed(2) : '-') + ' / 5.00</span></div>' +
+        (fbNotes ? '<ul class="list-disc pl-4 mt-1.5 space-y-1">' + fbNotes + '</ul>' : '<div class="text-[11px] text-slate-500 mt-1">Tidak ada catatan teks tambahan.</div>') +
+      '</div>';
+    }
+    if (r.hrAdjustment !== 0 || r.hrNote) {
+      rawNotesHtml += '<div class="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/50">' +
+        '<div class="flex justify-between text-xs"><span class="font-bold">Penyesuaian HR (Opsional)</span><span class="font-mono font-bold">' + formatSigned(r.hrAdjustment) + ' poin</span></div>' +
+        (r.hrNote ? '<div class="text-xs text-slate-700 dark:text-slate-300 mt-1 italic">"' + esc(r.hrNote) + '"</div>' : '') +
       '</div>';
     }
 
     var compTbl = '';
     var comps = (r.weightsUsed && r.weightsUsed.components) || {};
-    var compNames = { presensi: 'Presensi', korlap: 'Penilaian Korlap', kepatuhan: 'Kepatuhan Evaluasi Korlap', pejabat: 'Pejabat Lokasi', hrd: 'Penilaian HRD' };
+    var compNames = {
+      presensi: 'Presensi',
+      korlap: 'Penilaian Korlap',
+      kepatuhan: 'Kepatuhan Evaluasi Anggota',
+      pejabat: 'Pejabat Lokasi',
+      feedback_anggota: 'Feedback Anggota (Anonim)',
+      hrd: 'Penilaian HRD (V1)'
+    };
     Object.keys(comps).forEach(function(k) {
       var c = comps[k];
       compTbl += '<tr class="border-b border-slate-100 dark:border-slate-800 text-xs">' +
@@ -1693,6 +1958,12 @@
         '<td class="py-2 font-mono font-bold text-right ' + scoreColorCls(c.score) + '">' + (c.score !== null ? Number(c.score).toFixed(2) : 'Kosong') + '</td>' +
       '</tr>';
     });
+    if (r.hrAdjustment !== 0) {
+      compTbl += '<tr class="border-b border-slate-100 dark:border-slate-800 text-xs bg-amber-50/40 dark:bg-amber-950/20">' +
+        '<td class="py-2 font-semibold" colspan="3">Penyesuaian HR (Opsional)</td>' +
+        '<td class="py-2 font-mono font-bold text-right ' + (r.hrAdjustment > 0 ? 'text-emerald-600' : 'text-rose-600') + '">' + formatSigned(r.hrAdjustment) + '</td>' +
+      '</tr>';
+    }
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
@@ -1710,16 +1981,19 @@
             '<div class="text-right">' + badgeRecommendation(r.recommendation) + '<div class="text-[11px] text-slate-500 mt-1">' + esc(r.trend.label) + '</div></div>' +
           '</div>' +
           '<table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-400 border-b border-slate-200 dark:border-slate-700"><th class="pb-1.5">Komponen</th><th class="pb-1.5 text-right">Bobot</th><th class="pb-1.5 text-right">Efektif</th><th class="pb-1.5 text-right">Skor</th></tr></thead><tbody>' + compTbl + '</tbody></table>' +
-          '<div class="space-y-2"><div class="text-xs font-bold">Catatan Penilai (Rahasia HR)</div>' + (rawNotesHtml || '<div class="text-xs text-slate-400">Belum ada penilaian masuk.</div>') + '</div>' +
+          '<div class="space-y-2"><div class="text-xs font-bold">Catatan Penilai & Masukan (Rahasia HR)</div>' + (rawNotesHtml || '<div class="text-xs text-slate-400">Belum ada penilaian masuk.</div>') + '</div>' +
         '</div>' +
         '<div class="md:col-span-2 space-y-2.5">' +
           '<div class="flex items-center justify-between"><span class="text-xs font-bold">Riwayat Insiden & Apresiasi</span><button onclick="closeModal(); window._hrEvalSwitchSubTab(\'insiden\')" class="text-[11px] font-semibold text-orange-600 hover:underline">+ Catat</button></div>' +
           '<div class="space-y-2 max-h-72 overflow-y-auto">' + incHtml + '</div>' +
         '</div>' +
       '</div>' +
-      '<div class="flex justify-end gap-2 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800">' +
-        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">Tutup</button>' +
-        '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">🖨 Cetak Rapor A4</button>' +
+      '<div class="flex flex-wrap justify-between items-center gap-2 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800">' +
+        '<div>' + (!r.isFinalized ? '<button onclick="window._hrEvalOpenAdjModal(\'' + e.id + '\')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">± Penyesuaian HR</button>' : '') + '</div>' +
+        '<div class="flex gap-2">' +
+          '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">Tutup</button>' +
+          '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">🖨 Cetak Rapor A4</button>' +
+        '</div>' +
       '</div>'
     );
   };
@@ -1779,19 +2053,35 @@
     var logoHtml = b.logo_url ? '<img src="' + esc(b.logo_url) + '" alt="Logo" />' : '<div style="font-weight:800;font-size:15px;">' + esc(compName) + '</div>';
 
     var recCls = r.recommendation === 'PERTAHANKAN' ? 'b-ok' : (r.recommendation === 'EVALUASI_KONTRAK' ? 'b-bad' : 'b-warn');
-    var compNames = { presensi: 'Presensi / Kehadiran', korlap: 'Penilaian Korlap', kepatuhan: 'Kepatuhan Evaluasi Anggota', pejabat: 'Penilaian Pejabat Lokasi', hrd: 'Penilaian HRD' };
+    var compNames = {
+      presensi: 'Presensi / Kehadiran',
+      korlap: 'Penilaian Korlap',
+      kepatuhan: 'Kepatuhan Evaluasi Anggota',
+      pejabat: 'Penilaian Pejabat Lokasi',
+      feedback_anggota: 'Feedback Anggota (Anonim)',
+      hrd: 'Penilaian HRD (V1)'
+    };
     var comps = (r.weightsUsed && r.weightsUsed.components) || {};
     var compRows = Object.keys(comps).map(function(k) {
       var c = comps[k];
       return '<tr><td>' + esc(compNames[k] || k) + '</td><td class="mono">' + c.nominal + '%</td><td class="mono">' + (c.used ? (c.effective_pct + '%') : '0%') + '</td><td class="mono" style="font-weight:700;">' + (c.score !== null ? Number(c.score).toFixed(2) : 'Tidak Terisi') + '</td></tr>';
     }).join('');
+    if (r.hrAdjustment !== 0) {
+      compRows += '<tr style="background:#FFFBEB;"><td colspan="3"><b>Penyesuaian HR (Opsional)</b>' + (r.hrNote ? (' — ' + esc(r.hrNote)) : '') + '</td><td class="mono" style="font-weight:700;">' + formatSigned(r.hrAdjustment) + '</td></tr>';
+    }
 
     var notesList = [];
     r.raw.korlap.forEach(function(ev) {
       if (ev.notes) notesList.push('<li><b>Korlap (' + esc(ev.evaluator_name || '-') + '):</b> ' + esc(ev.notes) + '</li>');
     });
     if (r.raw.pejabat && r.raw.pejabat.notes) notesList.push('<li><b>Pejabat Lokasi (' + esc(r.raw.pejabat.evaluator_name || '-') + '):</b> ' + esc(r.raw.pejabat.notes) + '</li>');
-    if (r.raw.hrd && r.raw.hrd.notes) notesList.push('<li><b>HRD:</b> ' + esc(r.raw.hrd.notes) + '</li>');
+    if (r.raw.memberFb.length > 0) {
+      var anonIdx = 0;
+      r.raw.memberFb.forEach(function(ev) {
+        if (ev.notes) { anonIdx++; notesList.push('<li><b>Masukan Anggota Anonim #' + anonIdx + ':</b> ' + esc(ev.notes) + '</li>'); }
+      });
+    }
+    if (r.hrNote) notesList.push('<li><b>Catatan HR:</b> ' + esc(r.hrNote) + '</li>');
 
     var empIncs = evalCache.incidents.filter(function(inc) {
       return inc.employee_id === empId && inc.incident_date >= period.start_date && inc.incident_date <= period.end_date;
@@ -2053,7 +2343,7 @@
   };
   window._hrEvalSetIncFilter = function(k, v) { evalCache.incFilter[k] = v; renderEvalPage(); };
 
-  // ===== HOOK INTEGRASI MASTER KARYAWAN (DIPANGGIL RINGAN DARI hr.js) =====
+  // ===== HOOK INTEGRASI MASTER KARYAWAN =====
   function renderEmpFormKorlapDropdown() {
     var sel = document.getElementById('f-korlap');
     if (!sel) return;
@@ -2140,14 +2430,12 @@
     return Promise.all(ops).then(function() {
       return loadEvalData(true);
     }).then(function() {
-      // Jika HR baru mengaktifkan status Korlap, langsung buka modal pilih anggota binaan!
       if (!wasKorlap && isNowKorlap) {
         setTimeout(function() { window.openKorlapMembersModal(empId); }, 120);
       }
     });
   };
 
-  // Entry point dari hr.js saat loadHrData() atau showHrPage('eval')
   window.hrEvalOnDataLoaded = function() {
     loadEvalData(true);
   };
