@@ -137,10 +137,10 @@
       for (var n = 1; n <= 5; n++) {
         var btn = document.getElementById('pill-' + empId + '-' + ind.code + '-' + n);
         if (!btn) continue;
-        btn.className = 'score-pill flex-1 py-2.5 rounded-xl border text-sm font-mono font-bold tabular-nums ' +
+        btn.className = 'score-pill flex-1 min-h-[48px] py-2.5 rounded-xl border text-base font-extrabold tabular-nums ' +
           (val === n
             ? ('active-' + n)
-            : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400');
+            : 'bg-[#F7F9FC] dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-slate-200 hover:border-[#1D5BD6]');
       }
     });
 
@@ -150,8 +150,8 @@
     if (noteHint) noteHint.classList.toggle('hidden', !reqNote);
     if (noteInput) {
       var missingNote = reqNote && String(st.notes || '').trim().length < 3;
-      noteInput.classList.toggle('border-rose-400', missingNote);
-      noteInput.classList.toggle('dark:border-rose-500', missingNote);
+      noteInput.classList.toggle('border-rose-500', missingNote);
+      noteInput.classList.toggle('bg-rose-50', missingNote);
     }
 
     var badge = document.getElementById('card-status-' + empId);
@@ -161,13 +161,13 @@
       if (done) {
         var sum = criteria.reduce(function(acc, ind) { return acc + Number(st.scores[ind.code] || 0); }, 0);
         var avg = (sum / criteria.length).toFixed(2);
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30';
         badge.textContent = '✓ ' + avg;
       } else if (allScored && reqNote) {
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/20';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30';
         badge.textContent = 'Catatan Wajib';
       } else {
-        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
         badge.textContent = 'Belum Lengkap';
       }
     }
@@ -243,45 +243,44 @@
         evalState[e.id] = { scores: {}, notes: '' };
         var criteria = getCriteriaForEmp(e);
         var korlapTag = e.is_korlap
-          ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30">KORLAP</span>'
+          ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>'
           : '';
         var indHtml = '';
         criteria.forEach(function(ind) {
           var btns = '';
           for (var n = 1; n <= 5; n++) {
             btns += '<button type="button" id="pill-' + e.id + '-' + esc(ind.code) + '-' + n + '" onclick="setPejabatScore(\'' + e.id + '\',\'' + esc(ind.code) + '\',' + n + ')" ' +
-              'class="score-pill flex-1 py-2.5 rounded-xl border text-sm font-mono font-bold tabular-nums bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400">' + n + '</button>';
+              'class="score-pill flex-1 min-h-[48px] py-2.5 rounded-xl border text-base font-extrabold tabular-nums bg-[#F7F9FC] dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-slate-200 hover:border-[#1D5BD6]">' + n + '</button>';
           }
           indHtml += '<div class="space-y-1.5">' +
-            '<div class="flex items-baseline justify-between gap-2">' +
-              '<span class="text-xs font-semibold text-slate-800 dark:text-slate-200">' + esc(ind.label) + '</span>' +
-              (ind.description ? '<span class="text-[11px] text-slate-400 hidden sm:inline">' + esc(ind.description) + '</span>' : '') +
+            '<div>' +
+              '<span class="block text-sm font-bold text-[#0F2942] dark:text-slate-100">' + esc(ind.label) + '</span>' +
+              (ind.description ? '<span class="block text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">' + esc(ind.description) + '</span>' : '') +
             '</div>' +
-            (ind.description ? '<p class="text-[11px] text-slate-400 sm:hidden">' + esc(ind.description) + '</p>' : '') +
             '<div class="flex gap-2">' + btns + '</div>' +
           '</div>';
         });
 
-        html += '<article id="card-emp-' + e.id + '" class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">' +
-          '<div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">' +
+        html += '<article id="card-emp-' + e.id + '" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">' +
+          '<div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">' +
             '<div class="flex items-center gap-3 min-w-0">' +
-              '<div class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono font-bold text-xs flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700">' + String(idx + 1).padStart(2, '0') + '</div>' +
+              '<div class="w-10 h-10 rounded-xl bg-[#0F2942] dark:bg-slate-800 text-white font-bold tabular-nums text-sm flex items-center justify-center shrink-0">' + String(idx + 1).padStart(2, '0') + '</div>' +
               '<div class="min-w-0">' +
                 '<div class="flex items-center gap-2 flex-wrap">' +
-                  '<h3 class="text-sm font-bold truncate">' + esc(e.nama_lengkap) + '</h3>' + korlapTag +
+                  '<h3 class="text-base font-extrabold text-[#0F2942] dark:text-white truncate">' + esc(e.nama_lengkap) + '</h3>' + korlapTag +
                 '</div>' +
-                '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(e.jabatan || e.kategori || 'Tenaga OS') + (e.is_korlap ? ' • Indikator Supervisi Korlap' : '') + '</p>' +
+                '<p class="text-sm text-slate-600 dark:text-slate-300 mt-0.5">' + esc(e.jabatan || e.kategori || 'Tenaga OS') + (e.is_korlap ? ' • Indikator Supervisi Korlap' : '') + '</p>' +
               '</div>' +
             '</div>' +
-            '<span id="card-status-' + e.id + '" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 shrink-0">Belum Lengkap</span>' +
+            '<span id="card-status-' + e.id + '" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">Belum Lengkap</span>' +
           '</div>' +
-          '<div class="space-y-3.5">' + indHtml + '</div>' +
+          '<div class="space-y-4">' + indHtml + '</div>' +
           '<div class="pt-1">' +
-            '<div class="flex items-center justify-between gap-2 mb-1">' +
-              '<label class="text-xs font-medium text-slate-500">Catatan / Masukan Singkat</label>' +
-              '<span id="note-req-' + e.id + '" class="hidden text-[11px] font-semibold text-rose-600 dark:text-rose-400">Wajib diisi karena ada skor 1, 2, atau 5</span>' +
+            '<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">' +
+              '<label class="text-sm font-bold text-[#0F2942] dark:text-slate-200">Catatan / Masukan Singkat</label>' +
+              '<span id="note-req-' + e.id + '" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400">Wajib diisi karena ada skor 1, 2, atau 5</span>' +
             '</div>' +
-            '<textarea id="note-inp-' + e.id + '" rows="2" oninput="setPejabatNote(\'' + e.id + '\', this.value)" placeholder="Tuliskan catatan singkat kinerja atau apresiasi..." class="w-full px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-slate-400"></textarea>' +
+            '<textarea id="note-inp-' + e.id + '" rows="2" oninput="setPejabatNote(\'' + e.id + '\', this.value)" placeholder="Tuliskan catatan singkat kinerja atau apresiasi..." class="w-full px-3.5 py-2.5 text-base rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#1D5BD6]"></textarea>' +
           '</div>' +
         '</article>';
       });

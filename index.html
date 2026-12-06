@@ -4,88 +4,106 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#EA580C" />
+  <meta name="theme-color" content="#1D5BD6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <title>Veropsa People — Portal Presensi</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
-      --primary: #EA580C; --bg: #F6F6F5; --card: #FFFFFF; --text: #111827;
-      --muted: #6B7280; --border: #E5E7EB;
-      --green: #16A34A; --red: #DC2626; --blue: #2563EB; --purple: #7C3AED;
+      --primary: #1D5BD6;
+      --primary-hover: #1649B0;
+      --navy: #0F2942;
+      --teal: #0D9488;
+      --bg: #F7F9FC;
+      --card: #FFFFFF;
+      --text: #0F2942;
+      --muted: #475569;
+      --border: #E2E8F0;
+      --green: #059669;
+      --amber: #D97706;
+      --red: #E11D48;
+      --blue: #1D5BD6;
+      --purple: #7C3AED;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
     .hidden { display: none !important; }
-    button { cursor: pointer; font-family: inherit; border: none; }
-    input, select { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font-size: 15px; }
-    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    button { cursor: pointer; font-family: inherit; border: none; -webkit-tap-highlight-color: transparent; }
+    input, select { width: 100%; min-height: 48px; padding: 12px 14px; border: 1.5px solid #CBD5E1; border-radius: 12px; background: var(--card); color: var(--text); font-size: 16px; }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    label { display: block; font-size: 14px; font-weight: 700; color: var(--navy); margin-bottom: 6px; }
 
     /* LOGIN */
     .login-wrap { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 16px; }
-    .login-card { width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 26px 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.06); }
-    .brand-tag { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
-    .brand-dot { width: 10px; height: 10px; background: var(--primary); border-radius: 2px; display: inline-block; flex-shrink: 0; }
-    .brand-logo { max-height: 36px; max-width: 180px; object-fit: contain; margin-bottom: 10px; display: block; }
-    .login-title { font-size: 24px; font-weight: 900; margin-top: 8px; letter-spacing: -0.01em; }
-    .login-sub { font-size: 14px; color: var(--muted); margin: 4px 0 22px; }
-    .form-group { margin-bottom: 14px; }
-    .btn-primary { width: 100%; padding: 14px; border-radius: 10px; background: var(--primary); color: #FFF; font-size: 16px; font-weight: 800; letter-spacing: 0.02em; }
-    .alert { padding: 12px; border-radius: 8px; font-size: 14px; margin-bottom: 14px; font-weight: 600; }
-    .alert-err { background: #FEE2E2; color: #991B1B; }
-    .alert-ok { background: #DCFCE7; color: #166534; }
-    .login-help { margin-top: 16px; text-align: center; font-size: 13px; color: var(--muted); }
+    .login-card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 28px 24px; box-shadow: 0 2px 10px rgba(15, 41, 66, 0.06); }
+    .brand-tag { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; color: var(--muted); text-transform: uppercase; }
+    .brand-dot { width: 10px; height: 10px; background: var(--primary); border-radius: 3px; display: inline-block; flex-shrink: 0; }
+    .brand-logo { max-height: 40px; max-width: 180px; object-fit: contain; margin-bottom: 12px; display: block; }
+    .login-title { font-size: 24px; font-weight: 800; color: var(--navy); margin-top: 8px; letter-spacing: -0.015em; }
+    .login-sub { font-size: 15px; color: var(--muted); margin: 4px 0 22px; }
+    .form-group { margin-bottom: 16px; }
+    .btn-primary { width: 100%; min-height: 54px; padding: 14px 16px; border-radius: 12px; background: var(--primary); color: #FFF; font-size: 16px; font-weight: 800; letter-spacing: 0.02em; }
+    .btn-primary:active { background: var(--primary-hover); }
+    .btn-primary:disabled { background: #94A3B8; cursor: not-allowed; }
+    .alert { padding: 13px 14px; border-radius: 12px; font-size: 14px; margin-bottom: 14px; font-weight: 700; border: 1px solid transparent; }
+    .alert-err { background: #FFF1F2; color: #9F1239; border-color: #FECDD3; }
+    .alert-ok { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; }
+    .login-help { margin-top: 16px; text-align: center; font-size: 14px; color: var(--muted); }
     .login-help a { color: var(--green); font-weight: 700; text-decoration: none; }
-    .subtle-link { display: inline-block; margin-top: 18px; color: var(--muted); font-size: 13px; font-weight: 600; padding: 6px 12px; text-decoration: none; opacity: 0.85; }
-    .subtle-link:hover { opacity: 1; text-decoration: underline; }
+    .subtle-link { display: inline-block; margin-top: 18px; color: var(--muted); font-size: 14px; font-weight: 600; padding: 8px 14px; text-decoration: none; }
+    .subtle-link:hover { color: var(--navy); text-decoration: underline; }
 
     /* PORTAL KARYAWAN */
-    .emp-wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
-    .emp-header { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-    .emp-clock { font-size: 38px; font-weight: 900; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+    .emp-wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 44px; }
+    .emp-header { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(15, 41, 66, 0.04); }
+    .emp-clock { font-size: 40px; font-weight: 800; color: var(--navy); margin: 8px 0 2px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; }
     .emp-date { font-size: 15px; color: var(--muted); font-weight: 600; }
-    .emp-info { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-    .emp-name { font-size: 19px; font-weight: 800; }
-    .shift-banner { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; text-align: center; }
-    .shift-active { border-color: var(--green); background: #F0FDF4; color: #14532D; }
-    .gps-box { background: var(--card); border: 2px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 16px; font-size: 15px; }
-    .gps-ok { border-color: var(--green); background: #F0FDF4; color: #14532D; }
-    .gps-err { border-color: var(--red); background: #FEF2F2; color: #991B1B; }
-    .btn-gps { width: 100%; margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #FFF; color: #111827; border: 2px solid #D1D5DB; font-size: 14px; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-    .gps-err .btn-gps { border-color: #FCA5A5; color: #991B1B; }
-    .gps-ok .btn-gps { border-color: #86EFAC; color: #166534; }
-    .dl-box { background: #EFF6FF; border: 2px solid var(--blue); border-radius: 14px; padding: 16px; margin-bottom: 16px; color: #1E3A8A; }
-    .panel-box { background: var(--card); border: 2px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-    .big-btn { width: 100%; padding: 22px 16px; border-radius: 16px; color: #FFF; font-size: 21px; font-weight: 900; display: block; text-align: center; margin-bottom: 14px; }
-    .big-btn small { display: block; font-size: 14px; font-weight: 500; opacity: 0.92; margin-top: 4px; }
+    .emp-info { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .emp-name { font-size: 20px; font-weight: 800; color: var(--navy); }
+    .emp-loc-pill { display: inline-block; margin-top: 6px; padding: 4px 11px; border-radius: 9999px; background: #F1F5F9; color: var(--navy); font-size: 13px; font-weight: 600; border: 1px solid var(--border); }
+    .shift-banner { background: var(--card); border: 1.5px solid var(--border); border-radius: 16px; padding: 15px 16px; margin-bottom: 14px; text-align: center; box-shadow: 0 1px 3px rgba(15, 41, 66, 0.04); }
+    .shift-active { border-color: #059669; background: #ECFDF5; color: #065F46; }
+    .gps-box { background: var(--card); border: 2px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; font-size: 15px; box-shadow: 0 1px 3px rgba(15, 41, 66, 0.04); }
+    .gps-ok { border-color: #059669; background: #ECFDF5; color: #065F46; }
+    .gps-err { border-color: #E11D48; background: #FFF1F2; color: #9F1239; }
+    .btn-gps { width: 100%; min-height: 48px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #FFFFFF; color: var(--navy); border: 1.5px solid #CBD5E1; font-size: 15px; font-weight: 700; box-shadow: 0 1px 3px rgba(15, 41, 66, 0.06); }
+    .gps-err .btn-gps { border-color: #FDA4AF; color: #9F1239; }
+    .gps-ok .btn-gps { border-color: #6EE7B7; color: #065F46; }
+    .dl-box { background: #EFF6FF; border: 2px solid var(--primary); border-radius: 16px; padding: 16px; margin-bottom: 16px; color: var(--navy); }
+    .panel-box { background: var(--card); border: 1.5px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(15, 41, 66, 0.04); }
+    .big-btn { width: 100%; min-height: 76px; padding: 20px 16px; border-radius: 16px; color: #FFF; font-size: 21px; font-weight: 800; display: block; text-align: center; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(15, 41, 66, 0.12); letter-spacing: 0.01em; }
+    .big-btn small { display: block; font-size: 14px; font-weight: 500; opacity: 0.95; margin-top: 4px; }
     .btn-masuk { background: var(--green); }
-    .btn-pulang { background: var(--primary); }
-    .btn-dl { background: var(--blue); }
-    .big-btn:disabled { background: #9CA3AF; cursor: not-allowed; }
-    .menu-btn { width: 100%; padding: 14px; font-size: 15px; font-weight: 800; margin-bottom: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; color: var(--text); text-align: left; display: flex; justify-content: space-between; align-items: center; }
-    .btn-wa { width: 100%; padding: 13px 14px; border-radius: 12px; margin-top: 4px; background: #F0FDF4; color: #166534; border: 1.5px solid #86EFAC; font-size: 14px; font-weight: 800; text-align: center; }
-    .btn-danger-out { width: 100%; padding: 11px; border-radius: 8px; margin-top: 14px; background: #FEF2F2; color: #991B1B; border: 1px solid #FCA5A5; font-size: 13px; font-weight: 700; }
-    .list-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .btn-pulang { background: var(--red); }
+    .btn-dl { background: var(--primary); }
+    .big-btn:disabled { background: #94A3B8; box-shadow: none; cursor: not-allowed; }
+    .menu-btn { width: 100%; min-height: 54px; padding: 14px 16px; font-size: 15px; font-weight: 700; margin-bottom: 10px; background: var(--card); border: 1.5px solid var(--border); border-radius: 12px; color: var(--navy); text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 10px; box-shadow: 0 1px 2px rgba(15, 41, 66, 0.03); }
+    .btn-wa { width: 100%; min-height: 52px; padding: 13px 16px; border-radius: 12px; margin-top: 6px; background: #ECFDF5; color: #065F46; border: 1.5px solid #6EE7B7; font-size: 15px; font-weight: 700; text-align: center; }
+    .btn-danger-out { width: 100%; min-height: 48px; padding: 12px; border-radius: 12px; margin-top: 14px; background: #FFF1F2; color: #9F1239; border: 1.5px solid #FDA4AF; font-size: 14px; font-weight: 700; }
+    .list-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 14px; font-variant-numeric: tabular-nums; }
     .list-row:last-child { border-bottom: none; }
-    .badge { display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; white-space: nowrap; }
-    .b-green { background: #DCFCE7; color: #166534; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .b-green { background: #D1FAE5; color: #065F46; }
     .b-blue { background: #DBEAFE; color: #1E40AF; }
     .b-teal { background: #CCFBF1; color: #115E59; }
-    .b-orange { background: #FFEDD5; color: #9A3412; }
+    .b-orange { background: #FEF3C7; color: #92400E; }
     .b-purple { background: #EDE9FE; color: #5B21B6; }
-    .b-red { background: #FEE2E2; color: #991B1B; }
-    .b-gray { background: #E5E7EB; color: #374151; }
+    .b-red { background: #FFE4E6; color: #9F1239; }
+    .b-gray { background: #E2E8F0; color: #334155; }
 
-    /* OVERLAY PENAHAN FULLSCREEN */
-    .emp-overlay { position: fixed; inset: 0; z-index: 999; background: rgba(15, 17, 21, 0.9); display: flex; align-items: center; justify-content: center; padding: 20px; }
-    .emp-overlay-card { width: 100%; max-width: 340px; background: var(--card); color: var(--text); border-radius: 18px; padding: 28px 22px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.28); }
-    .emp-spinner { width: 54px; height: 54px; margin: 0 auto 18px; border: 5px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: empSpin 0.85s linear infinite; }
+    /* OVERLAY PENAHAN FULLSCREEN (SOLID TANPA BLUR) */
+    .emp-overlay { position: fixed; inset: 0; z-index: 999; background: rgba(15, 41, 66, 0.88); display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .emp-overlay-card { width: 100%; max-width: 350px; background: var(--card); color: var(--text); border-radius: 16px; padding: 28px 22px; text-align: center; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(15, 41, 66, 0.28); }
+    .emp-spinner { width: 52px; height: 52px; margin: 0 auto 18px; border: 5px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: empSpin 0.85s linear infinite; }
     @keyframes empSpin { to { transform: rotate(360deg); } }
-    .emp-check { width: 60px; height: 60px; line-height: 60px; margin: 0 auto 16px; border-radius: 50%; background: var(--green); color: #FFF; font-size: 32px; font-weight: 900; }
-    .emp-ov-title { font-size: 18px; font-weight: 900; margin-bottom: 6px; }
-    .emp-ov-sub { font-size: 14px; color: var(--muted); line-height: 1.45; }
+    .emp-check { width: 60px; height: 60px; line-height: 60px; margin: 0 auto 16px; border-radius: 50%; background: var(--green); color: #FFF; font-size: 30px; font-weight: 800; }
+    .emp-ov-title { font-size: 18px; font-weight: 800; color: var(--navy); margin-bottom: 6px; }
+    .emp-ov-sub { font-size: 15px; color: var(--muted); line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -128,18 +146,18 @@
     <div id="emp-date" class="emp-date">-</div>
     <div class="emp-info">
       <div id="emp-name" class="emp-name">-</div>
-      <div id="emp-loc-label" style="color:var(--muted); margin-top:2px;">Lokasi: -</div>
+      <div id="emp-loc-label" class="emp-loc-pill">Lokasi: -</div>
     </div>
   </div>
 
   <div id="shift-banner" class="shift-banner">
-    <strong id="shift-title" style="font-size:16px;">Status: Siap Presensi Masuk</strong>
-    <div id="shift-sub" style="font-size:13px; color:var(--muted); margin-top:4px;">Belum ada shift berjalan</div>
+    <strong id="shift-title" style="font-size:16px; display:block;">Status: Siap Presensi Masuk</strong>
+    <div id="shift-sub" style="font-size:14px; color:var(--muted); margin-top:4px;">Belum ada shift berjalan</div>
   </div>
 
   <div id="gps-box" class="gps-box">
-    <strong id="gps-title">Mencari Lokasi GPS...</strong>
-    <div id="gps-desc" style="font-size:13px; margin-top:4px;">Lokasi diperbarui otomatis saat Anda bergerak.</div>
+    <strong id="gps-title" style="font-size:16px;">Mencari Lokasi GPS...</strong>
+    <div id="gps-desc" style="font-size:14px; margin-top:4px;">Lokasi diperbarui otomatis saat Anda bergerak.</div>
     <button class="btn-gps" onclick="refreshGPS()">↻ Perbarui Titik GPS</button>
   </div>
 
@@ -158,8 +176,8 @@
   </div>
 
   <div id="box-dinas-luar" class="dl-box hidden">
-    <strong style="font-size:16px; display:block; margin-bottom:6px;">MENU DINAS LUAR</strong>
-    <div style="font-size:13px; margin-bottom:10px;">Presensi kantor ditolak karena Anda di luar lokasi tugas. Isi tujuan di bawah untuk presensi Dinas Luar:</div>
+    <strong style="font-size:16px; display:block; margin-bottom:6px; color:var(--navy);">MENU DINAS LUAR</strong>
+    <div style="font-size:14px; color:var(--muted); margin-bottom:10px;">Presensi kantor ditolak karena Anda di luar lokasi tugas. Isi tujuan di bawah untuk presensi Dinas Luar:</div>
     <input type="text" id="dl-ket" placeholder="Contoh: Antar berkas / Tugas lapangan" style="margin-bottom:12px;" />
     <button id="btn-dl-masuk" class="big-btn btn-dl" style="margin-bottom:0;" onclick="startPresensi('MASUK', true)">
       DINAS LUAR (MASUK)
@@ -172,14 +190,14 @@
   </div>
 
   <button class="menu-btn" onclick="toggleBox('box-emp-hist')">
-    <span>Lihat Riwayat Presensi (14 Hari)</span><span>▾</span>
+    <span>Lihat Riwayat Presensi (14 Hari)</span><span style="font-size:13px; color:var(--muted);">Buka ▾</span>
   </button>
-  <div id="box-emp-hist" class="panel-box hidden" style="padding:14px;">
-    <div id="emp-hist-list">Belum ada riwayat presensi.</div>
+  <div id="box-emp-hist" class="panel-box hidden" style="padding:14px 16px;">
+    <div id="emp-hist-list" style="font-size:14px; color:var(--muted);">Belum ada riwayat presensi.</div>
   </div>
 
   <button id="btn-menu-req" class="menu-btn" onclick="toggleBox('box-req-form')">
-    <span>Ajukan Izin / Cuti / Sakit / Lupa Presensi</span><span>▾</span>
+    <span>Ajukan Izin / Cuti / Sakit / Lupa Presensi</span><span style="font-size:13px; color:var(--muted);">Buka ▾</span>
   </button>
   <div id="box-req-form" class="panel-box hidden">
     <form onsubmit="submitEmpRequest(event)">
@@ -203,18 +221,18 @@
       </div>
       <div id="req-jam-wrap" class="form-group hidden"><label>Jam Seharusnya (WIB)</label><input type="time" id="req-jam" value="08:00" /></div>
       <div class="form-group"><label>Alasan / Keterangan</label><input type="text" id="req-alasan" placeholder="Contoh: Cuti tahunan / Demam / Lupa klik pulang" required /></div>
-      <div class="form-group"><label>Foto Bukti / Surat Dokter (Opsional)</label><input type="file" id="req-foto" accept="image/*" style="padding:8px;" /></div>
+      <div class="form-group"><label>Foto Bukti / Surat Dokter (Opsional)</label><input type="file" id="req-foto" accept="image/*" style="padding:10px;" /></div>
       <button type="submit" id="btn-req-send" class="btn-primary">KIRIM PENGAJUAN</button>
     </form>
   </div>
 
-  <div id="box-req-hist" class="panel-box hidden" style="padding:14px;">
-    <strong style="font-size:12px; color:var(--muted); text-transform:uppercase; display:block; margin-bottom:6px;">Status Pengajuan Terakhir</strong>
+  <div id="box-req-hist" class="panel-box hidden" style="padding:14px 16px;">
+    <strong style="font-size:13px; color:var(--navy); text-transform:uppercase; letter-spacing:0.03em; display:block; margin-bottom:6px;">Status Pengajuan Terakhir</strong>
     <div id="emp-req-list"></div>
   </div>
 
   <button class="menu-btn" onclick="toggleBox('box-pin-form')">
-    <span>Pengaturan Akun & Ganti PIN</span><span>▾</span>
+    <span>Pengaturan Akun & Ganti PIN</span><span style="font-size:13px; color:var(--muted);">Buka ▾</span>
   </button>
   <div id="box-pin-form" class="panel-box hidden">
     <form onsubmit="submitChangePin(event)">
@@ -240,7 +258,7 @@
     <div id="ov-check" class="emp-check hidden">✓</div>
     <div id="ov-title" class="emp-ov-title">JANGAN TUTUP HALAMAN INI</div>
     <div id="ov-sub" class="emp-ov-sub">Sedang mencatat presensi Anda...</div>
-    <button id="ov-btn" class="btn-primary hidden" style="margin-top:18px;padding:12px;" onclick="hideOverlay()">SELESAI</button>
+    <button id="ov-btn" class="btn-primary hidden" style="margin-top:18px;" onclick="hideOverlay()">SELESAI</button>
   </div>
 </div>
 

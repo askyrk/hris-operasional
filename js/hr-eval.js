@@ -752,7 +752,7 @@
       : '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center">' +
           '<p class="text-sm font-bold">Belum Ada Periode Penilaian</p>' +
           '<p class="text-xs text-slate-500 mt-1 mb-4">Buat periode fleksibel (2 Mingguan, Bulanan, Triwulanan, atau Custom) untuk mulai mengevaluasi OS & Korlap.</p>' +
-          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">+ Buka Periode Penilaian Pertama</button>' +
+          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">+ Buka Periode Penilaian Pertama</button>' +
         '</div>';
 
     var activeCriteriaCount = evalCache.criteria.filter(function(c) { return c.is_active; }).length;
@@ -783,13 +783,13 @@
     root.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">' +
         '<div>' +
-          '<div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">05</span><span>/</span><span>Evaluasi Kinerja</span></div>' +
-          '<h2 class="text-2xl font-bold tracking-tight">Penilaian Tenaga OS & Korlap</h2>' +
+          '<div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">05</span><span>/</span><span>Evaluasi Kinerja</span></div>' +
+          '<h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Penilaian Tenaga OS & Korlap</h2>' +
         '</div>' +
         '<div class="flex items-center gap-2 flex-wrap">' +
           '<button onclick="window._hrEvalSwitchSubTab(\'indikator\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⚙ Indikator</button>' +
           '<button onclick="window._hrEvalRefresh()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">↻ Muat Ulang</button>' +
-          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 shadow-sm">+ Periode Baru</button>' +
+          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors hover:opacity-90 shadow-sm">+ Periode Baru</button>' +
         '</div>' +
       '</div>' +
       unassignedBanner +
@@ -845,7 +845,7 @@
     var bodyHtml = filtered.map(function(r) {
       var e = r.emp;
       var korlapBadge = r.isKorlap
-        ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30">KORLAP</span>'
+        ? ' <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>'
         : '';
       var incBadge = (r.incSummary && r.incSummary.total > 0)
         ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ' + ((r.incSummary.komplain + r.incSummary.sp + r.incSummary.teguran) > 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300') + '">' + r.incSummary.total + ' insiden</span>'
@@ -924,7 +924,7 @@
         '<td class="py-3 px-4 text-right whitespace-nowrap">' +
           '<div class="inline-flex items-center gap-1.5">' +
             '<button onclick="window._hrEvalOpenDetailModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail</button>' +
-            '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" title="Cetak Rapor A4" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90">🖨 Rapor</button>' +
+            '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" title="Cetak Rapor A4" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors hover:opacity-90">🖨 Rapor</button>' +
           '</div>' +
         '</td>' +
       '</tr>';
@@ -1079,7 +1079,7 @@
             '<div><label class="' + LBL_CLS + '">Jabatan (Opsional)</label><input id="tok-jab" placeholder="Kasubag / PIC" class="' + INP_CLS + '" /></div>' +
             '<div><label class="' + LBL_CLS + '">No. WA Pejabat (Opsional)</label><input id="tok-wa" placeholder="08..." class="' + INP_CLS + ' font-mono" /></div>' +
             '<div><label class="' + LBL_CLS + '">Berlaku Sampai</label><input type="date" id="tok-exp" value="' + defaultExp + '" required class="' + INP_CLS + '" /></div>' +
-            '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" id="btn-gen-tok" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Generate Link Unik</button></div>' +
+            '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" id="btn-gen-tok" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Generate Link Unik</button></div>' +
           '</form>' +
         '</div>'
       : '';
@@ -1191,7 +1191,7 @@
           '<div><label class="' + LBL_CLS + '">Pelapor / Sumber</label><input id="inc-rep" placeholder="Pejabat / Korlap / HR" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Judul Singkat</label><input id="inc-title" required placeholder="Contoh: Komplain area lobby kurang bersih / Pujian bantu tamu" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Kronologi / Keterangan</label><input id="inc-desc" placeholder="Detail singkat kejadian & tindak lanjut" class="' + INP_CLS + '" /></div>' +
-          '<div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-1"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Catatan</button></div>' +
+          '<div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-1"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
         '</form>' +
       '</div>' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
@@ -1231,7 +1231,7 @@
       var cnt = evalCache.criteria.filter(function(c) { return c.target_role === r.key && c.is_active; }).length;
       var act = r.key === activeRole;
       return '<button onclick="window._hrEvalSetCriteriaRole(\'' + r.key + '\')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ' +
-        (act ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800') + '">' +
+        (act ? 'bg-[#1D5BD6] hover:bg-[#1649B0] text-white border-[#1D5BD6]' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800') + '">' +
         esc(r.label) + ' <span class="font-mono opacity-75">(' + cnt + ')</span></button>';
     }).join('');
 
@@ -1275,7 +1275,7 @@
           '<div class="sm:col-span-4"><label class="' + LBL_CLS + '">Nama Indikator</label><input id="cr-label" required placeholder="Contoh: Kerapian Seragam & APD" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-6"><label class="' + LBL_CLS + '">Deskripsi Singkat (Panduan Penilai)</label><input id="cr-desc" placeholder="Penjelasan singkat apa yang dinilai..." class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Urutan</label><input type="number" id="cr-order" value="' + nextOrder + '" min="1" required class="' + INP_CLS + ' font-mono" /></div>' +
-          '<div class="sm:col-span-12 flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Indikator</button></div>' +
+          '<div class="sm:col-span-12 flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Indikator</button></div>' +
         '</form>' +
       '</div>' +
       (activeCount === 0 ? '<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">Peringatan: Tidak ada indikator aktif pada jalur ini. Sistem akan menggunakan indikator default hingga minimal 1 indikator diaktifkan.</div>' : '') +
@@ -1343,7 +1343,7 @@
         '<div><label class="' + LBL_CLS + '">Urutan Tampil</label><input type="number" id="ecr-order" value="' + (c.sort_order || 1) + '" min="1" required class="' + INP_CLS + ' font-mono" /></div>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan</button>' +
+          '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan</button>' +
         '</div>' +
       '</form>'
     );
@@ -1434,7 +1434,7 @@
         '</div>' +
         '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" id="btn-adj-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Penyesuaian</button>' +
+          '<button type="submit" id="btn-adj-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Penyesuaian</button>' +
         '</div>' +
       '</form>'
     );
@@ -1524,7 +1524,7 @@
         '<p class="text-[11px] text-slate-500">Daftar indikator aktif saat ini otomatis di-snapshot ke periode ini agar arsip laporan tetap konsisten.</p>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" id="btn-ep-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Buka Periode</button>' +
+          '<button type="submit" id="btn-ep-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Buka Periode</button>' +
         '</div>' +
       '</form>'
     );
@@ -1751,7 +1751,7 @@
         '<div class="flex flex-wrap items-center justify-between gap-2 text-xs">' +
           '<span id="km-count-info" class="font-semibold text-slate-600 dark:text-slate-300">0 anggota dipilih</span>' +
           '<div class="flex gap-2">' +
-            '<button type="button" onclick="window._hrEvalSelectAllVisibleMembers(true)" class="px-2.5 py-1 rounded-lg font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">✓ Pilih Semua yang Tampil</button>' +
+            '<button type="button" onclick="window._hrEvalSelectAllVisibleMembers(true)" class="px-2.5 py-1 rounded-lg font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">✓ Pilih Semua yang Tampil</button>' +
             '<button type="button" onclick="window._hrEvalSelectAllVisibleMembers(false)" class="px-2.5 py-1 rounded-lg font-medium border border-slate-200 dark:border-slate-700">Lepas yang Tampil</button>' +
           '</div>' +
         '</div>' +
@@ -1759,7 +1759,7 @@
         '<p class="text-[11px] text-slate-500">Aturan: Nama Korlap sendiri disembunyikan. Maksimal <b>2 Korlap</b> dapat memegang 1 tenaga OS yang sama.</p>' +
         '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="button" id="btn-km-save" onclick="window._hrEvalSaveKorlapMembers()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Simpan Anggota</button>' +
+          '<button type="button" id="btn-km-save" onclick="window._hrEvalSaveKorlapMembers()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Anggota</button>' +
         '</div>' +
       '</div>'
     );
@@ -1927,9 +1927,9 @@
       var fbNotes = r.raw.memberFb.filter(function(x) { return !!x.notes; }).map(function(x, i) {
         return '<li class="text-xs text-slate-700 dark:text-slate-300 italic">Anonim #' + (i + 1) + ' (' + Number(x.avg_score).toFixed(2) + '): "' + esc(x.notes) + '"</li>';
       }).join('');
-      rawNotesHtml += '<div class="p-3 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/70 dark:border-indigo-800/50">' +
-        '<div class="flex justify-between text-xs"><span class="font-bold">Feedback Anggota Anonim (' + r.raw.memberFb.length + ' responden)</span><span class="font-mono font-bold">' + (r.scoreMemberFeedback !== null ? r.scoreMemberFeedback.toFixed(2) : '-') + ' / 5.00</span></div>' +
-        (fbNotes ? '<ul class="list-disc pl-4 mt-1.5 space-y-1">' + fbNotes + '</ul>' : '<div class="text-[11px] text-slate-500 mt-1">Tidak ada catatan teks tambahan.</div>') +
+      rawNotesHtml += '<div class="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800/50">' +
+        '<div class="flex justify-between text-xs"><span class="font-bold text-[#0F2942] dark:text-teal-200">Feedback Anggota Anonim (' + r.raw.memberFb.length + ' responden)</span><span class="font-mono font-bold">' + (r.scoreMemberFeedback !== null ? r.scoreMemberFeedback.toFixed(2) : '-') + ' / 5.00</span></div>' +
+        (fbNotes ? '<ul class="list-disc pl-4 mt-1.5 space-y-1">' + fbNotes + '</ul>' : '<div class="text-[11px] text-slate-600 dark:text-slate-400 mt-1">Tidak ada catatan teks tambahan.</div>') +
       '</div>';
     }
     if (r.hrAdjustment !== 0 || r.hrNote) {
@@ -1967,24 +1967,24 @@
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
-        '<div><h3 class="text-base font-bold">' + esc(e.nama_lengkap) + (r.isKorlap ? ' <span class="text-xs font-semibold text-indigo-600">(KORLAP)</span>' : '') + '</h3>' +
-        '<p class="text-xs text-slate-500">' + esc(e.jabatan || e.kategori) + ' • ' + esc(getEmpLocName(e)) + ' • ' + esc(period.nama_periode) + '</p></div>' +
-        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+        '<div><h3 class="text-base font-extrabold text-[#0F2942] dark:text-white">' + esc(e.nama_lengkap) + (r.isKorlap ? ' <span class="text-xs font-bold text-[#0D9488]">(KORLAP)</span>' : '') + '</h3>' +
+        '<p class="text-xs text-slate-600 dark:text-slate-300">' + esc(e.jabatan || e.kategori) + ' • ' + esc(getEmpLocName(e)) + ' • ' + esc(period.nama_periode) + '</p></div>' +
+        '<button onclick="closeModal()" class="p-1 text-slate-500 hover:text-[#0F2942]">✕</button>' +
       '</div>' +
       (r.hasRedFlag ? '<div class="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300"><b>⚑ Peringatan Red Flag (Selisih ≥ 1.5 poin):</b> ' + esc(r.redFlagDetail) + '</div>' : '') +
       '<div class="grid grid-cols-1 md:grid-cols-5 gap-4">' +
         '<div class="md:col-span-3 space-y-3">' +
-          '<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between">' +
-            '<div><div class="text-[11px] text-slate-500 uppercase font-semibold">Skor Akhir ' + (r.isFinalized ? '(Terkunci)' : '(Estimasi)') + '</div>' +
-            '<div class="text-2xl font-bold font-mono tabular-nums ' + scoreColorCls(r.finalScore) + '">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + ' <span class="text-xs font-sans font-semibold text-slate-500">' + scorePredicate(r.finalScore) + '</span></div>' +
-            '<div class="text-[11px] text-slate-500 mt-0.5">' + esc(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</div></div>' +
-            '<div class="text-right">' + badgeRecommendation(r.recommendation) + '<div class="text-[11px] text-slate-500 mt-1">' + esc(r.trend.label) + '</div></div>' +
+          '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">' +
+            '<div><div class="text-[11px] text-slate-600 dark:text-slate-300 uppercase font-bold">Skor Akhir ' + (r.isFinalized ? '(Terkunci)' : '(Estimasi)') + '</div>' +
+            '<div class="text-2xl font-extrabold font-mono tabular-nums ' + scoreColorCls(r.finalScore) + '">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + ' <span class="text-xs font-sans font-semibold text-slate-600 dark:text-slate-300">' + scorePredicate(r.finalScore) + '</span></div>' +
+            '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">' + esc(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</div></div>' +
+            '<div class="text-right">' + badgeRecommendation(r.recommendation) + '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">' + esc(r.trend.label) + '</div></div>' +
           '</div>' +
-          '<table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-400 border-b border-slate-200 dark:border-slate-700"><th class="pb-1.5">Komponen</th><th class="pb-1.5 text-right">Bobot</th><th class="pb-1.5 text-right">Efektif</th><th class="pb-1.5 text-right">Skor</th></tr></thead><tbody>' + compTbl + '</tbody></table>' +
-          '<div class="space-y-2"><div class="text-xs font-bold">Catatan Penilai & Masukan (Rahasia HR)</div>' + (rawNotesHtml || '<div class="text-xs text-slate-400">Belum ada penilaian masuk.</div>') + '</div>' +
+          '<table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700"><th class="pb-1.5">Komponen</th><th class="pb-1.5 text-right">Bobot</th><th class="pb-1.5 text-right">Efektif</th><th class="pb-1.5 text-right">Skor</th></tr></thead><tbody>' + compTbl + '</tbody></table>' +
+          '<div class="space-y-2"><div class="text-xs font-bold text-[#0F2942] dark:text-white">Catatan Penilai & Masukan (Rahasia HR)</div>' + (rawNotesHtml || '<div class="text-xs text-slate-500">Belum ada penilaian masuk.</div>') + '</div>' +
         '</div>' +
         '<div class="md:col-span-2 space-y-2.5">' +
-          '<div class="flex items-center justify-between"><span class="text-xs font-bold">Riwayat Insiden & Apresiasi</span><button onclick="closeModal(); window._hrEvalSwitchSubTab(\'insiden\')" class="text-[11px] font-semibold text-orange-600 hover:underline">+ Catat</button></div>' +
+          '<div class="flex items-center justify-between"><span class="text-xs font-bold text-[#0F2942] dark:text-white">Riwayat Insiden & Apresiasi</span><button onclick="closeModal(); window._hrEvalSwitchSubTab(\'insiden\')" class="text-[11px] font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline">+ Catat</button></div>' +
           '<div class="space-y-2 max-h-72 overflow-y-auto">' + incHtml + '</div>' +
         '</div>' +
       '</div>' +
@@ -1992,45 +1992,45 @@
         '<div>' + (!r.isFinalized ? '<button onclick="window._hrEvalOpenAdjModal(\'' + e.id + '\')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">± Penyesuaian HR</button>' : '') + '</div>' +
         '<div class="flex gap-2">' +
           '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">Tutup</button>' +
-          '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">🖨 Cetak Rapor A4</button>' +
+          '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">🖨 Cetak Rapor A4</button>' +
         '</div>' +
       '</div>'
     );
   };
 
-  // ===== CETAK PDF / PRINT A4 100% CLIENT-SIDE =====
+  // ===== CETAK PDF / PRINT A4 100% CLIENT-SIDE (VEROPSA PRINT-SAFE) =====
   function openPrintWindow(title, bodyHtml) {
     var w = window.open('', '_blank', 'width=900,height=720');
     if (!w) { showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', true); return; }
     var html = '<!DOCTYPE html><html lang="id"><head><meta name="robots" content="noindex, nofollow" /><meta charset="UTF-8" /><title>' + esc(title) + '</title>' +
-      '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">' +
+      '<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">' +
       '<style>' +
         '@page{size:A4 portrait;margin:14mm;}' +
-        '*{box-sizing:border-box;font-family:Inter,Arial,sans-serif;}' +
-        'body{margin:0;color:#0F172A;background:#F1F5F9;font-size:11.5px;line-height:1.45;}' +
+        '*{box-sizing:border-box;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;}' +
+        'body{margin:0;color:#0F2942;background:#F7F9FC;font-size:11.5px;line-height:1.45;}' +
         '.mono{font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums;}' +
-        '.toolbar{background:#0F172A;color:#FFF;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;}' +
-        '.toolbar button{background:#FFF;color:#0F172A;border:none;padding:7px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:12px;}' +
-        '.sheet{width:210mm;min-height:297mm;margin:16px auto;background:#FFF;padding:14mm;box-shadow:0 4px 20px rgba(0,0,0,.1);}' +
-        '.kop{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:10px;margin-bottom:14px;}' +
+        '.toolbar{background:#0F2942;color:#FFFFFF;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1D5BD6;}' +
+        '.toolbar button{background:#1D5BD6;color:#FFFFFF;border:none;padding:8px 16px;border-radius:10px;font-weight:700;cursor:pointer;font-size:12px;}' +
+        '.sheet{width:210mm;min-height:297mm;margin:16px auto;background:#FFFFFF;padding:14mm;border:1px solid #E2E8F0;box-shadow:0 2px 12px rgba(15,41,66,.08);}' +
+        '.kop{display:flex;align-items:center;justify-content:space-between;border-bottom:2.5px solid #0F2942;padding-bottom:10px;margin-bottom:14px;}' +
         '.kop img{max-height:42px;max-width:140px;object-fit:contain;}' +
-        'h1{font-size:16px;margin:0;letter-spacing:-0.01em;}' +
-        'h2{font-size:12px;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.05em;color:#334155;border-bottom:1px solid #E2E8F0;padding-bottom:3px;}' +
+        'h1{font-size:16px;font-weight:800;color:#0F2942;margin:0;letter-spacing:-0.01em;}' +
+        'h2{font-size:11.5px;font-weight:800;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em;color:#0F2942;border-bottom:1.5px solid #CBD5E1;padding-bottom:3px;}' +
         'table{width:100%;border-collapse:collapse;margin-top:6px;}' +
         'th,td{border:1px solid #CBD5E1;padding:6px 8px;text-align:left;vertical-align:top;}' +
-        'th{background:#F8FAFC;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#475569;}' +
+        'th{background:#F7F9FC;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#0F2942;}' +
         '.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}' +
         '.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0;}' +
-        '.box{border:1px solid #CBD5E1;border-radius:6px;padding:8px 10px;}' +
-        '.badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;border:1px solid #CBD5E1;}' +
+        '.box{border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;background:#FFFFFF;}' +
+        '.badge{display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;border:1px solid #CBD5E1;}' +
         '.b-ok{background:#ECFDF5;color:#065F46;border-color:#A7F3D0;}' +
         '.b-warn{background:#FFFBEB;color:#92400E;border-color:#FDE68A;}' +
-        '.b-bad{background:#FEF2F2;color:#991B1B;border-color:#FECACA;}' +
+        '.b-bad{background:#FFF1F2;color:#9F1239;border-color:#FECDD3;}' +
         '.sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px;text-align:center;page-break-inside:avoid;}' +
         '.sigs-2{grid-template-columns:repeat(2,1fr);}' +
         '.sig-space{height:58px;}' +
-        '.sig-line{border-top:1px solid #0F172A;padding-top:4px;font-weight:700;}' +
-        '@media print{body{background:#FFF;}.toolbar{display:none;}.sheet{width:auto;min-height:auto;margin:0;padding:0;box-shadow:none;}}' +
+        '.sig-line{border-top:1px solid #0F2942;padding-top:4px;font-weight:700;color:#0F2942;}' +
+        '@media print{body{background:#FFFFFF !important;color:#0F2942 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}.toolbar{display:none !important;}.sheet{width:auto;min-height:auto;margin:0;padding:0;border:none;box-shadow:none;}}' +
       '</style></head><body>' +
       '<div class="toolbar"><span>Pratinjau Cetak A4 — ' + esc(title) + '</span><button onclick="window.print()">🖨 Cetak / Simpan PDF</button></div>' +
       '<div class="sheet">' + bodyHtml + '</div>' +
@@ -2159,7 +2159,7 @@
         '<div><label class="' + LBL_CLS + '">Pilih Lokasi Penempatan</label><select id="pr-loc-id" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button onclick="window._hrEvalPrintLocationRecap()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900">Buka Pratinjau A4</button>' +
+          '<button onclick="window._hrEvalPrintLocationRecap()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Buka Pratinjau A4</button>' +
         '</div>' +
       '</div>'
     );
@@ -2359,12 +2359,12 @@
     if (!emp) return '';
     if (emp.is_korlap) {
       var cnt = evalCache.korlapMembers.filter(function(km) { return km.korlap_id === emp.id; }).length;
-      return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">KORLAP (' + cnt + ')</span>';
+      return ' <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP (' + cnt + ')</span>';
     }
     var mMap = getMemberKorlapsMap();
     var kIds = mMap[emp.id] || [];
     if (emp.kategori === 'OS' && emp.status_kerja === 'AKTIF' && kIds.length === 0 && evalCache.loadedCompanyId) {
-      return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">Tanpa Korlap</span>';
+      return ' <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">Tanpa Korlap</span>';
     }
     return '';
   };
@@ -2381,12 +2381,12 @@
     }
     var memberCount = evalCache.korlapMembers.filter(function(km) { return km.korlap_id === emp.id; }).length;
 
-    return '<div class="p-3 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-200/70 dark:border-indigo-800/50 space-y-2.5">' +
+    return '<div class="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800/50 space-y-2.5">' +
       '<div class="flex flex-wrap items-center justify-between gap-2">' +
-        '<label class="flex items-center gap-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer">' +
+        '<label class="flex items-center gap-2 text-xs font-bold text-[#0F2942] dark:text-teal-200 cursor-pointer">' +
           '<input type="checkbox" id="me-is-korlap" ' + (emp.is_korlap ? 'checked' : '') + ' /> Jadikan Koordinator Lapangan (Korlap)' +
         '</label>' +
-        (emp.is_korlap ? '<button type="button" onclick="window.openKorlapMembersModal(\'' + emp.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">Atur Anggota (' + memberCount + ')</button>' : '') +
+        (emp.is_korlap ? '<button type="button" onclick="window.openKorlapMembersModal(\'' + emp.id + '\')" class="px-3 py-1 rounded-xl text-xs font-bold bg-[#0D9488] text-white hover:bg-teal-700">Atur Anggota (' + memberCount + ')</button>' : '') +
       '</div>' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">' +
         '<div><label class="' + LBL_CLS + '">Korlap Penilai 1 (Opsional)</label><select id="me-korlap-1" class="' + INP_CLS + '">' + mkOpts(k1) + '</select></div>' +
