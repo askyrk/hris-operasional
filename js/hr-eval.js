@@ -274,6 +274,17 @@
     return 'b-neutral';
   }
 
+  function followUpActionLabel(rec, isPartialOpen, finalScore) {
+    if (rec === 'DATA_BELUM_LENGKAP' || finalScore === null || finalScore === undefined || isNaN(finalScore)) {
+      return 'Menunggu Data';
+    }
+    if (isPartialOpen) return 'Estimasi (Belum Final)';
+    if (rec === 'SANGAT_BAIK' || rec === 'BAIK' || rec === 'PERTAHANKAN') return 'Pertahankan';
+    if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') return 'Pembinaan';
+    if (rec === 'EVALUASI_KONTRAK') return 'Evaluasi Kontrak / SP';
+    return 'Menunggu Data';
+  }
+
   // ===== KALKULASI RUMUS DINAMIS V2, KEPATUHAN KORLAP, FEEDBACK ANGGOTA, HR ADJUSTMENT, RED FLAG & TREN =====
   function computeAttendanceByEmp(period) {
     var byEmp = {};
@@ -283,26 +294,41 @@
 
     evalCache.periodAttendance.forEach(function(a) {
       if (!byEmp[a.employee_id]) {
-        byEmp[a.employee_id] = { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, lupa: 0, totalRecords: 0 };
+        byEmp[a.employee_id] = { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, terlambat: 0, alpaExplicit: 0, alpa: 0, lupa: 0, totalRecords: 0 };
       }
       var m = byEmp[a.employee_id];
       m.totalRecords++;
-      if (a.status === 'DINAS_LUAR') m.dl++;
-      else if (a.status === 'IZIN') m.izin++;
-      else if (a.status === 'CUTI') m.cuti++;
-      else if (a.status === 'SAKIT') m.sakit++;
-      else m.hadir++;
+      var st = String(a.status || '').toUpperCase();
+      if (st === 'DINAS_LUAR') m.dl++;
+      else if (st === 'IZIN') m.izin++;
+      else if (st === 'CUTI') m.cuti++;
+      else if (st === 'SAKIT') m.sakit++;
+      else if (st === 'ALPHA' || st === 'ALPA') m.alpaExplicit++;
+      else {
+        m.hadir++;
+        if (st === 'TERLAMBAT') m.terlambat++;
+      }
       if (isLupaPulang(a, emp24[a.employee_id])) m.lupa++;
     });
 
     var targetDays = period.target_work_days || countWorkDaysMonSat(period.start_date, period.end_date);
     var today = getTodayWIB();
     var periodStarted = today >= period.start_date;
+    var elapsedEnd = (period.status === 'finalized' || today >= period.end_date) ? period.end_date : today;
+    var elapsedDays = periodStarted
+      ? Math.min(targetDays, countWorkDaysMonSat(period.start_date, elapsedEnd))
+      : 0;
 
     Object.keys(byEmp).forEach(function(empId) {
       var m = byEmp[empId];
       m.targetDays = targetDays;
-      if (!periodStarted) { m.score = null; return; }
+      if (!periodStarted) {
+        m.alpa = 0;
+        m.score = null;
+        return;
+      }
+      var accounted = m.hadir + m.dl + m.cuti + m.sakit + m.izin;
+      m.alpa = Math.max(m.alpaExplicit, Math.max(0, elapsedDays - accounted));
       var effDays = m.hadir + m.dl + m.cuti + (m.sakit * 0.75) + (m.izin * 0.5);
       var ratio = clamp(effDays / Math.max(1, targetDays), 0, 1);
       var penalty = Math.min(1.0, m.lupa * 0.15);
@@ -2193,43 +2219,85 @@
     );
   };
 
-  // ===== CETAK PDF / PRINT A4 100% CLIENT-SIDE (VEROPSA PRINT-SAFE) =====
+  // ===== CETAK PDF / PRINT A4 FORMAL (TATA NASKAH DINAS, 100% CLIENT-SIDE) =====
+  function buildFormalKopHtml(b) {
+    var compName = String((b && b.company_name) || 'PERUSAHAAN').trim();
+    var rawSub = String((b && b.app_subtitle) || '').trim();
+    var subLine = (rawSub && rawSub.toLowerCase() !== compName.toLowerCase())
+      ? rawSub
+      : 'Divisi Operasional & Sumber Daya Manusia';
+
+    if (b && b.logo_url) {
+      return '<div class="kop kop-with-logo">' +
+        '<div class="kop-logo"><img src="' + esc(b.logo_url) + '" alt="Logo" /></div>' +
+        '<div class="kop-text">' +
+          '<div class="kop-company">' + esc(compName.toUpperCase()) + '</div>' +
+          '<div class="kop-sub">' + esc(subLine) + '</div>' +
+        '</div>' +
+      '</div>';
+    }
+    return '<div class="kop kop-center">' +
+      '<div class="kop-company">' + esc(compName.toUpperCase()) + '</div>' +
+      '<div class="kop-sub">' + esc(subLine) + '</div>' +
+    '</div>';
+  }
+
+  function buildSigNameHtml(name) {
+    var clean = String(name || '').trim();
+    if (clean) return '<div class="sig-name">' + esc(clean) + '</div>';
+    return '<div class="sig-blank">( ............................ )</div>';
+  }
+
   function openPrintWindow(title, bodyHtml) {
-    var w = window.open('', '_blank', 'width=900,height=720');
+    var w = window.open('', '_blank', 'width=920,height=740');
     if (!w) { showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', true); return; }
     var html = '<!DOCTYPE html><html lang="id"><head><meta name="robots" content="noindex, nofollow" /><meta charset="UTF-8" /><title>' + esc(title) + '</title>' +
-      '<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">' +
       '<style>' +
-        '@page{size:A4 portrait;margin:14mm;}' +
-        '*{box-sizing:border-box;font-family:"Plus Jakarta Sans",system-ui,Arial,sans-serif;}' +
-        'body{margin:0;color:#0F2942;background:#F7F9FC;font-size:11.5px;line-height:1.45;}' +
-        '.mono{font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums;}' +
-        '.toolbar{background:#0F2942;color:#FFFFFF;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1D5BD6;}' +
-        '.toolbar button{background:#1D5BD6;color:#FFFFFF;border:none;padding:8px 16px;border-radius:10px;font-weight:700;cursor:pointer;font-size:12px;}' +
-        '.sheet{width:210mm;min-height:297mm;margin:16px auto;background:#FFFFFF;padding:14mm;border:1px solid #E2E8F0;box-shadow:0 2px 12px rgba(15,41,66,.08);}' +
-        '.kop{display:flex;align-items:center;justify-content:space-between;border-bottom:2.5px solid #0F2942;padding-bottom:10px;margin-bottom:14px;}' +
-        '.kop img{max-height:42px;max-width:140px;object-fit:contain;}' +
-        'h1{font-size:16px;font-weight:800;color:#0F2942;margin:0;letter-spacing:-0.01em;}' +
-        'h2{font-size:11.5px;font-weight:800;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.04em;color:#0F2942;border-bottom:1.5px solid #CBD5E1;padding-bottom:3px;}' +
-        'table{width:100%;border-collapse:collapse;margin-top:6px;}' +
-        'th,td{border:1px solid #CBD5E1;padding:6px 8px;text-align:left;vertical-align:top;}' +
-        'th{background:#F7F9FC;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#0F2942;}' +
-        '.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}' +
-        '.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0;}' +
-        '.box{border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;background:#FFFFFF;}' +
-        '.badge{display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;border:1px solid #CBD5E1;}' +
-        '.b-ok{background:#ECFDF5;color:#065F46;border-color:#A7F3D0;}' +
-        '.b-info{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE;}' +
-        '.b-warn{background:#FFFBEB;color:#92400E;border-color:#FDE68A;}' +
-        '.b-bad{background:#FFF1F2;color:#9F1239;border-color:#FECDD3;}' +
-        '.b-neutral{background:#F1F5F9;color:#475569;border-color:#CBD5E1;}' +
-        '.sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px;text-align:center;page-break-inside:avoid;}' +
-        '.sigs-2{grid-template-columns:repeat(2,1fr);}' +
-        '.sig-space{height:58px;}' +
-        '.sig-line{border-top:1px solid #0F2942;padding-top:4px;font-weight:700;color:#0F2942;}' +
-        '@media print{body{background:#FFFFFF !important;color:#0F2942 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}.toolbar{display:none !important;}.sheet{width:auto;min-height:auto;margin:0;padding:0;border:none;box-shadow:none;}}' +
+        '@page{size:A4 portrait;margin:15mm 16mm;}' +
+        '*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;}' +
+        'body{margin:0;color:#0F172A;background:#E2E8F0;font-size:10pt;line-height:1.45;}' +
+        '.num{font-variant-numeric:tabular-nums;}' +
+        '.toolbar{background:#0F2942;color:#FFFFFF;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1D5BD6;font-size:12px;}' +
+        '.toolbar button{background:#1D5BD6;color:#FFFFFF;border:none;padding:7px 16px;font-weight:700;cursor:pointer;font-size:12px;}' +
+        '.sheet{width:210mm;min-height:297mm;margin:16px auto;background:#FFFFFF;padding:15mm 16mm;border:1px solid #94A3B8;}' +
+        '.kop{border-bottom:3px double #0F172A;padding-bottom:8px;margin-bottom:14px;}' +
+        '.kop-with-logo{display:flex;align-items:center;gap:14px;}' +
+        '.kop-logo{flex-shrink:0;}' +
+        '.kop-logo img{max-height:48px;max-width:120px;object-fit:contain;display:block;}' +
+        '.kop-center{text-align:center;}' +
+        '.kop-company{font-size:13.5pt;font-weight:700;color:#0F172A;letter-spacing:0.04em;line-height:1.25;}' +
+        '.kop-sub{font-size:9.5pt;color:#334155;margin-top:2px;}' +
+        '.doc-head{text-align:center;margin:0 0 12px;}' +
+        '.doc-title{font-size:12.5pt;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#0F172A;margin:0;}' +
+        '.doc-sub{font-size:9.5pt;color:#334155;margin-top:3px;}' +
+        '.draft-strip{border:1.5px solid #92400E;background:#FFFBEB;color:#78350F;text-align:center;font-weight:700;font-size:9pt;letter-spacing:0.05em;padding:5px 10px;margin:0 0 12px;}' +
+        '.alert-strip{border:1px solid #991B1B;background:#FEF2F2;color:#7F1D1D;font-size:9pt;padding:6px 9px;margin:10px 0;}' +
+        'h2{font-size:9.8pt;font-weight:700;margin:14px 0 6px;text-transform:uppercase;letter-spacing:0.03em;color:#0F172A;border-bottom:1px solid #334155;padding-bottom:2px;}' +
+        'table{width:100%;border-collapse:collapse;margin-top:4px;font-size:9.2pt;}' +
+        'th,td{border:1px solid #334155;padding:5px 7px;text-align:left;vertical-align:top;}' +
+        'th{background:#F1F5F9;font-size:8.5pt;font-weight:700;text-transform:uppercase;letter-spacing:0.03em;color:#0F172A;}' +
+        '.tbl-meta td{padding:4px 7px;font-size:9.3pt;}' +
+        '.tbl-meta .lbl{background:#F8FAFC;font-weight:700;color:#1E293B;width:22%;}' +
+        '.tbl-meta .val{width:28%;}' +
+        '.tbl-kpi th{text-align:center;font-size:8.3pt;}' +
+        '.tbl-kpi td{text-align:center;font-size:11pt;font-weight:700;padding:7px 6px;}' +
+        '.sub-note{font-size:8.3pt;color:#475569;font-weight:400;display:block;margin-top:2px;}' +
+        '.footnote{font-size:8.5pt;color:#475569;margin:5px 0 0;}' +
+        '.notes-list{margin:4px 0 0 18px;padding:0;font-size:9.3pt;}' +
+        '.notes-list li{margin-bottom:3px;}' +
+        '.empty-note{font-size:9.2pt;color:#475569;margin:4px 0;font-style:italic;}' +
+        '.role-tag{font-size:8pt;font-weight:700;text-transform:uppercase;color:#0F172A;border:1px solid #334155;padding:1px 4px;margin-left:4px;}' +
+        '.sig-wrap{margin-top:22px;break-inside:avoid;page-break-inside:avoid;}' +
+        '.sig-date{text-align:right;font-size:9.5pt;color:#0F172A;margin-bottom:10px;}' +
+        '.sig-grid{display:table;width:100%;table-layout:fixed;}' +
+        '.sig-cell{display:table-cell;text-align:center;vertical-align:top;padding:0 8px;font-size:9.5pt;color:#0F172A;}' +
+        '.sig-role{min-height:28px;line-height:1.35;}' +
+        '.sig-space{height:64px;}' +
+        '.sig-name{font-weight:700;text-decoration:underline;color:#0F172A;}' +
+        '.sig-blank{color:#334155;letter-spacing:0.04em;}' +
+        '@media print{body{background:#FFFFFF !important;color:#0F172A !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}.toolbar{display:none !important;}.sheet{width:auto;min-height:auto;margin:0;padding:0;border:none;}}' +
       '</style></head><body>' +
-      '<div class="toolbar"><span>Pratinjau Cetak A4 — ' + esc(title) + '</span><button onclick="window.print()">🖨 Cetak / Simpan PDF</button></div>' +
+      '<div class="toolbar"><span>Pratinjau Dokumen Resmi A4 — ' + esc(title) + '</span><button onclick="window.print()">Cetak / Simpan PDF</button></div>' +
       '<div class="sheet">' + bodyHtml + '</div>' +
       '</body></html>';
     w.document.open();
@@ -2246,13 +2314,15 @@
 
     var e = r.emp;
     var b = (activeCompany && activeCompany.branding) || {};
-    var compName = b.company_name || 'Portal HRIS';
-    var logoHtml = b.logo_url ? '<img src="' + esc(b.logo_url) + '" alt="Logo" />' : '<div style="font-weight:800;font-size:15px;">' + esc(compName) + '</div>';
+    var empLoc = getLocById(e.location_id);
+    var printCity = (empLoc && empLoc.kota) ? empLoc.kota : '';
+    var dateLine = printCity
+      ? (esc(printCity) + ', ' + formatIndoDate(getTodayWIB()))
+      : ('Tanggal Cetak: ' + formatIndoDate(getTodayWIB()));
 
-    var recCls = recommendationPrintCls(r.recommendation, r.isPartialOpen);
     var compNames = {
       presensi: 'Presensi / Kehadiran',
-      korlap: 'Penilaian Korlap',
+      korlap: 'Penilaian Koordinator Lapangan',
       kepatuhan: 'Kepatuhan Evaluasi Anggota',
       pejabat: 'Penilaian Pejabat Lokasi',
       feedback_anggota: 'Feedback Anggota (Anonim)',
@@ -2264,11 +2334,29 @@
       var scTxt = c.score !== null
         ? Number(c.score).toFixed(2)
         : (c.excluded ? '— (0 anggota)' : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
-      return '<tr><td>' + esc(compNames[k] || k) + '</td><td class="mono">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td><td class="mono">' + (c.used ? (c.effective_pct + '%') : '0%') + '</td><td class="mono" style="font-weight:700;">' + scTxt + '</td></tr>';
+      return '<tr>' +
+        '<td>' + esc(compNames[k] || k) + '</td>' +
+        '<td class="num" style="text-align:right;">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
+        '<td class="num" style="text-align:right;">' + (c.used ? (c.effective_pct + '%') : '0%') + '</td>' +
+        '<td class="num" style="text-align:right;font-weight:700;">' + scTxt + '</td>' +
+      '</tr>';
     }).join('');
     if (r.hrAdjustment !== 0) {
-      compRows += '<tr style="background:#FFFBEB;"><td colspan="3"><b>Penyesuaian HR (Opsional)</b>' + (r.hrNote ? (' — ' + esc(r.hrNote)) : '') + '</td><td class="mono" style="font-weight:700;">' + formatSigned(r.hrAdjustment) + '</td></tr>';
+      compRows += '<tr style="background:#F8FAFC;"><td colspan="3"><b>Penyesuaian HR (Opsional)</b>' + (r.hrNote ? (' — ' + esc(r.hrNote)) : '') + '</td><td class="num" style="text-align:right;font-weight:700;">' + formatSigned(r.hrAdjustment) + '</td></tr>';
     }
+    compRows += '<tr style="background:#F1F5F9;"><td colspan="3" style="font-weight:700;">SKOR AKHIR EVALUASI (SKALA 1.00 – 5.00)</td><td class="num" style="text-align:right;font-weight:700;font-size:10.5pt;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td></tr>';
+
+    // Metrik kehadiran inti operasional OS
+    var att = r.attMeta || {};
+    var hadirDlCnt = (Number(att.hadir) || 0) + (Number(att.dl) || 0);
+    var terlambatCnt = Number(att.terlambat) || 0;
+    var izinSakitCnt = (Number(att.izin) || 0) + (Number(att.cuti) || 0) + (Number(att.sakit) || 0);
+    var alpaCnt = (att.alpa !== undefined && att.alpa !== null)
+      ? Number(att.alpa)
+      : (r.isFinalized ? Math.max(0, (Number(att.targetDays) || 0) - (hadirDlCnt + izinSakitCnt)) : 0);
+    var lupaCnt = Number(att.lupa) || 0;
+    var isOpenZeroAtt = !r.isFinalized && (hadirDlCnt + terlambatCnt + izinSakitCnt + alpaCnt) === 0;
+    var walkSub = isOpenZeroAtt ? '<span class="sub-note">(Periode berjalan)</span>' : '';
 
     var notesList = [];
     r.raw.korlap.forEach(function(ev) {
@@ -2287,57 +2375,77 @@
       return inc.employee_id === empId && inc.incident_date >= period.start_date && inc.incident_date <= period.end_date;
     });
     var incTable = empIncs.length
-      ? '<table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th></tr></thead><tbody>' +
+      ? '<table><thead><tr><th style="width:18%;">Tanggal</th><th style="width:24%;">Kategori</th><th>Uraian / Keterangan</th></tr></thead><tbody>' +
           empIncs.map(function(i) {
             var m = INCIDENT_META[i.category] || INCIDENT_META.LAINNYA;
-            return '<tr><td class="mono">' + formatIndoDate(i.incident_date) + '</td><td>' + esc(m.label) + '</td><td><b>' + esc(i.title) + '</b>' + (i.description ? (' — ' + esc(i.description)) : '') + '</td></tr>';
+            return '<tr><td class="num">' + formatIndoDate(i.incident_date) + '</td><td>' + esc(m.label) + '</td><td><b>' + esc(i.title) + '</b>' + (i.description ? (' — ' + esc(i.description)) : '') + '</td></tr>';
           }).join('') + '</tbody></table>'
-      : '<p style="color:#64748B;margin:4px 0;">Tidak ada catatan insiden pada periode ini.</p>';
+      : '<p class="empty-note">Tidak terdapat catatan insiden maupun apresiasi pada periode ini.</p>';
 
-    var evaluatorSigName = r.isKorlap
-      ? ((r.raw.pejabat && r.raw.pejabat.evaluator_name) || 'Pejabat Lokasi')
-      : ((r.raw.korlap[0] && r.raw.korlap[0].evaluator_name) || 'Koordinator Lapangan');
+    // Penandatangan dinamis (Korlap vs Tenaga OS) + HR dari Pengaturan Perusahaan
+    var hrSigTitle = String(b.hr_signatory_title || '').trim() || 'HRD / Operasional';
+    var hrSigName = String(b.hr_signatory_name || '').trim();
+    var leftRole = r.isKorlap ? 'Pejabat / Penanggung Jawab Lokasi' : 'Penilai / Koordinator Lapangan';
+    var leftName = r.isKorlap
+      ? ((r.raw.pejabat && r.raw.pejabat.evaluator_name) ? r.raw.pejabat.evaluator_name : '')
+      : ((r.raw.korlap[0] && r.raw.korlap[0].evaluator_name) ? r.raw.korlap[0].evaluator_name : '');
+    var rightRole = r.isKorlap ? 'Koordinator Lapangan' : 'Tenaga Outsourcing';
+
+    var draftBanner = period.status === 'open'
+      ? '<div class="draft-strip">DRAFT / ESTIMASI — PERIODE BELUM DIFINALISASI</div>'
+      : '';
 
     var body =
-      '<div class="kop">' +
-        '<div>' + logoHtml + '<div style="font-size:10px;color:#64748B;margin-top:2px;">' + esc(compName) + '</div></div>' +
-        '<div style="text-align:right;"><h1>RAPOR EVALUASI KINERJA</h1><div style="font-size:11px;color:#475569;">' + esc(period.nama_periode) + ' (' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ')</div></div>' +
+      buildFormalKopHtml(b) +
+      '<div class="doc-head">' +
+        '<h1 class="doc-title">RAPOR EVALUASI KINERJA PERSONEL</h1>' +
+        '<div class="doc-sub">' + esc(period.nama_periode) + ' (' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ') • Penempatan: ' + esc(getEmpLocName(e)) + '</div>' +
       '</div>' +
-      '<div class="grid-2">' +
-        '<div class="box">' +
-          '<div style="font-size:10px;color:#64748B;text-transform:uppercase;font-weight:700;">Identitas Personel</div>' +
-          '<div style="font-size:14px;font-weight:800;margin-top:3px;">' + esc(e.nama_lengkap) + '</div>' +
-          '<div class="mono" style="font-size:10.5px;color:#475569;">NIK: ' + esc(e.nik_ktp || e.nik_karyawan || '-') + '</div>' +
-          '<div style="margin-top:4px;">Jabatan: <b>' + esc(e.jabatan || e.kategori) + '</b> ' + (r.isKorlap ? '(KORLAP)' : '(Tenaga OS)') + '</div>' +
-          '<div>Penempatan: <b>' + esc(getEmpLocName(e)) + '</b></div>' +
+      draftBanner +
+      '<table class="tbl-meta"><tbody>' +
+        '<tr>' +
+          '<td class="lbl">Nama Lengkap</td><td class="val"><b>' + esc(e.nama_lengkap) + '</b></td>' +
+          '<td class="lbl">Skor Akhir</td><td class="val num"><b>' + (r.finalScore !== null ? (r.finalScore.toFixed(2) + ' / 5.00') : '—') + '</b></td>' +
+        '</tr>' +
+        '<tr>' +
+          '<td class="lbl">NIK</td><td class="val num">' + esc(e.nik_ktp || e.nik_karyawan || '-') + '</td>' +
+          '<td class="lbl">Predikat Nilai</td><td class="val"><b>' + esc(scorePredicate(r.finalScore)) + '</b></td>' +
+        '</tr>' +
+        '<tr>' +
+          '<td class="lbl">Jabatan / Peran</td><td class="val">' + esc(e.jabatan || e.kategori) + ' (' + (r.isKorlap ? 'Koordinator Lapangan' : 'Tenaga OS') + ')</td>' +
+          '<td class="lbl">Tindak Lanjut</td><td class="val"><b>' + esc(followUpActionLabel(r.recommendation, r.isPartialOpen, r.finalScore)) + '</b></td>' +
+        '</tr>' +
+        '<tr>' +
+          '<td class="lbl">Lokasi Penempatan</td><td class="val">' + esc(getEmpLocName(e)) + '</td>' +
+          '<td class="lbl">Kelengkapan &amp; Tren</td><td class="val">' + esc(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + ' • ' + esc(r.trend.label) + (r.trend.scores.length ? (' (' + r.trend.scores.map(function(s) { return s.toFixed(2); }).join(' → ') + ')') : '') + '</td>' +
+        '</tr>' +
+      '</tbody></table>' +
+      (r.hasRedFlag ? '<div class="alert-strip"><b>Catatan Anomali Penilaian (Selisih ≥ 1.50 poin):</b> ' + esc(r.redFlagDetail) + '</div>' : '') +
+      '<h2>I. Rincian Komponen Penilaian (Normalisasi Dinamis)</h2>' +
+      '<table><thead><tr><th>Komponen Penilaian</th><th style="width:18%;text-align:right;">Bobot Standar</th><th style="width:18%;text-align:right;">Bobot Efektif</th><th style="width:18%;text-align:right;">Skor (1–5)</th></tr></thead><tbody>' + compRows + '</tbody></table>' +
+      '<h2>II. Ringkasan Kehadiran Periode</h2>' +
+      '<table class="tbl-kpi"><thead><tr>' +
+        '<th style="width:25%;">Hadir / DL</th>' +
+        '<th style="width:25%;">Terlambat</th>' +
+        '<th style="width:25%;">Izin / Sakit</th>' +
+        '<th style="width:25%;">Alpa (Tanpa Keterangan)</th>' +
+      '</tr></thead><tbody><tr>' +
+        '<td class="num">' + hadirDlCnt + ' hr' + walkSub + '</td>' +
+        '<td class="num">' + terlambatCnt + ' hr' + walkSub + '</td>' +
+        '<td class="num">' + izinSakitCnt + ' hr' + walkSub + '</td>' +
+        '<td class="num">' + alpaCnt + ' hr' + walkSub + '</td>' +
+      '</tr></tbody></table>' +
+      (lupaCnt > 0 ? '<p class="footnote">* Catatan Presensi: Tercatat <b>' + lupaCnt + ' kali</b> lupa melakukan presensi pulang pada periode ini.</p>' : '') +
+      '<h2>III. Catatan Evaluasi &amp; Pembinaan</h2>' +
+      (notesList.length ? '<ul class="notes-list">' + notesList.join('') + '</ul>' : '<p class="empty-note">Tidak terdapat catatan evaluasi tambahan pada periode ini.</p>') +
+      '<h2>IV. Log Insiden &amp; Apresiasi Periode</h2>' + incTable +
+      '<div class="sig-wrap">' +
+        '<div class="sig-date">' + dateLine + '</div>' +
+        '<div class="sig-grid">' +
+          '<div class="sig-cell"><div class="sig-role">' + esc(leftRole) + '</div><div class="sig-space"></div>' + buildSigNameHtml(leftName) + '</div>' +
+          '<div class="sig-cell"><div class="sig-role">' + esc(hrSigTitle) + '</div><div class="sig-space"></div>' + buildSigNameHtml(hrSigName) + '</div>' +
+          '<div class="sig-cell"><div class="sig-role">' + esc(rightRole) + '</div><div class="sig-space"></div>' + buildSigNameHtml(e.nama_lengkap) + '</div>' +
         '</div>' +
-        '<div class="box" style="display:flex;flex-direction:column;justify-content:space-between;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
-            '<div><div style="font-size:10px;color:#64748B;text-transform:uppercase;font-weight:700;">Skor Akhir</div>' +
-            '<div class="mono" style="font-size:26px;font-weight:800;line-height:1.1;margin-top:2px;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '<span style="font-size:12px;color:#64748B;"> / 5.00</span></div></div>' +
-            '<span class="badge ' + recCls + '">' + esc(recommendationLabel(r.recommendation, r.isPartialOpen, r.finalScore)) + '</span>' +
-          '</div>' +
-          '<div style="font-size:10.5px;color:#475569;margin-top:6px;">Predikat: <b>' + scorePredicate(r.finalScore) + '</b> • Kelengkapan: <b>' + esc(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</b><br>Tren 3 Periode: <b>' + esc(r.trend.label) + '</b> (' + (r.trend.scores.length ? r.trend.scores.map(function(s) { return s.toFixed(2); }).join(' → ') : '-') + ')</div>' +
-        '</div>' +
-      '</div>' +
-      (r.hasRedFlag ? '<div class="box" style="margin-top:10px;background:#FEF2F2;border-color:#FECACA;color:#991B1B;"><b>Catatan Anomali (Red Flag):</b> ' + esc(r.redFlagDetail) + '</div>' : '') +
-      '<h2>1. Rincian Komponen Penilaian (Normalisasi Dinamis)</h2>' +
-      '<table><thead><tr><th>Komponen</th><th>Bobot Standar</th><th>Bobot Efektif</th><th>Skor (1–5)</th></tr></thead><tbody>' + compRows + '</tbody></table>' +
-      '<h2>2. Ringkasan Kehadiran Periode</h2>' +
-      '<div class="grid-4">' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Hadir + DL</div><div class="mono" style="font-size:15px;font-weight:700;">' + ((r.attMeta.hadir || 0) + (r.attMeta.dl || 0)) + ' hr</div></div>' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Izin / Cuti</div><div class="mono" style="font-size:15px;font-weight:700;">' + ((r.attMeta.izin || 0) + (r.attMeta.cuti || 0)) + ' hr</div></div>' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Sakit</div><div class="mono" style="font-size:15px;font-weight:700;">' + (r.attMeta.sakit || 0) + ' hr</div></div>' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Lupa Pulang</div><div class="mono" style="font-size:15px;font-weight:700;">' + (r.attMeta.lupa || 0) + 'x</div></div>' +
-      '</div>' +
-      '<h2>3. Catatan Evaluasi & Pembinaan</h2>' +
-      (notesList.length ? '<ul style="margin:4px 0 0 16px;padding:0;">' + notesList.join('') + '</ul>' : '<p style="color:#64748B;margin:4px 0;">Tidak ada catatan tambahan.</p>') +
-      '<h2>4. Log Insiden & Apresiasi Periode</h2>' + incTable +
-      '<div style="text-align:right;font-size:10.5px;color:#475569;margin-top:16px;">Dicetak pada: ' + formatIndoDate(getTodayWIB()) + '</div>' +
-      '<div class="sigs">' +
-        '<div><div>Penilai / Korlap</div><div class="sig-space"></div><div class="sig-line">' + esc(evaluatorSigName) + '</div></div>' +
-        '<div><div>HRD / Operasional</div><div class="sig-space"></div><div class="sig-line">Admin HRD ' + esc(compName) + '</div></div>' +
-        '<div><div>Tenaga OS / Korlap</div><div class="sig-space"></div><div class="sig-line">' + esc(e.nama_lengkap) + '</div></div>' +
       '</div>';
 
     openPrintWindow('Rapor_' + e.nama_lengkap + '_' + period.nama_periode, body);
@@ -2357,7 +2465,7 @@
         '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
       '</div>' +
       '<div class="space-y-4">' +
-        '<p class="text-xs text-slate-500">Format laporan profesional untuk lampiran pelaporan bulanan kepada instansi / klien.</p>' +
+        '<p class="text-xs text-slate-500">Format dokumen resmi A4 untuk lampiran pelaporan berkala kepada instansi / klien (otomatis mengecualikan catatan internal HR seperti Teguran/SP).</p>' +
         '<div><label class="' + LBL_CLS + '">Pilih Lokasi Penempatan</label><select id="pr-loc-id" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
@@ -2378,61 +2486,108 @@
     });
     var locObj = locId !== 'ALL' ? getLocById(locId) : null;
     var locLabel = locObj
-      ? (locObj.nama_lokasi + ' — ' + locObj.kota)
+      ? (locObj.nama_lokasi + (locObj.kota ? (' — ' + locObj.kota) : ''))
       : (isPeriodScoped(period) ? ('Cakupan Periode: ' + getPeriodTargetLocNames(period).join(', ')) : 'Seluruh Lokasi Penempatan');
     var b = (activeCompany && activeCompany.branding) || {};
-    var compName = b.company_name || 'Portal HRIS';
-    var logoHtml = b.logo_url ? '<img src="' + esc(b.logo_url) + '" alt="Logo" />' : '<div style="font-weight:800;font-size:15px;">' + esc(compName) + '</div>';
 
     var scored = rows.filter(function(r) { return r.finalScore !== null; });
     var avgFinal = scored.length ? round2(scored.reduce(function(a, r) { return a + r.finalScore; }, 0) / scored.length).toFixed(2) : '—';
     var presScored = rows.filter(function(r) { return r.scorePresensi !== null; });
     var avgPres = presScored.length ? round2(presScored.reduce(function(a, r) { return a + r.scorePresensi; }, 0) / presScored.length).toFixed(2) : '—';
 
-    var totalApresiasi = 0, totalKomplain = 0;
-    rows.forEach(function(r) {
-      if (r.incSummary) {
-        totalApresiasi += (r.incSummary.apresiasi || 0);
-        totalKomplain += (r.incSummary.komplain || 0) + (r.incSummary.sp || 0);
-      }
+    // FILTER KETAT LAMPIRAN KLIEN: HANYA KOMPLAIN_KLIEN & APRESIASI (JANGAN tampilkan TEGURAN/SP internal)
+    var empIdSet = {};
+    rows.forEach(function(r) { empIdSet[r.emp.id] = true; });
+    var clientServiceLogs = evalCache.incidents.filter(function(inc) {
+      if (!empIdSet[inc.employee_id]) return false;
+      if (inc.incident_date < period.start_date || inc.incident_date > period.end_date) return false;
+      return inc.category === 'KOMPLAIN_KLIEN' || inc.category === 'APRESIASI';
     });
+    var totalApresiasi = clientServiceLogs.filter(function(i) { return i.category === 'APRESIASI'; }).length;
+    var totalKomplain = clientServiceLogs.filter(function(i) { return i.category === 'KOMPLAIN_KLIEN'; }).length;
 
     var trHtml = rows.map(function(r, i) {
-      var recCls = recommendationPrintCls(r.recommendation, r.isPartialOpen);
+      var pred = scorePredicate(r.finalScore);
+      var followUp = followUpActionLabel(r.recommendation, r.isPartialOpen, r.finalScore);
       return '<tr>' +
-        '<td class="mono">' + (i + 1) + '</td>' +
-        '<td><b>' + esc(r.emp.nama_lengkap) + '</b>' + (r.isKorlap ? ' <span class="badge">KORLAP</span>' : '') + '</td>' +
+        '<td class="num" style="text-align:center;">' + (i + 1) + '</td>' +
+        '<td><b>' + esc(r.emp.nama_lengkap) + '</b>' + (r.isKorlap ? '<span class="role-tag">KORLAP</span>' : '') + '</td>' +
         '<td>' + esc(r.emp.jabatan || 'Tenaga OS') + '</td>' +
-        '<td class="mono">' + ((r.attMeta.hadir || 0) + (r.attMeta.dl || 0)) + ' hr</td>' +
-        '<td class="mono" style="font-weight:700;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td>' +
-        '<td>' + scorePredicate(r.finalScore) + '</td>' +
-        '<td><span class="badge ' + recCls + '">' + esc(recommendationLabel(r.recommendation, r.isPartialOpen, r.finalScore)) + '</span></td>' +
+        '<td class="num" style="text-align:center;">' + ((Number(r.attMeta.hadir) || 0) + (Number(r.attMeta.dl) || 0)) + ' hr</td>' +
+        '<td class="num" style="text-align:right;font-weight:700;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td>' +
+        '<td>' + esc(pred) + '</td>' +
+        '<td><b>' + esc(followUp) + '</b></td>' +
       '</tr>';
     }).join('');
 
+    var serviceLogHtml = clientServiceLogs.length
+      ? '<table><thead><tr><th style="width:6%;text-align:center;">No</th><th style="width:16%;">Tanggal</th><th style="width:22%;">Personel</th><th style="width:18%;">Kategori</th><th>Uraian / Keterangan</th></tr></thead><tbody>' +
+          clientServiceLogs.map(function(inc, idx) {
+            var empName = (inc.hris_employees && inc.hris_employees.nama_lengkap) || (getEmpById(inc.employee_id) ? getEmpById(inc.employee_id).nama_lengkap : '-');
+            var catLbl = inc.category === 'APRESIASI' ? 'Apresiasi' : 'Komplain Klien';
+            return '<tr>' +
+              '<td class="num" style="text-align:center;">' + (idx + 1) + '</td>' +
+              '<td class="num">' + formatIndoDate(inc.incident_date) + '</td>' +
+              '<td>' + esc(empName) + '</td>' +
+              '<td><b>' + esc(catLbl) + '</b></td>' +
+              '<td><b>' + esc(inc.title) + '</b>' + (inc.description ? (' — ' + esc(inc.description)) : '') + '</td>' +
+            '</tr>';
+          }).join('') +
+        '</tbody></table>'
+      : '<p class="empty-note">Tidak terdapat catatan komplain klien maupun apresiasi khusus pada periode ini.</p>';
+
     var tokUsed = locId !== 'ALL' ? evalCache.tokens.find(function(t) { return t.location_id === locId && t.used_at; }) : null;
-    var pejabatSig = (tokUsed && tokUsed.pejabat_name) ? tokUsed.pejabat_name : 'Pejabat / Penanggung Jawab Lokasi';
+    var pejabatName = (tokUsed && tokUsed.pejabat_name) ? tokUsed.pejabat_name : '';
+    var hrSigTitle = String(b.hr_signatory_title || '').trim() || 'HRD / Operasional';
+    var hrSigName = String(b.hr_signatory_name || '').trim();
+    var printCity = (locObj && locObj.kota) ? locObj.kota : '';
+    var dateLine = printCity
+      ? (esc(printCity) + ', ' + formatIndoDate(getTodayWIB()))
+      : ('Tanggal Laporan: ' + formatIndoDate(getTodayWIB()));
+
+    var draftBanner = period.status === 'open'
+      ? '<div class="draft-strip">DRAFT / ESTIMASI — PERIODE BELUM DIFINALISASI</div>'
+      : '';
 
     var body =
-      '<div class="kop">' +
-        '<div>' + logoHtml + '<div style="font-size:10px;color:#64748B;margin-top:2px;">' + esc(compName) + '</div></div>' +
-        '<div style="text-align:right;"><h1>LAPORAN KUALITAS LAYANAN OUTSOURCING</h1><div style="font-size:11px;color:#475569;">' + esc(locLabel) + '</div><div style="font-size:10.5px;color:#64748B;">' + esc(period.nama_periode) + ' (' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ')</div></div>' +
+      buildFormalKopHtml(b) +
+      '<div class="doc-head">' +
+        '<h1 class="doc-title">LAPORAN REKAPITULASI KUALITAS LAYANAN OUTSOURCING</h1>' +
+        '<div class="doc-sub">' + esc(locLabel) + ' • ' + esc(period.nama_periode) + ' (' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ')</div>' +
       '</div>' +
-      '<div class="grid-4">' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Total Personel</div><div class="mono" style="font-size:18px;font-weight:800;">' + rows.length + ' org</div></div>' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Rata-rata Kualitas</div><div class="mono" style="font-size:18px;font-weight:800;">' + avgFinal + ' / 5</div></div>' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Indeks Kehadiran</div><div class="mono" style="font-size:18px;font-weight:800;">' + avgPres + ' / 5</div></div>' +
-        '<div class="box"><div style="font-size:10px;color:#64748B;">Apresiasi / Komplain</div><div class="mono" style="font-size:18px;font-weight:800;">' + totalApresiasi + ' / ' + totalKomplain + '</div></div>' +
-      '</div>' +
-      '<h2>Rekapitulasi Penilaian Personel</h2>' +
-      '<table><thead><tr><th>No</th><th>Nama Personel</th><th>Bidang / Jabatan</th><th>Kehadiran</th><th>Skor Akhir</th><th>Predikat</th><th>Status / Rekomendasi</th></tr></thead><tbody>' +
-        (trHtml || '<tr><td colspan="7" style="text-align:center;color:#64748B;">Tidak ada personel di lokasi ini.</td></tr>') +
+      draftBanner +
+      '<table class="tbl-kpi"><thead><tr>' +
+        '<th style="width:25%;">Total Personel</th>' +
+        '<th style="width:25%;">Rata-rata Skor Kualitas</th>' +
+        '<th style="width:25%;">Indeks Kehadiran</th>' +
+        '<th style="width:25%;">Apresiasi / Komplain Klien</th>' +
+      '</tr></thead><tbody><tr>' +
+        '<td class="num">' + rows.length + ' orang</td>' +
+        '<td class="num">' + avgFinal + ' / 5.00</td>' +
+        '<td class="num">' + avgPres + ' / 5.00</td>' +
+        '<td class="num">' + totalApresiasi + ' / ' + totalKomplain + '</td>' +
+      '</tr></tbody></table>' +
+      '<h2>I. Rekapitulasi Penilaian Personel</h2>' +
+      '<table><thead><tr>' +
+        '<th style="width:5%;text-align:center;">No</th>' +
+        '<th>Nama Personel</th>' +
+        '<th style="width:18%;">Bidang / Jabatan</th>' +
+        '<th style="width:12%;text-align:center;">Kehadiran</th>' +
+        '<th style="width:11%;text-align:right;">Skor Akhir</th>' +
+        '<th style="width:14%;">Predikat</th>' +
+        '<th style="width:18%;">Tindak Lanjut</th>' +
+      '</tr></thead><tbody>' +
+        (trHtml || '<tr><td colspan="7" style="text-align:center;color:#475569;">Tidak ada personel pada lokasi ini.</td></tr>') +
       '</tbody></table>' +
-      '<div style="font-size:10px;color:#64748B;margin-top:8px;">Skala penilaian 1.00 – 5.00 berdasarkan gabungan objektivitas presensi, supervisi operasional, dan umpan balik pejabat lokasi.</div>' +
-      '<div style="text-align:right;font-size:10.5px;color:#475569;margin-top:16px;">Tanggal Laporan: ' + formatIndoDate(getTodayWIB()) + '</div>' +
-      '<div class="sigs sigs-2">' +
-        '<div><div>Disusun Oleh,<br>Manajemen Operasional / HRD</div><div class="sig-space"></div><div class="sig-line">' + esc(compName) + '</div></div>' +
-        '<div><div>Mengetahui,<br>Pejabat / Penanggung Jawab Instansi</div><div class="sig-space"></div><div class="sig-line">' + esc(pejabatSig) + '</div></div>' +
+      '<p class="footnote">Keterangan: Skala penilaian 1.00 – 5.00 berdasarkan gabungan objektivitas presensi, supervisi operasional, dan umpan balik Pejabat Lokasi.</p>' +
+      '<h2>II. Catatan Layanan Periode (Komplain Klien &amp; Apresiasi)</h2>' +
+      serviceLogHtml +
+      '<div class="sig-wrap">' +
+        '<div class="sig-date">' + dateLine + '</div>' +
+        '<div class="sig-grid">' +
+          '<div class="sig-cell"><div class="sig-role">Disusun Oleh,<br>' + esc(hrSigTitle) + '</div><div class="sig-space"></div>' + buildSigNameHtml(hrSigName) + '</div>' +
+          '<div class="sig-cell"><div class="sig-role">Mengetahui,<br>Pejabat / Penanggung Jawab Lokasi</div><div class="sig-space"></div>' + buildSigNameHtml(pejabatName) + '</div>' +
+        '</div>' +
       '</div>';
 
     openPrintWindow('Rekap_Layanan_' + locLabel + '_' + period.nama_periode, body);

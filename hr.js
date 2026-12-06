@@ -176,6 +176,10 @@ function setActiveCompany(comp) {
   document.getElementById('s-drv').value = integ.people_drive_webhook || '';
   document.getElementById('s-drv-sec').value = integ.people_drive_secret || '';
   document.getElementById('s-wa').value = b.admin_wa || '';
+  var sigNameEl = document.getElementById('s-hr-sig-name');
+  var sigTitleEl = document.getElementById('s-hr-sig-title');
+  if (sigNameEl) sigNameEl.value = b.hr_signatory_name || '';
+  if (sigTitleEl) sigTitleEl.value = b.hr_signatory_title || '';
 
   loadHrData();
 }
@@ -1235,12 +1239,16 @@ function deleteLocation(id) {
 function saveSettings(e) {
   e.preventDefault();
   if (!activeCompany) return;
+  var sigNameEl = document.getElementById('s-hr-sig-name');
+  var sigTitleEl = document.getElementById('s-hr-sig-title');
   var newBranding = Object.assign({}, activeCompany.branding || {}, {
     company_name: document.getElementById('s-comp').value.trim(),
     app_subtitle: document.getElementById('s-sub').value.trim(),
     logo_url: document.getElementById('s-logo').value.trim(),
     primary_color: document.getElementById('s-col').value,
-    admin_wa: document.getElementById('s-wa').value.trim()
+    admin_wa: document.getElementById('s-wa').value.trim(),
+    hr_signatory_name: sigNameEl ? sigNameEl.value.trim() : '',
+    hr_signatory_title: sigTitleEl ? sigTitleEl.value.trim() : ''
   });
   var newIntegrations = Object.assign({}, activeCompany.integrations || {}, {
     people_drive_webhook: document.getElementById('s-drv').value.trim(),

@@ -337,7 +337,7 @@
     if (!m || !m.criteria) return false;
     return m.criteria.some(function(ind) {
       var v = m.scores[ind.code];
-      return v === 1 || v === 2 || v === 5;
+      return v === 1 || v === 2;
     });
   }
 
@@ -385,9 +385,9 @@
           '<div id="ke-form-err" class="alert alert-err hidden" style="margin-bottom:12px;font-size:14px;"></div>' +
           indsHtml +
           '<div style="margin-top:10px;">' +
-            '<label>Catatan Singkat ' + (reqNote ? '<span style="color:#E11D48;">(WAJIB karena ada skor 1, 2, atau 5)</span>' : '(Opsional)') + '</label>' +
+            '<label>Catatan Singkat ' + (reqNote ? '<span style="color:#E11D48;">(WAJIB karena ada skor 1 atau 2)</span>' : '(Opsional)') + '</label>' +
             '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan masukan atau alasan singkat...">' + esc(m.notes || '') + '</textarea>' +
-            (reqNote ? '<div class="ke-note-warn">Wajib mengisi minimal 3 karakter untuk skor 1, 2, atau 5.</div>' : '') +
+            (reqNote ? '<div class="ke-note-warn">Wajib mengisi minimal 3 karakter untuk skor 1 atau 2.</div>' : '') +
           '</div>' +
           '<div style="display:flex;gap:10px;margin-top:18px;">' +
             '<button type="button" onclick="window._keCloseForm()" style="flex:1;min-height:52px;padding:12px;border-radius:12px;background:#F1F5F9;color:#0F2942;font-weight:700;font-size:15px;">Batal</button>' +
@@ -603,7 +603,7 @@
 
     var notesTrim = String(m.notes || '').trim();
     if (modalNeedsNote() && notesTrim.length < 3) {
-      showErr('Catatan singkat wajib diisi karena ada skor 1, 2, atau 5.');
+      showErr('Wajib mengisi catatan singkat jika memberi skor 1 atau 2.');
       var inp = document.getElementById('ke-note-input');
       if (inp) inp.focus();
       return;

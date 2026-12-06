@@ -109,7 +109,7 @@
     if (!st || !st.scores) return false;
     return criteria.some(function(ind) {
       var v = st.scores[ind.code];
-      return v === 1 || v === 2 || v === 5;
+      return v === 1 || v === 2;
     });
   }
 
@@ -278,7 +278,7 @@
           '<div class="pt-1">' +
             '<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">' +
               '<label class="text-sm font-bold text-[#0F2942] dark:text-slate-200">Catatan / Masukan Singkat</label>' +
-              '<span id="note-req-' + e.id + '" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400">Wajib diisi karena ada skor 1, 2, atau 5</span>' +
+              '<span id="note-req-' + e.id + '" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400">Wajib diisi karena ada skor 1 atau 2</span>' +
             '</div>' +
             '<textarea id="note-inp-' + e.id + '" rows="2" oninput="setPejabatNote(\'' + e.id + '\', this.value)" placeholder="Tuliskan catatan singkat kinerja atau apresiasi..." class="w-full px-3.5 py-2.5 text-base rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#1D5BD6]"></textarea>' +
           '</div>' +
@@ -322,7 +322,7 @@
         return;
       }
       if (needsNoteForEmp(emp.id) && String(st.notes || '').trim().length < 3) {
-        showFormAlert('Catatan singkat wajib diisi untuk "' + emp.nama_lengkap + '" karena terdapat skor 1, 2, atau 5.');
+        showFormAlert('Wajib mengisi catatan singkat untuk "' + emp.nama_lengkap + '" jika memberi skor 1 atau 2.');
         var inp = document.getElementById('note-inp-' + emp.id);
         if (inp) { inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp.focus(); }
         return;
