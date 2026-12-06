@@ -33,6 +33,7 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
     :root { --primary: #1D5BD6; }
     .nav-btn.active { background-color: #0F2942; color: #FFFFFF; font-weight: 700; }
@@ -228,6 +229,7 @@
             <div id="pres-head-actions-bulanan" class="hidden flex items-center gap-2.5 flex-wrap">
               <button onclick="exportMonthlyCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Ringkasan CSV</button>
               <button onclick="exportMonthlyMatrixXLSX()" class="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">⬇ Export Matriks Excel (.xlsx)</button>
+              <button onclick="openPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">🖨 Cetak Matriks (PDF / Kertas)</button>
             </div>
           </div>
 
