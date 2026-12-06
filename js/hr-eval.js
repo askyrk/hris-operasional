@@ -40,7 +40,8 @@
     filters: { q: '', loc: '', role: 'ALL', cond: 'ALL' },
     incFilter: { empId: '', cat: '' },
     fbFilter: { loc: '', status: 'ALL' },
-    memberModal: { korlapId: null, selectedSet: {} }
+    memberModal: { korlapId: null, selectedSet: {} },
+    periodHolidaysDraft: []
   };
 
   // ===== HELPER MATEMATIKA & FORMAT =====
@@ -89,19 +90,41 @@
     }).join(' • ');
   }
 
-  function countWorkDaysMonSat(startYmd, endYmd) {
-    if (!startYmd || !endYmd || endYmd < startYmd) return 1;
+  function normalizeWorkPattern(emp) {
+    var wp = (emp && emp.work_pattern) ? String(emp.work_pattern).toUpperCase() : '6_HARI';
+    if (wp === '5_HARI' || wp === '6_HARI' || wp === 'SHIFT') return wp;
+    return '6_HARI';
+  }
+
+  function getPeriodHolidays(period) {
+    if (!period || !Array.isArray(period.holidays)) return [];
+    return period.holidays.filter(function(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }).slice().sort();
+  }
+
+  function countWorkDays(startYmd, endYmd, pattern, holidaysArr) {
+    if (!startYmd || !endYmd || endYmd < startYmd) return 0;
+    var holMap = {};
+    (Array.isArray(holidaysArr) ? holidaysArr : []).forEach(function(h) {
+      if (h) holMap[String(h).slice(0, 10)] = true;
+    });
+    var is5Hari = pattern === '5_HARI';
     var count = 0;
     var cur = startYmd;
     var guard = 0;
     while (cur <= endYmd && guard < 400) {
       var p = cur.split('-');
       var dt = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)));
-      if (dt.getUTCDay() !== 0) count++;
+      var dow = dt.getUTCDay();
+      var isWorkDay = is5Hari ? (dow >= 1 && dow <= 5) : (dow >= 1 && dow <= 6);
+      if (isWorkDay && !holMap[cur]) count++;
       cur = addDaysStr(cur, 1);
       guard++;
     }
-    return Math.max(1, count);
+    return count;
+  }
+
+  function countWorkDaysMonSat(startYmd, endYmd) {
+    return Math.max(1, countWorkDays(startYmd, endYmd, '6_HARI', []));
   }
 
   function getSelectedPeriod() {
@@ -288,15 +311,61 @@
   }
 
   // ===== KALKULASI RUMUS DINAMIS V2, KEPATUHAN KORLAP, FEEDBACK ANGGOTA, HR ADJUSTMENT, RED FLAG & TREN =====
-  function computeAttendanceByEmp(period) {
+  function computeAttendanceByEmp(period, forceFinalize) {
     var byEmp = {};
-    if (!period) return { byEmp: byEmp, targetDays: 1, periodStarted: false, anyAttInPeriod: false };
+    if (!period) {
+      return {
+        byEmp: byEmp,
+        targetDaysByPattern: { '5_HARI': 0, '6_HARI': 0, SHIFT: null },
+        fullTargetByPattern: { '5_HARI': 0, '6_HARI': 0, SHIFT: null },
+        targetDays: 1,
+        calcEndDate: null,
+        isProRata: false,
+        periodStarted: false,
+        anyAttInPeriod: false
+      };
+    }
+
     var emp24 = {};
-    (hrCache.employees || []).forEach(function(e) { emp24[e.id] = !!e.is_shift_24h; });
+    var empPatternMap = {};
+    (hrCache.employees || []).forEach(function(e) {
+      emp24[e.id] = !!e.is_shift_24h;
+      empPatternMap[e.id] = normalizeWorkPattern(e);
+    });
+
+    var holidays = getPeriodHolidays(period);
+    var today = getTodayWIB();
+    var isFullPeriod = (period.status === 'finalized') || !!forceFinalize || (today >= period.end_date);
+    var periodStarted = isFullPeriod ? true : (today >= period.start_date);
+    var calcEndDate = isFullPeriod ? period.end_date : today;
+    var isProRata = !isFullPeriod && periodStarted && (calcEndDate < period.end_date);
+
+    var manualTarget = (period.target_work_days !== null && period.target_work_days !== undefined && Number(period.target_work_days) > 0)
+      ? Math.round(Number(period.target_work_days))
+      : null;
+
+    var fullAuto5 = countWorkDays(period.start_date, period.end_date, '5_HARI', holidays);
+    var fullAuto6 = countWorkDays(period.start_date, period.end_date, '6_HARI', holidays);
+    var elapsedAuto5 = periodStarted ? countWorkDays(period.start_date, calcEndDate, '5_HARI', holidays) : 0;
+    var elapsedAuto6 = periodStarted ? countWorkDays(period.start_date, calcEndDate, '6_HARI', holidays) : 0;
+
+    var fullTarget5 = manualTarget !== null ? manualTarget : fullAuto5;
+    var fullTarget6 = manualTarget !== null ? manualTarget : fullAuto6;
+    var effTarget5 = !periodStarted ? 0 : (isFullPeriod ? fullTarget5 : (manualTarget !== null ? Math.min(manualTarget, elapsedAuto5) : elapsedAuto5));
+    var effTarget6 = !periodStarted ? 0 : (isFullPeriod ? fullTarget6 : (manualTarget !== null ? Math.min(manualTarget, elapsedAuto6) : elapsedAuto6));
+
+    var targetDaysByPattern = { '5_HARI': effTarget5, '6_HARI': effTarget6, SHIFT: null };
+    var fullTargetByPattern = { '5_HARI': fullTarget5, '6_HARI': fullTarget6, SHIFT: null };
 
     evalCache.periodAttendance.forEach(function(a) {
+      if (!isFullPeriod && a.tanggal && calcEndDate && a.tanggal > calcEndDate) return;
+      var wp = empPatternMap[a.employee_id] || '6_HARI';
       if (!byEmp[a.employee_id]) {
-        byEmp[a.employee_id] = { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, terlambat: 0, alpaExplicit: 0, alpa: 0, lupa: 0, totalRecords: 0 };
+        byEmp[a.employee_id] = {
+          hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0,
+          terlambat: 0, alpaExplicit: 0, alpa: 0, lupa: 0,
+          totalRecords: 0, workPattern: wp, isProRata: isProRata, calcEndDate: calcEndDate
+        };
       }
       var m = byEmp[a.employee_id];
       m.totalRecords++;
@@ -305,39 +374,69 @@
       else if (st === 'IZIN') m.izin++;
       else if (st === 'CUTI') m.cuti++;
       else if (st === 'SAKIT') m.sakit++;
-      else if (st === 'ALPHA' || st === 'ALPA') m.alpaExplicit++;
-      else {
+      else if (st === 'ALPHA' || st === 'ALPA') {
+        if (wp !== 'SHIFT') m.alpaExplicit++;
+      } else {
         m.hadir++;
-        if (st === 'TERLAMBAT') m.terlambat++;
+        // Pola SHIFT (Security / jadwal dinamis) tidak dihitung keterlambatannya
+        if (st === 'TERLAMBAT' && wp !== 'SHIFT') m.terlambat++;
       }
       if (isLupaPulang(a, emp24[a.employee_id])) m.lupa++;
     });
 
-    var targetDays = period.target_work_days || countWorkDaysMonSat(period.start_date, period.end_date);
-    var today = getTodayWIB();
-    var periodStarted = today >= period.start_date;
-    var elapsedEnd = (period.status === 'finalized' || today >= period.end_date) ? period.end_date : today;
-    var elapsedDays = periodStarted
-      ? Math.min(targetDays, countWorkDaysMonSat(period.start_date, elapsedEnd))
-      : 0;
-
     Object.keys(byEmp).forEach(function(empId) {
       var m = byEmp[empId];
-      m.targetDays = targetDays;
+      var wp = m.workPattern || empPatternMap[empId] || '6_HARI';
+      m.workPattern = wp;
+      m.isProRata = isProRata;
+      m.calcEndDate = calcEndDate;
+
+      if (wp === 'SHIFT') {
+        m.targetDays = null;
+        m.fullTargetDays = null;
+        m.terlambat = 0;
+        m.alpa = 0;
+        m.score = null;
+        return;
+      }
+
+      var effTarget = targetDaysByPattern[wp] || 0;
+      m.targetDays = effTarget;
+      m.fullTargetDays = fullTargetByPattern[wp] || 0;
+
       if (!periodStarted) {
         m.alpa = 0;
         m.score = null;
         return;
       }
+
       var accounted = m.hadir + m.dl + m.cuti + m.sakit + m.izin;
-      m.alpa = Math.max(m.alpaExplicit, Math.max(0, elapsedDays - accounted));
+      m.alpa = Math.max(m.alpaExplicit, Math.max(0, effTarget - accounted));
       var effDays = m.hadir + m.dl + m.cuti + (m.sakit * 0.75) + (m.izin * 0.5);
-      var ratio = clamp(effDays / Math.max(1, targetDays), 0, 1);
+      if (effTarget <= 0) {
+        if (effDays <= 0) {
+          m.score = null;
+          return;
+        }
+        var pen0 = Math.min(1.0, m.lupa * 0.15);
+        m.score = round2(clamp(5.0 - pen0, 1.0, 5.0));
+        return;
+      }
+      var ratio = clamp(effDays / effTarget, 0, 1);
       var penalty = Math.min(1.0, m.lupa * 0.15);
       m.score = round2(clamp(1 + (4 * ratio) - penalty, 1.0, 5.0));
     });
 
-    return { byEmp: byEmp, targetDays: targetDays, periodStarted: periodStarted, anyAttInPeriod: evalCache.periodAttendance.length > 0 };
+    return {
+      byEmp: byEmp,
+      targetDaysByPattern: targetDaysByPattern,
+      fullTargetByPattern: fullTargetByPattern,
+      targetDays: effTarget6 || fullTarget6 || 1,
+      calcEndDate: calcEndDate,
+      isProRata: isProRata,
+      periodStarted: periodStarted,
+      anyAttInPeriod: evalCache.periodAttendance.length > 0
+    };
   }
 
   function computeKorlapComplianceMap(period, forceFinalize) {
@@ -482,7 +581,7 @@
 
     components.forEach(function(c) {
       if (c.excluded) {
-        weightsUsed.components[c.key] = { nominal: c.weight, score: null, used: false, excluded: true };
+        weightsUsed.components[c.key] = { nominal: c.weight, score: null, used: false, excluded: true, exclude_reason: c.excludeReason || null };
         return;
       }
       applicableTotal++;
@@ -573,7 +672,7 @@
     if (!period) return [];
     var isFinal = period.status === 'finalized';
     var finalizing = !!(opts && opts.finalizing);
-    var attData = computeAttendanceByEmp(period);
+    var attData = computeAttendanceByEmp(period, finalizing);
     var compMap = computeKorlapComplianceMap(period, finalizing);
     var snapMap = {};
     evalCache.snapshots.forEach(function(s) {
@@ -648,11 +747,30 @@
       }
 
       var isKorlap = !!emp.is_korlap;
-      var attMeta = attData.byEmp[emp.id] || { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, lupa: 0, totalRecords: 0, targetDays: attData.targetDays, score: null };
+      var wp = normalizeWorkPattern(emp);
+      var isShiftPattern = (wp === 'SHIFT');
+      var patTarget = isShiftPattern ? null : ((attData.targetDaysByPattern && attData.targetDaysByPattern[wp] !== undefined) ? attData.targetDaysByPattern[wp] : attData.targetDays);
+      var patFullTarget = isShiftPattern ? null : ((attData.fullTargetByPattern && attData.fullTargetByPattern[wp] !== undefined) ? attData.fullTargetByPattern[wp] : patTarget);
+      var attMeta = attData.byEmp[emp.id] || {
+        hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, terlambat: 0,
+        alpa: (!isShiftPattern && attData.periodStarted && patTarget > 0) ? patTarget : 0,
+        lupa: 0, totalRecords: 0,
+        workPattern: wp, targetDays: patTarget, fullTargetDays: patFullTarget,
+        isProRata: attData.isProRata, calcEndDate: attData.calcEndDate,
+        score: null
+      };
       var scorePresensi = null;
-      if (attMeta.score !== null && attMeta.score !== undefined) {
+      if (isShiftPattern) {
+        // Pola SHIFT (Security / 24 jam): dikecualikan dari pembobotan presensi otomatis (normalisasi dinamis)
+        scorePresensi = null;
+        attMeta.score = null;
+        attMeta.workPattern = 'SHIFT';
+        attMeta.terlambat = 0;
+        attMeta.alpa = 0;
+        attMeta.targetDays = null;
+      } else if (attMeta.score !== null && attMeta.score !== undefined) {
         scorePresensi = attMeta.score;
-      } else if (attData.periodStarted && attData.anyAttInPeriod) {
+      } else if (attData.periodStarted && attData.anyAttInPeriod && patTarget > 0) {
         scorePresensi = 1.00;
         attMeta.score = 1.00;
       }
@@ -671,18 +789,18 @@
       var hrAdj = adjRec ? round2(Number(adjRec.adjustment_score) || 0) : 0;
       var hrNote = adjRec ? (adjRec.notes || '') : '';
 
-      // Skema Bobot V2:
+      // Skema Bobot V2 (Pola SHIFT otomatis dikecualikan dari Presensi -> Normalisasi Dinamis):
       // - OS Biasa: Presensi 30% + Korlap 35% + Pejabat 35%
       // - Korlap:   Presensi 25% + Kepatuhan 25% + Pejabat 30% + Feedback Anggota 20%
       var components = isKorlap
         ? [
-            { key: 'presensi', shortLabel: 'Presensi', weight: 25, score: scorePresensi },
-            { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 25, score: scoreCompliance, excluded: korlapHasNoMembers },
+            { key: 'presensi', shortLabel: 'Presensi', weight: 25, score: scorePresensi, excluded: isShiftPattern, excludeReason: isShiftPattern ? 'SHIFT' : null },
+            { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 25, score: scoreCompliance, excluded: korlapHasNoMembers, excludeReason: korlapHasNoMembers ? 'NO_MEMBERS' : null },
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 30, score: scorePejabat },
-            { key: 'feedback_anggota', shortLabel: 'Feedback Anggota', weight: 20, score: scoreMemberFeedback, excluded: korlapHasNoMembers && scoreMemberFeedback === null }
+            { key: 'feedback_anggota', shortLabel: 'Feedback Anggota', weight: 20, score: scoreMemberFeedback, excluded: korlapHasNoMembers && scoreMemberFeedback === null, excludeReason: (korlapHasNoMembers && scoreMemberFeedback === null) ? 'NO_MEMBERS' : null }
           ]
         : [
-            { key: 'presensi', shortLabel: 'Presensi', weight: 30, score: scorePresensi },
+            { key: 'presensi', shortLabel: 'Presensi', weight: 30, score: scorePresensi, excluded: isShiftPattern, excludeReason: isShiftPattern ? 'SHIFT' : null },
             { key: 'korlap', shortLabel: 'Korlap', weight: 35, score: scoreKorlap },
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 35, score: scorePejabat }
           ];
@@ -864,6 +982,15 @@
         '</div>'
       : '';
 
+    var periodHols = getPeriodHolidays(period);
+    var holidayBarBadge = period
+      ? (period.status === 'open'
+          ? '<button type="button" onclick="window._hrEvalOpenHolidaysModal()" title="' + esc(periodHols.length ? ('Tanggal merah: ' + periodHols.map(formatIndoDate).join(', ')) : 'Atur tanggal merah / libur nasional') + '" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 whitespace-nowrap">📅 ' + (periodHols.length > 0 ? (periodHols.length + ' Tgl Merah') : '+ Tgl Merah') + '</button>'
+          : (periodHols.length > 0
+              ? '<span title="' + esc('Tanggal merah: ' + periodHols.map(formatIndoDate).join(', ')) + '" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">📅 ' + periodHols.length + ' Tgl Merah</span>'
+              : ''))
+      : '';
+
     var periodBarHtml = period
       ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-3">' +
           '<div class="flex flex-wrap items-center gap-2 min-w-0">' +
@@ -872,6 +999,7 @@
               ? '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">🔒 Finalized • ' + formatIndoDate(period.finalized_at ? period.finalized_at.slice(0, 10) : '') + '</span>'
               : '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20 whitespace-nowrap">● Open (Aktif)</span>') +
             getPeriodScopeBadgeHtml(period) +
+            holidayBarBadge +
             '<span class="text-xs font-mono text-slate-500 whitespace-nowrap">' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ' • Cut-off: <b class="text-slate-800 dark:text-slate-200">' + formatIndoDate(period.cut_off_date) + '</b></span>' +
           '</div>' +
           '<div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">' +
@@ -986,11 +1114,31 @@
     var bodyHtml = filtered.map(function(r) {
       var e = r.emp;
       var korlapBadge = r.isKorlap
-        ? ' <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>'
+        ? ' <span class="inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>'
         : '';
       var incBadge = (r.incSummary && r.incSummary.total > 0)
-        ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ' + ((r.incSummary.komplain + r.incSummary.sp + r.incSummary.teguran) > 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300') + '">' + r.incSummary.total + ' insiden</span>'
+        ? ' <span class="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-semibold ' + ((r.incSummary.komplain + r.incSummary.sp + r.incSummary.teguran) > 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300') + '">' + r.incSummary.total + ' insiden</span>'
         : '';
+
+      var wp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : normalizeWorkPattern(e);
+      var hadirDl = (Number(r.attMeta && r.attMeta.hadir) || 0) + (Number(r.attMeta && r.attMeta.dl) || 0);
+      var lupaCnt = Number(r.attMeta && r.attMeta.lupa) || 0;
+      var presCellHtml = '';
+      if (wp === 'SHIFT') {
+        presCellHtml =
+          '<span class="inline-block whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30">Shift (' + hadirDl + ' hadir)</span>' +
+          (lupaCnt > 0
+            ? '<div class="text-[10px] text-rose-600 dark:text-rose-400 font-mono mt-0.5 whitespace-nowrap">Lupa pulang: ' + lupaCnt + 'x</div>'
+            : '<div class="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">Normalisasi dinamis</div>');
+      } else if (r.scorePresensi !== null) {
+        var wpShort = wp === '5_HARI' ? '5H' : '6H';
+        var proRataHint = (r.attMeta && r.attMeta.isProRata) ? ('Pro-rata s/d ' + formatIndoDate(r.attMeta.calcEndDate)) : 'Periode penuh';
+        presCellHtml =
+          '<span title="' + esc(proRataHint) + '" class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
+          '<div class="text-[10px] text-slate-400 font-mono whitespace-nowrap">' + hadirDl + '/' + (r.attMeta.targetDays !== undefined && r.attMeta.targetDays !== null ? r.attMeta.targetDays : '-') + ' hr (' + wpShort + ')</div>';
+      } else {
+        presCellHtml = '<span class="text-xs text-slate-400">—</span>';
+      }
 
       var col2Html = r.isKorlap
         ? (r.scoreCompliance !== null
@@ -1045,11 +1193,7 @@
           '<div class="font-semibold text-sm">' + esc(e.nama_lengkap) + korlapBadge + incBadge + '</div>' +
           '<div class="text-xs text-slate-500">' + esc(e.jabatan || e.kategori) + ' • ' + esc(getEmpLocName(e)) + '</div>' +
         '</td>' +
-        '<td class="py-3 px-4">' +
-          (r.scorePresensi !== null
-            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi) + '">' + r.scorePresensi.toFixed(2) + '</span><div class="text-[10px] text-slate-400 font-mono">' + ((r.attMeta.hadir || 0) + (r.attMeta.dl || 0)) + '/' + (r.attMeta.targetDays || '-') + ' hr</div>'
-            : '<span class="text-xs text-slate-400">—</span>') +
-        '</td>' +
+        '<td class="py-3 px-4">' + presCellHtml + '</td>' +
         '<td class="py-3 px-4">' + col2Html + '</td>' +
         '<td class="py-3 px-4">' +
           (r.scorePejabat !== null
@@ -2025,6 +2169,8 @@
         }).join('')
       : '<div class="p-3 text-center text-xs text-slate-400">Belum ada data lokasi penempatan.</div>';
 
+    evalCache.periodHolidaysDraft = [];
+
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
         '<h3 class="text-base font-bold">+ Buka Periode Penilaian Baru</h3>' +
@@ -2068,8 +2214,17 @@
             '<div class="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">' + locChecklistHtml + '</div>' +
           '</div>' +
         '</div>' +
+        '<div class="space-y-2 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700">' +
+          '<label class="' + LBL_CLS + '">Tanggal Merah / Libur Nasional (Opsional)</label>' +
+          '<div class="flex gap-2">' +
+            '<input type="date" id="ep-hol-input" class="flex-1 px-3 py-2 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />' +
+            '<button type="button" onclick="window._hrEvalAddDraftHoliday()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap">+ Tambah</button>' +
+          '</div>' +
+          '<div id="ep-hol-chips" class="flex flex-wrap gap-1.5 pt-1"><span class="text-[11px] text-slate-400">Belum ada tanggal merah ditambahkan.</span></div>' +
+          '<p class="text-[11px] text-slate-500">Tanggal merah otomatis mengurangi target hari kerja untuk pola 5 Hari &amp; 6 Hari Kerja (tidak memengaruhi pola Shift).</p>' +
+        '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-          '<div><label class="' + LBL_CLS + '">Target Hari Kerja (Opsional)</label><input type="number" id="ep-workdays" min="1" placeholder="Otomatis hitung Senin–Sabtu" class="' + INP_CLS + ' font-mono" /></div>' +
+          '<div><label class="' + LBL_CLS + '">Target Hari Kerja Manual (Opsional)</label><input type="number" id="ep-workdays" min="1" placeholder="Otomatis per pola kerja (5/6 hari)" class="' + INP_CLS + ' font-mono" /></div>' +
           '<div><label class="' + LBL_CLS + '">Catatan Periode (Opsional)</label><input id="ep-notes" placeholder="Misal: Evaluasi jelang perpanjangan kontrak" class="' + INP_CLS + '" /></div>' +
         '</div>' +
         '<p class="text-[11px] text-slate-500">Daftar indikator aktif saat ini otomatis di-snapshot ke periode ini agar arsip laporan tetap konsisten.</p>' +
@@ -2079,6 +2234,87 @@
         '</div>' +
       '</form>'
     );
+  };
+
+  window._hrEvalRenderHolidayChips = function() {
+    var box = document.getElementById('ep-hol-chips');
+    if (!box) return;
+    var list = (evalCache.periodHolidaysDraft || []).slice().sort();
+    evalCache.periodHolidaysDraft = list;
+    if (!list.length) {
+      box.innerHTML = '<span class="text-[11px] text-slate-400">Belum ada tanggal merah ditambahkan.</span>';
+      return;
+    }
+    box.innerHTML = list.map(function(d) {
+      return '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200 border border-amber-200 dark:border-amber-500/30 whitespace-nowrap">' +
+        '<span>' + esc(formatIndoDate(d)) + '</span>' +
+        '<button type="button" onclick="window._hrEvalRemoveDraftHoliday(\'' + d + '\')" class="text-amber-700 dark:text-amber-300 hover:text-rose-600 font-bold leading-none">✕</button>' +
+      '</span>';
+    }).join('');
+  };
+
+  window._hrEvalAddDraftHoliday = function() {
+    var inp = document.getElementById('ep-hol-input');
+    if (!inp || !inp.value) { showToast('Pilih tanggal terlebih dahulu.', true); return; }
+    var val = inp.value.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+    if (evalCache.periodHolidaysDraft.indexOf(val) !== -1) {
+      showToast('Tanggal tersebut sudah ada di daftar.', true);
+      return;
+    }
+    evalCache.periodHolidaysDraft.push(val);
+    inp.value = '';
+    window._hrEvalRenderHolidayChips();
+  };
+
+  window._hrEvalRemoveDraftHoliday = function(ymd) {
+    evalCache.periodHolidaysDraft = (evalCache.periodHolidaysDraft || []).filter(function(d) { return d !== ymd; });
+    window._hrEvalRenderHolidayChips();
+  };
+
+  window._hrEvalOpenHolidaysModal = function() {
+    var period = getSelectedPeriod();
+    if (!period || period.status !== 'open') return;
+    evalCache.periodHolidaysDraft = getPeriodHolidays(period);
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<div><h3 class="text-base font-bold">📅 Tanggal Merah / Libur Nasional</h3><p class="text-xs text-slate-500 mt-0.5">' + esc(period.nama_periode) + ' (' + formatIndoDate(period.start_date) + ' – ' + formatIndoDate(period.end_date) + ')</p></div>' +
+        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+      '</div>' +
+      '<div class="space-y-4">' +
+        '<div class="flex gap-2">' +
+          '<input type="date" id="ep-hol-input" min="' + esc(period.start_date) + '" max="' + esc(period.end_date) + '" class="flex-1 px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />' +
+          '<button type="button" onclick="window._hrEvalAddDraftHoliday()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Tambah</button>' +
+        '</div>' +
+        '<div id="ep-hol-chips" class="flex flex-wrap gap-1.5 min-h-[36px] p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700"></div>' +
+        '<p class="text-[11px] text-slate-500 leading-relaxed">Daftar tanggal merah di atas akan otomatis mengurangi target hari kerja untuk karyawan berpola <b>5 Hari Kerja</b> dan <b>6 Hari Kerja</b>. Pola <b>Shift / Security</b> tidak dipengaruhi kalender libur.</p>' +
+        '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
+          '<button type="button" id="btn-hol-save" onclick="window._hrEvalSavePeriodHolidays()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Tanggal Merah</button>' +
+        '</div>' +
+      '</div>'
+    );
+    window._hrEvalRenderHolidayChips();
+  };
+
+  window._hrEvalSavePeriodHolidays = function() {
+    var period = getSelectedPeriod();
+    if (!period || period.status !== 'open') return;
+    var btn = document.getElementById('btn-hol-save');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+    var hols = (evalCache.periodHolidaysDraft || []).slice().sort();
+    sb.from('os_eval_periods')
+      .update({ holidays: hols })
+      .eq('id', period.id)
+      .eq('company_id', activeCompany.id)
+      .then(function(r) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Tanggal Merah'; }
+        if (r.error) { showToast('Gagal menyimpan: ' + r.error.message, true); return; }
+        period.holidays = hols;
+        closeModal();
+        renderEvalPage();
+        showToast('Tanggal merah periode diperbarui (' + hols.length + ' tanggal)');
+      });
   };
 
   window._hrEvalTogglePeriodScope = function() {
@@ -2163,6 +2399,7 @@
     }
 
     var wd = parseInt(document.getElementById('ep-workdays').value, 10);
+    var hols = (evalCache.periodHolidaysDraft || []).slice().sort();
     var btn = document.getElementById('btn-ep-save');
     btn.disabled = true; btn.textContent = 'Menyimpan...';
 
@@ -2177,6 +2414,7 @@
         cut_off_date: document.getElementById('ep-cut').value,
         target_work_days: (!isNaN(wd) && wd > 0) ? wd : null,
         target_location_ids: targetLocationIds,
+        holidays: hols,
         notes: document.getElementById('ep-notes').value.trim() || null,
         status: 'open',
         created_by: uid
@@ -2537,9 +2775,10 @@
     };
     Object.keys(comps).forEach(function(k) {
       var c = comps[k];
+      var exLbl = (k === 'presensi' || c.exclude_reason === 'SHIFT') ? '— (Pola Shift)' : '— (0 anggota)';
       var scoreCell = c.score !== null
         ? Number(c.score).toFixed(2)
-        : (c.excluded ? '— (0 anggota)' : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
+        : (c.excluded ? exLbl : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
       compTbl += '<tr class="border-b border-slate-100 dark:border-slate-800 text-xs">' +
         '<td class="py-2 font-medium">' + esc(compNames[k] || k) + '</td>' +
         '<td class="py-2 font-mono text-right">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
@@ -2699,9 +2938,10 @@
     var comps = (r.weightsUsed && r.weightsUsed.components) || {};
     var compRows = Object.keys(comps).map(function(k) {
       var c = comps[k];
+      var exLbl = (k === 'presensi' || c.exclude_reason === 'SHIFT') ? '— (Pola Shift)' : '— (0 anggota)';
       var scTxt = c.score !== null
         ? Number(c.score).toFixed(2)
-        : (c.excluded ? '— (0 anggota)' : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
+        : (c.excluded ? exLbl : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
       return '<tr>' +
         '<td>' + esc(compNames[k] || k) + '</td>' +
         '<td class="num" style="text-align:right;">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
@@ -2714,8 +2954,10 @@
     }
     compRows += '<tr style="background:#F1F5F9;"><td colspan="3" style="font-weight:700;">SKOR AKHIR EVALUASI (SKALA 1.00 – 5.00)</td><td class="num" style="text-align:right;font-weight:700;font-size:10.5pt;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td></tr>';
 
-    // Metrik kehadiran inti operasional OS
+    // Metrik kehadiran inti operasional OS (objektif untuk Shift vs 5/6 Hari Kerja)
     var att = r.attMeta || {};
+    var wp = att.workPattern || normalizeWorkPattern(e);
+    var isShiftPrint = (wp === 'SHIFT');
     var hadirDlCnt = (Number(att.hadir) || 0) + (Number(att.dl) || 0);
     var terlambatCnt = Number(att.terlambat) || 0;
     var izinSakitCnt = (Number(att.izin) || 0) + (Number(att.cuti) || 0) + (Number(att.sakit) || 0);
@@ -2725,6 +2967,43 @@
     var lupaCnt = Number(att.lupa) || 0;
     var isOpenZeroAtt = !r.isFinalized && (hadirDlCnt + terlambatCnt + izinSakitCnt + alpaCnt) === 0;
     var walkSub = isOpenZeroAtt ? '<span class="sub-note">(Periode berjalan)</span>' : '';
+
+    var attSectionHtml = '';
+    if (isShiftPrint) {
+      attSectionHtml =
+        '<table class="tbl-kpi"><thead><tr>' +
+          '<th style="width:34%;">Pola Kerja</th>' +
+          '<th style="width:22%;">Total Kehadiran</th>' +
+          '<th style="width:22%;">Izin / Sakit</th>' +
+          '<th style="width:22%;">Lupa Pulang</th>' +
+        '</tr></thead><tbody><tr>' +
+          '<td>Shift / Dinamis<span class="sub-note">Normalisasi dinamis</span></td>' +
+          '<td class="num">Shift (' + hadirDlCnt + ' hadir)' + walkSub + '</td>' +
+          '<td class="num">' + izinSakitCnt + ' hr</td>' +
+          '<td class="num">' + lupaCnt + 'x</td>' +
+        '</tr></tbody></table>' +
+        '<p class="footnote">* Personel berpola <b>Shift / Jadwal Dinamis</b> tidak dibebani target hari kalender maupun penalti keterlambatan; skor akhir dihitung melalui normalisasi dinamis komponen penilai.</p>';
+    } else {
+      var wpDesc = wp === '5_HARI' ? '5 Hari Kerja (Senin–Jumat)' : '6 Hari Kerja (Senin–Sabtu)';
+      var holCount = getPeriodHolidays(period).length;
+      attSectionHtml =
+        '<table class="tbl-kpi"><thead><tr>' +
+          '<th style="width:25%;">Hadir / DL</th>' +
+          '<th style="width:25%;">Terlambat</th>' +
+          '<th style="width:25%;">Izin / Sakit</th>' +
+          '<th style="width:25%;">Alpa (Tanpa Keterangan)</th>' +
+        '</tr></thead><tbody><tr>' +
+          '<td class="num">' + hadirDlCnt + ' hr' + walkSub + '</td>' +
+          '<td class="num">' + terlambatCnt + ' hr' + walkSub + '</td>' +
+          '<td class="num">' + izinSakitCnt + ' hr' + walkSub + '</td>' +
+          '<td class="num">' + alpaCnt + ' hr' + walkSub + '</td>' +
+        '</tr></tbody></table>' +
+        '<p class="footnote">* Pola Kerja: <b>' + esc(wpDesc) + '</b>' +
+          (att.targetDays ? (' • Target hari kerja efektif: <b>' + att.targetDays + ' hr</b>' + (att.isProRata ? (' (pro-rata s/d ' + formatIndoDate(att.calcEndDate) + ')') : '')) : '') +
+          (holCount > 0 ? (' • Dikecualikan ' + holCount + ' tanggal merah') : '') +
+          (lupaCnt > 0 ? (' • Tercatat <b>' + lupaCnt + 'x</b> lupa presensi pulang') : '') +
+        '.</p>';
+    }
 
     var notesList = [];
     r.raw.korlap.forEach(function(ev) {
@@ -2792,18 +3071,7 @@
       '<h2>I. Rincian Komponen Penilaian (Normalisasi Dinamis)</h2>' +
       '<table><thead><tr><th>Komponen Penilaian</th><th style="width:18%;text-align:right;">Bobot Standar</th><th style="width:18%;text-align:right;">Bobot Efektif</th><th style="width:18%;text-align:right;">Skor (1–5)</th></tr></thead><tbody>' + compRows + '</tbody></table>' +
       '<h2>II. Ringkasan Kehadiran Periode</h2>' +
-      '<table class="tbl-kpi"><thead><tr>' +
-        '<th style="width:25%;">Hadir / DL</th>' +
-        '<th style="width:25%;">Terlambat</th>' +
-        '<th style="width:25%;">Izin / Sakit</th>' +
-        '<th style="width:25%;">Alpa (Tanpa Keterangan)</th>' +
-      '</tr></thead><tbody><tr>' +
-        '<td class="num">' + hadirDlCnt + ' hr' + walkSub + '</td>' +
-        '<td class="num">' + terlambatCnt + ' hr' + walkSub + '</td>' +
-        '<td class="num">' + izinSakitCnt + ' hr' + walkSub + '</td>' +
-        '<td class="num">' + alpaCnt + ' hr' + walkSub + '</td>' +
-      '</tr></tbody></table>' +
-      (lupaCnt > 0 ? '<p class="footnote">* Catatan Presensi: Tercatat <b>' + lupaCnt + ' kali</b> lupa melakukan presensi pulang pada periode ini.</p>' : '') +
+      attSectionHtml +
       '<h2>III. Catatan Evaluasi &amp; Pembinaan</h2>' +
       (notesList.length ? '<ul class="notes-list">' + notesList.join('') + '</ul>' : '<p class="empty-note">Tidak terdapat catatan evaluasi tambahan pada periode ini.</p>') +
       '<h2>IV. Log Insiden &amp; Apresiasi Periode</h2>' + incTable +
@@ -2877,11 +3145,14 @@
     var trHtml = rows.map(function(r, i) {
       var pred = scorePredicate(r.finalScore);
       var followUp = followUpActionLabel(r.recommendation, r.isPartialOpen, r.finalScore);
+      var rWp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : normalizeWorkPattern(r.emp);
+      var rHadir = (Number(r.attMeta && r.attMeta.hadir) || 0) + (Number(r.attMeta && r.attMeta.dl) || 0);
+      var rAttLbl = rWp === 'SHIFT' ? ('Shift (' + rHadir + ' hr)') : (rHadir + ' hr');
       return '<tr>' +
         '<td class="num" style="text-align:center;">' + (i + 1) + '</td>' +
         '<td><b>' + esc(r.emp.nama_lengkap) + '</b>' + (r.isKorlap ? '<span class="role-tag">KORLAP</span>' : '') + '</td>' +
         '<td>' + esc(r.emp.jabatan || 'Tenaga OS') + '</td>' +
-        '<td class="num" style="text-align:center;">' + ((Number(r.attMeta.hadir) || 0) + (Number(r.attMeta.dl) || 0)) + ' hr</td>' +
+        '<td class="num" style="text-align:center;">' + esc(rAttLbl) + '</td>' +
         '<td class="num" style="text-align:right;font-weight:700;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td>' +
         '<td>' + esc(pred) + '</td>' +
         '<td><b>' + esc(followUp) + '</b></td>' +

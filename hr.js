@@ -1158,13 +1158,24 @@ function saveBpjsModal(ev, id) {
 }
 
 // ===== 05 / MASTER KARYAWAN =====
+function formatWorkPatternBadge(wp) {
+  var v = wp || '6_HARI';
+  if (v === '5_HARI') return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 whitespace-nowrap">5 Hari</span>';
+  if (v === 'SHIFT') return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 whitespace-nowrap">Shift</span>';
+  return ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap">6 Hari</span>';
+}
+
 function renderEmployees() {
   var q = (document.getElementById('search-emp').value || '').toLowerCase();
   var locId = document.getElementById('filter-emp-loc').value;
+  var patFilterEl = document.getElementById('filter-emp-pattern');
+  var patFilter = patFilterEl ? patFilterEl.value : '';
   var aktif = 0, html = '';
   hrCache.employees.forEach(function(e) {
     if (e.status_kerja === 'AKTIF') aktif++;
     if (locId && e.location_id !== locId) return;
+    var empPattern = e.work_pattern || '6_HARI';
+    if (patFilter && empPattern !== patFilter) return;
     var match = !q || (e.nama_lengkap || '').toLowerCase().indexOf(q) !== -1 || (e.nik_ktp || '').indexOf(q) !== -1 || (e.no_hp || '').indexOf(q) !== -1;
     if (!match) return;
     var loc = e.hris_locations ? (esc(e.hris_locations.nama_lokasi) + ' (' + esc(e.hris_locations.kota) + ')') : '-';
@@ -1172,8 +1183,9 @@ function renderEmployees() {
       if (e.allow_all_locations) loc += ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">SEMUA</span>';
       else if (e.extra_location_ids && e.extra_location_ids.length) loc += ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">+' + e.extra_location_ids.length + '</span>';
     }
-    var shiftTag = e.is_shift_24h ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">24J</span>' : '';
-    var faceTag = (hasFeature('people_face_rec') && e.face_rec_enabled === false) ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800">Face OFF</span>' : '';
+    var wpTag = formatWorkPatternBadge(empPattern);
+    var shiftTag = e.is_shift_24h ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300 whitespace-nowrap">24J</span>' : '';
+    var faceTag = (hasFeature('people_face_rec') && e.face_rec_enabled === false) ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 whitespace-nowrap">Face OFF</span>' : '';
     var korlapTag = (typeof window.getEmpKorlapBadgeHtml === 'function') ? window.getEmpKorlapBadgeHtml(e) : '';
     var korlapActionBtn = (e.is_korlap && typeof window.openKorlapMembersModal === 'function')
       ? '<button onclick="window.openKorlapMembersModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30 hover:opacity-90 mr-1.5">Anggota</button>'
@@ -1181,7 +1193,7 @@ function renderEmployees() {
     var bankInfo = (e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + '<div class="text-[11px] font-mono text-slate-400">' + esc(e.no_rekening || '-') + '</div>') : '—';
     html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
       '<td class="py-3 px-4 font-mono text-xs font-semibold">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
-      '<td class="py-3 px-4"><div class="font-semibold">' + esc(e.nama_lengkap) + korlapTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
+      '<td class="py-3 px-4"><div class="font-semibold">' + esc(e.nama_lengkap) + korlapTag + wpTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + loc + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400">' + esc(e.no_hp || '—') + '</td>' +
       '<td class="py-3 px-4 text-xs">' + bankInfo + '</td>' +
@@ -1201,6 +1213,8 @@ function addEmployee(e) {
   e.preventDefault();
   var ktp = document.getElementById('f-ktp').value.replace(/\D/g, '');
   var pin = document.getElementById('f-pin').value.trim() || (ktp.length >= 6 ? ktp.slice(-6) : '123456');
+  var wpEl = document.getElementById('f-work-pattern');
+  var workPattern = (wpEl && wpEl.value) ? wpEl.value : '6_HARI';
   sb.from('hris_employees').insert([{
     company_id: activeCompany.id, nik_karyawan: ktp, nik_ktp: ktp, no_kk: document.getElementById('f-kk').value.trim(),
     nama_lengkap: document.getElementById('f-nama').value.trim(), tanggal_lahir: document.getElementById('f-lahir').value || null,
@@ -1208,6 +1222,7 @@ function addEmployee(e) {
     location_id: document.getElementById('f-loc').value || null, no_hp: document.getElementById('f-hp').value.trim(),
     nama_bank: document.getElementById('f-bank').value.trim(), no_rekening: document.getElementById('f-rek').value.trim(),
     alamat: document.getElementById('f-alamat').value.trim(), is_shift_24h: document.getElementById('f-24h').checked,
+    work_pattern: workPattern,
     pin_code: pin, pin: pin
   }]).select().single().then(function(r) {
     if (r.error) { showToast(r.error.message, true); return; }
@@ -1223,6 +1238,7 @@ function addEmployee(e) {
 function openEmpModal(empId) {
   var e = hrCache.employees.find(function(x) { return x.id === empId; });
   if (!e) return;
+  var curPattern = e.work_pattern || '6_HARI';
   var extraArr = e.extra_location_ids || [];
   var locOpts = '<option value="">-- Belum Diatur --</option>' + hrCache.locations.map(function(l) {
     return '<option value="' + l.id + '" ' + (e.location_id === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
@@ -1261,13 +1277,14 @@ function openEmpModal(empId) {
         '<div><label class="' + LBL_CLS + '">Kategori</label><select id="me-kat" class="' + INP_CLS + '"><option value="OS" ' + (e.kategori === 'OS' ? 'selected' : '') + '>OS</option><option value="INTERNAL" ' + (e.kategori === 'INTERNAL' ? 'selected' : '') + '>INTERNAL</option></select></div>' +
         '<div><label class="' + LBL_CLS + '">Jabatan</label><input id="me-jab" value="' + esc(e.jabatan || '') + '" class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Penempatan Utama</label><select id="me-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
+        '<div><label class="' + LBL_CLS + '">Pola Kerja</label><select id="me-work-pattern" class="' + INP_CLS + '"><option value="6_HARI" ' + (curPattern === '6_HARI' ? 'selected' : '') + '>6 Hari Kerja (Senin–Sabtu)</option><option value="5_HARI" ' + (curPattern === '5_HARI' ? 'selected' : '') + '>5 Hari Kerja (Senin–Jumat)</option><option value="SHIFT" ' + (curPattern === 'SHIFT' ? 'selected' : '') + '>Shift / Security (Jadwal Dinamis / 24 Jam)</option></select></div>' +
         '<div><label class="' + LBL_CLS + '">Tanggal Masuk</label><input type="date" id="me-masuk" value="' + esc(e.tanggal_masuk || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Status Kerja</label><select id="me-st" class="' + INP_CLS + '"><option value="AKTIF" ' + (e.status_kerja === 'AKTIF' ? 'selected' : '') + '>AKTIF</option><option value="RESIGN" ' + (e.status_kerja === 'RESIGN' ? 'selected' : '') + '>RESIGN</option><option value="HABIS_KONTRAK" ' + (e.status_kerja === 'HABIS_KONTRAK' ? 'selected' : '') + '>HABIS_KONTRAK</option></select></div>' +
         '<div><label class="' + LBL_CLS + '">Nama Bank</label><input id="me-bank" value="' + esc(e.nama_bank || '') + '" class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="me-rek" value="' + esc(e.no_rekening || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Tanggal Lahir</label><input type="date" id="me-lahir" value="' + esc(e.tanggal_lahir || '') + '" class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Status Kerja</label><select id="me-st" class="' + INP_CLS + '"><option value="AKTIF" ' + (e.status_kerja === 'AKTIF' ? 'selected' : '') + '>AKTIF</option><option value="RESIGN" ' + (e.status_kerja === 'RESIGN' ? 'selected' : '') + '>RESIGN</option><option value="HABIS_KONTRAK" ' + (e.status_kerja === 'HABIS_KONTRAK' ? 'selected' : '') + '>HABIS_KONTRAK</option></select></div>' +
+        '<div><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="me-alamat" value="' + esc(e.alamat || '') + '" class="' + INP_CLS + '" /></div>' +
       '</div>' +
-      '<div><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="me-alamat" value="' + esc(e.alamat || '') + '" class="' + INP_CLS + '" /></div>' +
       '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700"><label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="me-24h" ' + (e.is_shift_24h ? 'checked' : '') + ' /> Shift 24 Jam (Jaga / Security — batas shift aktif 28 jam)</label></div>' +
       korlapHtml + faceHtml + multiLocHtml +
       '<div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
@@ -1288,6 +1305,7 @@ function saveEmpModal(ev, id) {
   var isKorlapEl = document.getElementById('me-is-korlap');
   var stBaru = document.getElementById('me-st').value;
   var mainLoc = document.getElementById('me-loc').value || null;
+  var wpEl = document.getElementById('me-work-pattern');
   var payload = {
     nik_ktp: document.getElementById('me-ktp').value.replace(/\D/g, ''),
     no_kk: document.getElementById('me-kk').value.trim(),
@@ -1296,6 +1314,7 @@ function saveEmpModal(ev, id) {
     kategori: document.getElementById('me-kat').value,
     jabatan: document.getElementById('me-jab').value.trim(),
     location_id: mainLoc,
+    work_pattern: (wpEl && wpEl.value) ? wpEl.value : '6_HARI',
     tanggal_masuk: document.getElementById('me-masuk').value || null,
     nama_bank: document.getElementById('me-bank').value.trim(),
     no_rekening: document.getElementById('me-rek').value.trim(),
