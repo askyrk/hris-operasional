@@ -176,31 +176,54 @@
 
   function scorePredicate(sc) {
     if (sc === null || sc === undefined || isNaN(sc)) return '-';
-    if (sc >= 4.5) return 'Sangat Baik';
-    if (sc >= 3.8) return 'Baik';
-    if (sc >= 3.0) return 'Cukup';
-    if (sc >= 2.2) return 'Kurang';
-    return 'Sangat Kurang';
+    if (sc >= 4.0) return 'Sangat Baik';
+    if (sc >= 3.0) return 'Baik';
+    if (sc >= 2.5) return 'Cukup';
+    return 'Kurang';
   }
 
-  function badgeRecommendation(rec) {
-    if (rec === 'PERTAHANKAN') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">Pertahankan</span>';
+  function recommendationLabel(rec, isPartialOpen, finalScore) {
+    if (rec === 'DATA_BELUM_LENGKAP' || (isPartialOpen && (finalScore === null || finalScore === undefined || isNaN(finalScore)))) {
+      return 'Menunggu Data';
     }
-    if (rec === 'PEMBINAAN_SP') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/20">Perlu Pembinaan / SP</span>';
+    if (isPartialOpen) {
+      var pred = scorePredicate(finalScore);
+      return pred && pred !== '-' ? ('Estimasi: ' + pred) : 'Menunggu Data';
+    }
+    if (rec === 'SANGAT_BAIK') return 'Sangat Baik — Pertahankan';
+    if (rec === 'BAIK' || rec === 'PERTAHANKAN') return 'Baik — Pertahankan';
+    if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') return 'Perlu Pembinaan';
+    if (rec === 'EVALUASI_KONTRAK') return 'Evaluasi Kontrak / SP';
+    return 'Menunggu Data';
+  }
+
+  function badgeRecommendation(rec, isPartialOpen, finalScore) {
+    var lbl = recommendationLabel(rec, isPartialOpen, finalScore);
+    if (isPartialOpen || rec === 'DATA_BELUM_LENGKAP') {
+      return '<span title="Periode masih terbuka dan sebagian komponen penilaian masih menunggu" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + esc(lbl) + '</span>';
+    }
+    if (rec === 'SANGAT_BAIK') {
+      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">' + esc(lbl) + '</span>';
+    }
+    if (rec === 'BAIK' || rec === 'PERTAHANKAN') {
+      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/70 dark:border-blue-500/20">' + esc(lbl) + '</span>';
+    }
+    if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') {
+      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/70 dark:border-amber-500/20">' + esc(lbl) + '</span>';
     }
     if (rec === 'EVALUASI_KONTRAK') {
-      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/20">Evaluasi Kontrak</span>';
+      return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/20">' + esc(lbl) + '</span>';
     }
-    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">Menunggu Data</span>';
+    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Menunggu Data</span>';
   }
 
-  function recommendationLabel(rec) {
-    if (rec === 'PERTAHANKAN') return 'Pertahankan';
-    if (rec === 'PEMBINAAN_SP') return 'Perlu Pembinaan / SP';
-    if (rec === 'EVALUASI_KONTRAK') return 'Evaluasi Kontrak';
-    return 'Menunggu Data';
+  function recommendationPrintCls(rec, isPartialOpen) {
+    if (isPartialOpen || rec === 'DATA_BELUM_LENGKAP') return 'b-neutral';
+    if (rec === 'SANGAT_BAIK') return 'b-ok';
+    if (rec === 'BAIK' || rec === 'PERTAHANKAN') return 'b-info';
+    if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') return 'b-warn';
+    if (rec === 'EVALUASI_KONTRAK') return 'b-bad';
+    return 'b-neutral';
   }
 
   // ===== KALKULASI RUMUS DINAMIS V2, KEPATUHAN KORLAP, FEEDBACK ANGGOTA, HR ADJUSTMENT, RED FLAG & TREN =====
@@ -241,7 +264,7 @@
     return { byEmp: byEmp, targetDays: targetDays, periodStarted: periodStarted, anyAttInPeriod: evalCache.periodAttendance.length > 0 };
   }
 
-  function computeKorlapComplianceMap(period) {
+  function computeKorlapComplianceMap(period, forceFinalize) {
     var result = {};
     if (!period) return result;
     var kmMap = getKorlapMembersMap();
@@ -256,7 +279,8 @@
     });
 
     var today = getTodayWIB();
-    var pastCutOff = today > period.cut_off_date;
+    var isOpen = period.status === 'open' && !forceFinalize;
+    var pastCutOff = period.cut_off_date ? (today > period.cut_off_date) : false;
 
     getActiveKorlaps().forEach(function(k) {
       var memberIds = (kmMap[k.id] || []).filter(function(mid) { return !!activeEmpMap[mid] && mid !== k.id; });
@@ -274,14 +298,22 @@
       var pending = Math.max(0, total - done);
       var score = null;
       var statusLabel = 'Tanpa Anggota';
+      var isWaiting = false;
       if (total > 0) {
-        var compRatio = done / total;
-        var onTimeRatio = done > 0 ? (onTime / done) : 0;
-        score = round2(clamp(1 + 4 * (0.7 * compRatio + 0.3 * compRatio * onTimeRatio), 1.0, 5.0));
-        if (pending === 0 && late === 0) statusLabel = 'Tepat Waktu';
-        else if (pending === 0 && late > 0) statusLabel = 'Selesai (Terlambat)';
-        else if (pastCutOff) statusLabel = 'Terlambat (' + done + '/' + total + ')';
-        else statusLabel = 'Proses (' + done + '/' + total + ')';
+        if (done === 0 && isOpen && !pastCutOff) {
+          // Belum melewati cut-off & periode masih open: jangan beri skor 1.00 dulu
+          score = null;
+          statusLabel = 'Menunggu (0/' + total + ')';
+          isWaiting = true;
+        } else {
+          var compRatio = done / total;
+          var onTimeRatio = done > 0 ? (onTime / done) : 0;
+          score = round2(clamp(1 + 4 * (0.7 * compRatio + 0.3 * compRatio * onTimeRatio), 1.0, 5.0));
+          if (pending === 0 && late === 0) statusLabel = 'Tepat Waktu';
+          else if (pending === 0 && late > 0) statusLabel = 'Selesai (Terlambat)';
+          else if (pastCutOff || !isOpen) statusLabel = 'Terlambat (' + done + '/' + total + ')';
+          else statusLabel = 'Proses (' + done + '/' + total + ')';
+        }
       }
       result[k.id] = {
         totalMembers: total,
@@ -290,7 +322,8 @@
         lateCount: late,
         pendingCount: pending,
         score: score,
-        statusLabel: statusLabel
+        statusLabel: statusLabel,
+        isWaiting: isWaiting
       };
     });
     return result;
@@ -351,12 +384,13 @@
 
   function computeRecommendation(finalScore, incSummary, trend) {
     if (finalScore === null || finalScore === undefined || isNaN(finalScore)) return 'DATA_BELUM_LENGKAP';
-    if (finalScore < 2.75) return 'EVALUASI_KONTRAK';
+    if (finalScore < 2.50) return 'EVALUASI_KONTRAK';
     if (incSummary && incSummary.sp >= 2) return 'EVALUASI_KONTRAK';
-    if (incSummary && (incSummary.sp >= 1 || incSummary.komplain >= 2)) return 'PEMBINAAN_SP';
-    if (finalScore < 3.80) return 'PEMBINAAN_SP';
-    if (trend && trend.direction === 'TURUN' && trend.delta <= -0.6) return 'PEMBINAAN_SP';
-    return 'PERTAHANKAN';
+    if (incSummary && (incSummary.sp >= 1 || incSummary.komplain >= 2)) return 'PEMBINAAN';
+    if (finalScore < 3.00) return 'PEMBINAAN';
+    if (trend && trend.direction === 'TURUN' && trend.delta <= -0.6) return 'PEMBINAAN';
+    if (finalScore >= 4.00) return 'SANGAT_BAIK';
+    return 'BAIK';
   }
 
   // Rumus normalisasi dinamis V2 + HR Adjustment opsional (clamp 1.00 - 5.00)
@@ -365,18 +399,24 @@
     var activeWeightSum = 0;
     var weightsUsed = { effective_total: 0, nominal_total: 0, components: {} };
     var filledCount = 0;
+    var applicableTotal = 0;
     var missingLabels = [];
 
     components.forEach(function(c) {
+      if (c.excluded) {
+        weightsUsed.components[c.key] = { nominal: c.weight, score: null, used: false, excluded: true };
+        return;
+      }
+      applicableTotal++;
       weightsUsed.nominal_total += c.weight;
       var hasVal = (c.score !== null && c.score !== undefined && !isNaN(c.score));
       if (hasVal) {
         weightedSum += Number(c.score) * c.weight;
         activeWeightSum += c.weight;
         filledCount++;
-        weightsUsed.components[c.key] = { nominal: c.weight, score: round2(Number(c.score)), used: true };
+        weightsUsed.components[c.key] = { nominal: c.weight, score: round2(Number(c.score)), used: true, excluded: false };
       } else {
-        weightsUsed.components[c.key] = { nominal: c.weight, score: null, used: false };
+        weightsUsed.components[c.key] = { nominal: c.weight, score: null, used: false, excluded: false };
         missingLabels.push(c.shortLabel);
       }
     });
@@ -394,9 +434,9 @@
     weightsUsed.base_score = baseScore;
     weightsUsed.hr_adjustment = adj;
 
-    var totalComp = components.length;
+    var totalComp = applicableTotal;
     var completenessLabel = '';
-    if (filledCount === totalComp) {
+    if (totalComp > 0 && filledCount === totalComp) {
       completenessLabel = 'Lengkap (' + filledCount + '/' + totalComp + ')';
     } else if (filledCount === 0) {
       completenessLabel = 'Belum Ada Data (0/' + totalComp + ')';
@@ -451,11 +491,12 @@
     };
   }
 
-  function buildEvaluationRows(period) {
+  function buildEvaluationRows(period, opts) {
     if (!period) return [];
     var isFinal = period.status === 'finalized';
+    var finalizing = !!(opts && opts.finalizing);
     var attData = computeAttendanceByEmp(period);
-    var compMap = computeKorlapComplianceMap(period);
+    var compMap = computeKorlapComplianceMap(period, finalizing);
     var snapMap = {};
     evalCache.snapshots.forEach(function(s) {
       if (s.period_id === period.id) snapMap[s.employee_id] = s;
@@ -502,6 +543,7 @@
           emp: emp,
           isKorlap: !!snap.is_korlap_snapshot,
           isFinalized: true,
+          isPartialOpen: false,
           snapshot: snap,
           raw: raw,
           scorePresensi: snap.score_presensi !== null ? Number(snap.score_presensi) : null,
@@ -546,6 +588,7 @@
         : null;
       var compInfo = compMap[emp.id] || null;
       var scoreCompliance = (isKorlap && compInfo) ? compInfo.score : null;
+      var korlapHasNoMembers = isKorlap && (!compInfo || compInfo.totalMembers === 0);
 
       var hrAdj = adjRec ? round2(Number(adjRec.adjustment_score) || 0) : 0;
       var hrNote = adjRec ? (adjRec.notes || '') : '';
@@ -556,9 +599,9 @@
       var components = isKorlap
         ? [
             { key: 'presensi', shortLabel: 'Presensi', weight: 25, score: scorePresensi },
-            { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 25, score: scoreCompliance },
+            { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 25, score: scoreCompliance, excluded: korlapHasNoMembers },
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 30, score: scorePejabat },
-            { key: 'feedback_anggota', shortLabel: 'Feedback Anggota', weight: 20, score: scoreMemberFeedback }
+            { key: 'feedback_anggota', shortLabel: 'Feedback Anggota', weight: 20, score: scoreMemberFeedback, excluded: korlapHasNoMembers && scoreMemberFeedback === null }
           ]
         : [
             { key: 'presensi', shortLabel: 'Presensi', weight: 30, score: scorePresensi },
@@ -573,12 +616,14 @@
         ? ('Siap Finalisasi (' + calc.filledCount + '/' + calc.totalComp + ')')
         : ('Menunggu ' + calc.missingLabels.join(', '));
 
+      var isPartialOpen = !isFinal && !finalizing && calc.missingLabels.length > 0;
       var rec = computeRecommendation(calc.finalScore, incSum, trend);
 
       return {
         emp: emp,
         isKorlap: isKorlap,
         isFinalized: false,
+        isPartialOpen: isPartialOpen,
         snapshot: null,
         raw: raw,
         scorePresensi: scorePresensi,
@@ -836,9 +881,9 @@
       if (f.role === 'OS' && r.isKorlap) return false;
       if (f.role === 'KORLAP' && !r.isKorlap) return false;
       if (f.cond === 'RED_FLAG' && !r.hasRedFlag) return false;
-      if (f.cond === 'PENDING' && r.liveStatusLabel.indexOf('Menunggu') !== 0) return false;
-      if (f.cond === 'PEMBINAAN_SP' && r.recommendation !== 'PEMBINAAN_SP') return false;
-      if (f.cond === 'EVALUASI_KONTRAK' && r.recommendation !== 'EVALUASI_KONTRAK') return false;
+      if (f.cond === 'PENDING' && !r.isPartialOpen && r.liveStatusLabel.indexOf('Menunggu') !== 0) return false;
+      if ((f.cond === 'PEMBINAAN' || f.cond === 'PEMBINAAN_SP') && (r.isPartialOpen || (r.recommendation !== 'PEMBINAAN' && r.recommendation !== 'PEMBINAAN_SP'))) return false;
+      if (f.cond === 'EVALUASI_KONTRAK' && (r.isPartialOpen || r.recommendation !== 'EVALUASI_KONTRAK')) return false;
       return true;
     });
 
@@ -855,7 +900,9 @@
         ? (r.scoreCompliance !== null
             ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreCompliance) + '">' + r.scoreCompliance.toFixed(2) + '</span>' +
               (r.complianceMeta ? '<div class="text-[10px] text-slate-400">' + r.complianceMeta.doneCount + '/' + r.complianceMeta.totalMembers + ' anggota</div>' : '')
-            : '<span class="text-xs text-slate-400">Tanpa anggota</span>')
+            : (r.complianceMeta && r.complianceMeta.isWaiting
+                ? '<span class="text-[11px] text-amber-600 dark:text-amber-400">' + esc(r.complianceMeta.statusLabel) + '</span>'
+                : '<span class="text-xs text-slate-400" title="0/0 anggota — dikecualikan dari pembobotan">—</span>'))
         : (r.scoreKorlap !== null
             ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreKorlap) + '">' + r.scoreKorlap.toFixed(2) + '</span>' +
               '<div class="text-[10px] text-slate-400">' + r.raw.korlap.length + ' Korlap</div>'
@@ -866,7 +913,9 @@
         ? (r.scoreMemberFeedback !== null
             ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreMemberFeedback) + '">' + r.scoreMemberFeedback.toFixed(2) + '</span>' +
               '<div class="text-[10px] text-slate-400">' + r.raw.memberFb.length + ' anonim</div>'
-            : '<span class="text-[11px] text-slate-400">Menunggu</span>')
+            : (r.complianceMeta && r.complianceMeta.totalMembers === 0
+                ? '<span class="text-slate-300 dark:text-slate-600">—</span>'
+                : '<span class="text-[11px] text-slate-400">Menunggu</span>'))
         : '<span class="text-slate-300 dark:text-slate-600">—</span>';
 
       // Kolom Penyesuaian HR Opsional (OS & Korlap)
@@ -918,7 +967,7 @@
           statusPill + redFlagPill +
         '</td>' +
         '<td class="py-3 px-4">' +
-          '<div class="mb-1">' + badgeRecommendation(r.recommendation) + '</div>' +
+          '<div class="mb-1">' + badgeRecommendation(r.recommendation, r.isPartialOpen, r.finalScore) + '</div>' +
           '<div class="text-[11px] font-medium ' + trendCls + '">' + esc(r.trend.label) + ' <span class="font-mono text-[10px] text-slate-400">(' + trendNums + ')</span></div>' +
         '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap">' +
@@ -943,8 +992,8 @@
           '<option value="ALL" ' + (f.cond === 'ALL' ? 'selected' : '') + '>Semua Kondisi</option>' +
           '<option value="RED_FLAG" ' + (f.cond === 'RED_FLAG' ? 'selected' : '') + '>⚑ Red Flag (Δ≥1.5)</option>' +
           '<option value="PENDING" ' + (f.cond === 'PENDING' ? 'selected' : '') + '>Menunggu Penilai</option>' +
-          '<option value="PEMBINAAN_SP" ' + (f.cond === 'PEMBINAAN_SP' ? 'selected' : '') + '>Perlu Pembinaan / SP</option>' +
-          '<option value="EVALUASI_KONTRAK" ' + (f.cond === 'EVALUASI_KONTRAK' ? 'selected' : '') + '>Evaluasi Kontrak</option>' +
+          '<option value="PEMBINAAN" ' + ((f.cond === 'PEMBINAAN' || f.cond === 'PEMBINAAN_SP') ? 'selected' : '') + '>Perlu Pembinaan</option>' +
+          '<option value="EVALUASI_KONTRAK" ' + (f.cond === 'EVALUASI_KONTRAK' ? 'selected' : '') + '>Evaluasi Kontrak / SP</option>' +
         '</select>' +
       '</div>' +
       '<div class="overflow-x-auto">' +
@@ -975,13 +1024,17 @@
     });
 
     var korlapRows = korlaps.map(function(k) {
-      var c = compMap[k.id] || { totalMembers: 0, doneCount: 0, pendingCount: 0, lateCount: 0, score: null, statusLabel: 'Tanpa Anggota' };
+      var c = compMap[k.id] || { totalMembers: 0, doneCount: 0, pendingCount: 0, lateCount: 0, score: null, statusLabel: 'Tanpa Anggota', isWaiting: false };
       var pct = c.totalMembers > 0 ? Math.round((c.doneCount / c.totalMembers) * 100) : 0;
       var stCls = c.totalMembers === 0
         ? 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-        : (c.pendingCount === 0 && c.lateCount === 0
-            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-            : (c.pendingCount === 0 ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'));
+        : (c.isWaiting
+            ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+            : (c.pendingCount === 0 && c.lateCount === 0
+                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                : (c.pendingCount === 0 || c.statusLabel.indexOf('Proses') === 0
+                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+                    : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300')));
 
       var fbList = fbByKorlap[k.id] || [];
       var fbAvg = fbList.length ? round2(fbList.reduce(function(a, b) { return a + b; }, 0) / fbList.length) : null;
@@ -1617,7 +1670,7 @@
   window._hrEvalOpenFinalizeModal = function() {
     var period = getSelectedPeriod();
     if (!period || period.status !== 'open') return;
-    var rows = buildEvaluationRows(period);
+    var rows = buildEvaluationRows(period, { finalizing: true });
     var fullCnt = rows.filter(function(r) { return r.completenessLabel.indexOf('Lengkap') === 0; }).length;
     var partCnt = rows.filter(function(r) { return r.completenessLabel.indexOf('Parsial') === 0; }).length;
     var emptyCnt = rows.length - fullCnt - partCnt;
@@ -1655,7 +1708,7 @@
     var btn = document.getElementById('btn-do-finalize');
     btn.disabled = true; btn.textContent = 'Mengunci Snapshot...';
 
-    var rows = buildEvaluationRows(period);
+    var rows = buildEvaluationRows(period, { finalizing: true });
     var nowIso = new Date().toISOString();
 
     sb.auth.getUser().then(function(uRes) {
@@ -1951,11 +2004,14 @@
     };
     Object.keys(comps).forEach(function(k) {
       var c = comps[k];
+      var scoreCell = c.score !== null
+        ? Number(c.score).toFixed(2)
+        : (c.excluded ? '— (0 anggota)' : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
       compTbl += '<tr class="border-b border-slate-100 dark:border-slate-800 text-xs">' +
         '<td class="py-2 font-medium">' + esc(compNames[k] || k) + '</td>' +
-        '<td class="py-2 font-mono text-right">' + c.nominal + '%</td>' +
+        '<td class="py-2 font-mono text-right">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
         '<td class="py-2 font-mono text-right">' + (c.used ? (c.effective_pct + '%') : '—') + '</td>' +
-        '<td class="py-2 font-mono font-bold text-right ' + scoreColorCls(c.score) + '">' + (c.score !== null ? Number(c.score).toFixed(2) : 'Kosong') + '</td>' +
+        '<td class="py-2 font-mono font-bold text-right ' + scoreColorCls(c.score) + '">' + scoreCell + '</td>' +
       '</tr>';
     });
     if (r.hrAdjustment !== 0) {
@@ -1978,7 +2034,7 @@
             '<div><div class="text-[11px] text-slate-600 dark:text-slate-300 uppercase font-bold">Skor Akhir ' + (r.isFinalized ? '(Terkunci)' : '(Estimasi)') + '</div>' +
             '<div class="text-2xl font-extrabold font-mono tabular-nums ' + scoreColorCls(r.finalScore) + '">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + ' <span class="text-xs font-sans font-semibold text-slate-600 dark:text-slate-300">' + scorePredicate(r.finalScore) + '</span></div>' +
             '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">' + esc(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</div></div>' +
-            '<div class="text-right">' + badgeRecommendation(r.recommendation) + '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">' + esc(r.trend.label) + '</div></div>' +
+            '<div class="text-right">' + badgeRecommendation(r.recommendation, r.isPartialOpen, r.finalScore) + '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">' + esc(r.trend.label) + '</div></div>' +
           '</div>' +
           '<table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700"><th class="pb-1.5">Komponen</th><th class="pb-1.5 text-right">Bobot</th><th class="pb-1.5 text-right">Efektif</th><th class="pb-1.5 text-right">Skor</th></tr></thead><tbody>' + compTbl + '</tbody></table>' +
           '<div class="space-y-2"><div class="text-xs font-bold text-[#0F2942] dark:text-white">Catatan Penilai & Masukan (Rahasia HR)</div>' + (rawNotesHtml || '<div class="text-xs text-slate-500">Belum ada penilaian masuk.</div>') + '</div>' +
@@ -2024,8 +2080,10 @@
         '.box{border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;background:#FFFFFF;}' +
         '.badge{display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;border:1px solid #CBD5E1;}' +
         '.b-ok{background:#ECFDF5;color:#065F46;border-color:#A7F3D0;}' +
+        '.b-info{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE;}' +
         '.b-warn{background:#FFFBEB;color:#92400E;border-color:#FDE68A;}' +
         '.b-bad{background:#FFF1F2;color:#9F1239;border-color:#FECDD3;}' +
+        '.b-neutral{background:#F1F5F9;color:#475569;border-color:#CBD5E1;}' +
         '.sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px;text-align:center;page-break-inside:avoid;}' +
         '.sigs-2{grid-template-columns:repeat(2,1fr);}' +
         '.sig-space{height:58px;}' +
@@ -2052,7 +2110,7 @@
     var compName = b.company_name || 'Portal HRIS';
     var logoHtml = b.logo_url ? '<img src="' + esc(b.logo_url) + '" alt="Logo" />' : '<div style="font-weight:800;font-size:15px;">' + esc(compName) + '</div>';
 
-    var recCls = r.recommendation === 'PERTAHANKAN' ? 'b-ok' : (r.recommendation === 'EVALUASI_KONTRAK' ? 'b-bad' : 'b-warn');
+    var recCls = recommendationPrintCls(r.recommendation, r.isPartialOpen);
     var compNames = {
       presensi: 'Presensi / Kehadiran',
       korlap: 'Penilaian Korlap',
@@ -2064,7 +2122,10 @@
     var comps = (r.weightsUsed && r.weightsUsed.components) || {};
     var compRows = Object.keys(comps).map(function(k) {
       var c = comps[k];
-      return '<tr><td>' + esc(compNames[k] || k) + '</td><td class="mono">' + c.nominal + '%</td><td class="mono">' + (c.used ? (c.effective_pct + '%') : '0%') + '</td><td class="mono" style="font-weight:700;">' + (c.score !== null ? Number(c.score).toFixed(2) : 'Tidak Terisi') + '</td></tr>';
+      var scTxt = c.score !== null
+        ? Number(c.score).toFixed(2)
+        : (c.excluded ? '— (0 anggota)' : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
+      return '<tr><td>' + esc(compNames[k] || k) + '</td><td class="mono">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td><td class="mono">' + (c.used ? (c.effective_pct + '%') : '0%') + '</td><td class="mono" style="font-weight:700;">' + scTxt + '</td></tr>';
     }).join('');
     if (r.hrAdjustment !== 0) {
       compRows += '<tr style="background:#FFFBEB;"><td colspan="3"><b>Penyesuaian HR (Opsional)</b>' + (r.hrNote ? (' — ' + esc(r.hrNote)) : '') + '</td><td class="mono" style="font-weight:700;">' + formatSigned(r.hrAdjustment) + '</td></tr>';
@@ -2115,7 +2176,7 @@
           '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
             '<div><div style="font-size:10px;color:#64748B;text-transform:uppercase;font-weight:700;">Skor Akhir</div>' +
             '<div class="mono" style="font-size:26px;font-weight:800;line-height:1.1;margin-top:2px;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '<span style="font-size:12px;color:#64748B;"> / 5.00</span></div></div>' +
-            '<span class="badge ' + recCls + '">' + esc(recommendationLabel(r.recommendation)) + '</span>' +
+            '<span class="badge ' + recCls + '">' + esc(recommendationLabel(r.recommendation, r.isPartialOpen, r.finalScore)) + '</span>' +
           '</div>' +
           '<div style="font-size:10.5px;color:#475569;margin-top:6px;">Predikat: <b>' + scorePredicate(r.finalScore) + '</b> • Kelengkapan: <b>' + esc(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</b><br>Tren 3 Periode: <b>' + esc(r.trend.label) + '</b> (' + (r.trend.scores.length ? r.trend.scores.map(function(s) { return s.toFixed(2); }).join(' → ') : '-') + ')</div>' +
         '</div>' +
@@ -2194,7 +2255,7 @@
     });
 
     var trHtml = rows.map(function(r, i) {
-      var recCls = r.recommendation === 'PERTAHANKAN' ? 'b-ok' : (r.recommendation === 'EVALUASI_KONTRAK' ? 'b-bad' : 'b-warn');
+      var recCls = recommendationPrintCls(r.recommendation, r.isPartialOpen);
       return '<tr>' +
         '<td class="mono">' + (i + 1) + '</td>' +
         '<td><b>' + esc(r.emp.nama_lengkap) + '</b>' + (r.isKorlap ? ' <span class="badge">KORLAP</span>' : '') + '</td>' +
@@ -2202,7 +2263,7 @@
         '<td class="mono">' + ((r.attMeta.hadir || 0) + (r.attMeta.dl || 0)) + ' hr</td>' +
         '<td class="mono" style="font-weight:700;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td>' +
         '<td>' + scorePredicate(r.finalScore) + '</td>' +
-        '<td><span class="badge ' + recCls + '">' + esc(recommendationLabel(r.recommendation)) + '</span></td>' +
+        '<td><span class="badge ' + recCls + '">' + esc(recommendationLabel(r.recommendation, r.isPartialOpen, r.finalScore)) + '</span></td>' +
       '</tr>';
     }).join('');
 
