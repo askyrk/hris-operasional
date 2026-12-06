@@ -247,9 +247,9 @@ function callEmpLogin(nik, pin, silent) {
 }
 
 var korlapEvalLoaded = false;
-function loadKorlapEvalScript(session, prefetched) {
-  if (typeof window.initKorlapEval === 'function') {
-    window.initKorlapEval(session, prefetched);
+function loadKorlapEvalScript(session, opts) {
+  if (typeof window.initEmpEval === 'function') {
+    window.initEmpEval(session, opts);
     return;
   }
   if (korlapEvalLoaded) return;
@@ -257,7 +257,7 @@ function loadKorlapEvalScript(session, prefetched) {
   var s = document.createElement('script');
   s.src = '/js/emp-eval.js';
   s.onload = function() {
-    if (typeof window.initKorlapEval === 'function') window.initKorlapEval(session, prefetched);
+    if (typeof window.initEmpEval === 'function') window.initEmpEval(session, opts);
   };
   s.onerror = function() { korlapEvalLoaded = false; };
   document.body.appendChild(s);
@@ -266,21 +266,39 @@ function loadKorlapEvalScript(session, prefetched) {
 function maybeLoadKorlapEval(session) {
   var emp = session && session.data && session.data.employee;
   if (!emp) return;
+  var rpcArgs = {
+    p_nik: session.nik, p_pin: session.pin,
+    p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
+  };
   if (emp.is_korlap === true) {
-    loadKorlapEvalScript(session, null);
-  } else if (typeof emp.is_korlap === 'undefined') {
-    sb.rpc('os_korlap_get_tasks', {
-      p_nik: session.nik, p_pin: session.pin,
-      p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
-    }).then(function(r) {
-      if (r.data && r.data.ok && r.data.is_korlap === true) {
-        emp.is_korlap = true;
-        loadKorlapEvalScript(session, r.data);
-      } else if (r.data && r.data.ok) {
-        emp.is_korlap = false;
+    loadKorlapEvalScript(session, { loadKorlap: true, loadMember: true });
+    return;
+  }
+  if (emp.is_korlap === false) {
+    sb.rpc('os_member_get_korlap_tasks', rpcArgs).then(function(r) {
+      var d = r.data;
+      if (d && d.ok && d.has_korlap && d.periods && d.periods.length > 0) {
+        loadKorlapEvalScript(session, { memberData: d });
       }
     });
+    return;
   }
+  Promise.all([
+    sb.rpc('os_korlap_get_tasks', rpcArgs),
+    sb.rpc('os_member_get_korlap_tasks', rpcArgs)
+  ]).then(function(res) {
+    var kd = res[0] && res[0].data;
+    var md = res[1] && res[1].data;
+    var isK = !!(kd && kd.ok && kd.is_korlap === true);
+    if (kd && kd.ok) emp.is_korlap = isK;
+    var hasFb = !!(md && md.ok && md.has_korlap && md.periods && md.periods.length > 0);
+    if (isK || hasFb) {
+      loadKorlapEvalScript(session, {
+        korlapData: isK ? kd : null,
+        memberData: hasFb ? md : null
+      });
+    }
+  });
 }
 
 function openWaAdmin() {
