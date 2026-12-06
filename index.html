@@ -104,6 +104,27 @@
     .emp-check { width: 60px; height: 60px; line-height: 60px; margin: 0 auto 16px; border-radius: 50%; background: var(--green); color: #FFF; font-size: 30px; font-weight: 800; }
     .emp-ov-title { font-size: 18px; font-weight: 800; color: var(--navy); margin-bottom: 6px; }
     .emp-ov-sub { font-size: 15px; color: var(--muted); line-height: 1.5; }
+
+    /* GRID PILIHAN JENIS PENGAJUAN (RAMAH PEKERJA SENIOR) */
+    .req-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .req-opt-btn { width: 100%; min-height: 54px; padding: 12px 13px; border-radius: 12px; border: 1.5px solid #CBD5E1; background: #FFFFFF; color: var(--navy); font-size: 14px; font-weight: 700; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; line-height: 1.25; }
+    .req-opt-btn.span-2 { grid-column: 1 / -1; }
+    .req-opt-btn .req-chk { display: none; width: 22px; height: 22px; border-radius: 9999px; background: var(--primary); color: #FFFFFF; font-size: 13px; font-weight: 800; align-items: center; justify-content: center; flex-shrink: 0; }
+    .req-opt-btn.selected { border: 2px solid #1D5BD6; background: #EFF6FF; color: #0F2942; }
+    .req-opt-btn.selected .req-chk { display: inline-flex; }
+    .req-grid-err .req-opt-btn { border-color: #FDA4AF; }
+    .req-hint-err { margin-top: 8px; font-size: 13px; font-weight: 700; color: #9F1239; }
+
+    /* ACCORDION RIWAYAT PENGAJUAN + SMART PEEK */
+    .acc-card { background: var(--card); border: 1.5px solid var(--border); border-radius: 16px; margin-bottom: 14px; overflow: hidden; box-shadow: 0 1px 4px rgba(15, 41, 66, 0.04); }
+    .acc-head { width: 100%; min-height: 54px; padding: 13px 16px; background: var(--card); color: var(--navy); display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
+    .acc-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .acc-title { font-size: 14px; font-weight: 800; color: var(--navy); }
+    .acc-count { display: inline-block; padding: 2px 9px; border-radius: 9999px; font-size: 12px; font-weight: 700; background: #F1F5F9; color: var(--navy); border: 1px solid var(--border); }
+    .acc-toggle-lbl { font-size: 13px; font-weight: 700; color: var(--primary); white-space: nowrap; }
+    .acc-peek { padding: 10px 16px 12px; border-top: 1px solid var(--border); background: #FFFBEB; }
+    .acc-peek-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; color: var(--navy); }
+    .acc-body { padding: 4px 16px 12px; border-top: 1px solid var(--border); }
   </style>
 </head>
 <body>
@@ -202,14 +223,16 @@
   <div id="box-req-form" class="panel-box hidden">
     <form onsubmit="submitEmpRequest(event)">
       <div class="form-group">
-        <label>Jenis Pengajuan</label>
-        <select id="req-jenis" onchange="onReqJenisChange()">
-          <option value="IZIN">Izin Tidak Masuk</option>
-          <option value="CUTI">Cuti</option>
-          <option value="SAKIT">Sakit</option>
-          <option value="LUPA_MASUK">Lupa Presensi Masuk</option>
-          <option value="LUPA_PULANG">Lupa Presensi Pulang</option>
-        </select>
+        <label>Pilih Jenis Pengajuan <span style="color:var(--red);">*</span></label>
+        <input type="hidden" id="req-jenis" value="" />
+        <div id="req-jenis-grid" class="req-grid" role="radiogroup" aria-label="Jenis Pengajuan">
+          <button type="button" class="req-opt-btn" data-req-jenis="SAKIT" aria-pressed="false" onclick="selectReqJenis('SAKIT')"><span>Sakit</span><span class="req-chk" aria-hidden="true">✓</span></button>
+          <button type="button" class="req-opt-btn" data-req-jenis="IZIN" aria-pressed="false" onclick="selectReqJenis('IZIN')"><span>Izin Tidak Masuk</span><span class="req-chk" aria-hidden="true">✓</span></button>
+          <button type="button" class="req-opt-btn" data-req-jenis="CUTI" aria-pressed="false" onclick="selectReqJenis('CUTI')"><span>Cuti</span><span class="req-chk" aria-hidden="true">✓</span></button>
+          <button type="button" class="req-opt-btn" data-req-jenis="LUPA_MASUK" aria-pressed="false" onclick="selectReqJenis('LUPA_MASUK')"><span>Lupa Absen Masuk</span><span class="req-chk" aria-hidden="true">✓</span></button>
+          <button type="button" class="req-opt-btn span-2" data-req-jenis="LUPA_PULANG" aria-pressed="false" onclick="selectReqJenis('LUPA_PULANG')"><span>Lupa Absen Pulang</span><span class="req-chk" aria-hidden="true">✓</span></button>
+        </div>
+        <div id="req-jenis-err" class="req-hint-err hidden">Silakan pilih dulu jenis pengajuan di atas (Sakit, Izin, atau Cuti).</div>
       </div>
       <div class="form-group">
         <label id="req-tgl-label">Dari Tanggal</label>
@@ -226,9 +249,18 @@
     </form>
   </div>
 
-  <div id="box-req-hist" class="panel-box hidden" style="padding:14px 16px;">
-    <strong style="font-size:13px; color:var(--navy); text-transform:uppercase; letter-spacing:0.03em; display:block; margin-bottom:6px;">Status Pengajuan Terakhir</strong>
-    <div id="emp-req-list"></div>
+  <div id="box-req-hist" class="acc-card hidden">
+    <button type="button" class="acc-head" id="btn-req-acc-toggle" aria-expanded="false" onclick="toggleEmpReqAccordion()">
+      <span class="acc-title-wrap">
+        <span class="acc-title">Riwayat Pengajuan Saya</span>
+        <span id="emp-req-count" class="acc-count">0</span>
+      </span>
+      <span id="emp-req-acc-lbl" class="acc-toggle-lbl">Lihat ▾</span>
+    </button>
+    <div id="emp-req-peek" class="acc-peek hidden"></div>
+    <div id="emp-req-body" class="acc-body hidden">
+      <div id="emp-req-list"></div>
+    </div>
   </div>
 
   <button class="menu-btn" onclick="toggleBox('box-pin-form')">

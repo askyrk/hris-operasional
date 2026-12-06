@@ -598,6 +598,7 @@ function loadMonthlyRecap() {
     .order('jam_masuk', { ascending: true })
     .then(function(res) {
       hrCache.monthlyRaw = res.data || [];
+      hrCache.monthlyLoadedYm = ym;
       renderMonthlyRecap();
     });
 }
@@ -725,6 +726,319 @@ function exportMonthlyMatrixXLSX() {
   XLSX.utils.book_append_sheet(wb, ws, 'Presensi ' + ym);
   XLSX.writeFile(wb, 'Matriks_Presensi_' + locTag + '_' + ym + '.xlsx');
   showToast('Matriks Excel berhasil diunduh');
+}
+
+// ===== CETAK MATRIKS PRESENSI BULANAN (A4 / F4 LANDSCAPE FORMAL) =====
+function formatIndoMonthYear(ym) {
+  if (!ym || ym.indexOf('-') === -1) return ym || '-';
+  var parts = ym.split('-');
+  var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+  var months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  if (!y || !m || m < 1 || m > 12) return ym;
+  return months[m - 1] + ' ' + y;
+}
+
+function openPrintMatrixModal() {
+  var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
+  if (hrCache.monthlyLoadedYm !== ym) {
+    loadMonthlyRecap();
+  }
+  var locId = document.getElementById('filter-recap-loc').value;
+  var locObj = hrCache.locations.find(function(l) { return l.id === locId; });
+  var locLabel = locObj ? (locObj.nama_lokasi + (locObj.kota ? ' (' + locObj.kota + ')' : '')) : 'Semua Lokasi Penempatan';
+  var emps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId); });
+  if (!emps.length) { showToast('Tidak ada karyawan aktif untuk dicetak pada filter ini.', true); return; }
+
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">🖨 Cetak Matriks Presensi Bulanan</h3><p class="text-xs text-slate-500 mt-0.5">Format dokumen resmi Landscape siap simpan PDF atau cetak kertas.</p></div>' +
+      '<button onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
+    '</div>' +
+    '<div class="space-y-4">' +
+      '<div class="rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 text-xs space-y-1">' +
+        '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Bulan</span><strong class="text-[#0F2942] dark:text-white">' + esc(formatIndoMonthYear(ym)) + '</strong></div>' +
+        '<div class="flex justify-between gap-2"><span class="text-slate-500">Cakupan Lokasi</span><strong class="text-[#0F2942] dark:text-white text-right">' + esc(locLabel) + '</strong></div>' +
+        '<div class="flex justify-between gap-2"><span class="text-slate-500">Jumlah Personel</span><strong class="text-[#0F2942] dark:text-white">' + emps.length + ' orang aktif</strong></div>' +
+      '</div>' +
+      '<div>' +
+        '<label class="' + LBL_CLS + '">Pilih Ukuran Kertas (Landscape)</label>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
+          '<label class="flex items-start gap-2.5 p-3 rounded-xl border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/20 cursor-pointer" id="lbl-paper-A4">' +
+            '<input type="radio" name="matrix-paper-size" value="A4" checked onchange="onMatrixPaperChange(\'A4\')" class="mt-0.5 accent-[#1D5BD6]" />' +
+            '<div><div class="text-sm font-bold text-[#0F2942] dark:text-white">A4 Landscape</div><div class="text-[11px] text-slate-500 font-mono">297 × 210 mm • Standar PDF</div></div>' +
+          '</label>' +
+          '<label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 cursor-pointer" id="lbl-paper-F4">' +
+            '<input type="radio" name="matrix-paper-size" value="F4" onchange="onMatrixPaperChange(\'F4\')" class="mt-0.5 accent-[#1D5BD6]" />' +
+            '<div><div class="text-sm font-bold text-[#0F2942] dark:text-white">F4 / Folio Landscape</div><div class="text-[11px] text-slate-500 font-mono">330 × 215 mm • Lebih lega</div></div>' +
+          '</label>' +
+        '</div>' +
+      '</div>' +
+      '<p class="text-[11px] text-slate-500 leading-relaxed">Tips: Di dialog Print browser, pastikan orientasi <b>Landscape</b> dan ukuran kertas sesuai pilihan (A4 atau F4/Folio). Header tabel otomatis berulang jika lebih dari 1 halaman.</p>' +
+      '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>' +
+        '<button type="button" onclick="confirmPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">🖨 Buka Pratinjau Cetak</button>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+function onMatrixPaperChange(size) {
+  var a4 = document.getElementById('lbl-paper-A4');
+  var f4 = document.getElementById('lbl-paper-F4');
+  if (!a4 || !f4) return;
+  var activeCls = 'flex items-start gap-2.5 p-3 rounded-xl border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/20 cursor-pointer';
+  var idleCls = 'flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 cursor-pointer';
+  a4.className = size === 'A4' ? activeCls : idleCls;
+  f4.className = size === 'F4' ? activeCls : idleCls;
+}
+
+function confirmPrintMatrixModal() {
+  var checked = document.querySelector('input[name="matrix-paper-size"]:checked');
+  var paper = checked ? checked.value : 'A4';
+  closeModal();
+  printMonthlyMatrix(paper);
+}
+
+function buildMonthlyMatrixPrintHtml(paperSize) {
+  var isF4 = String(paperSize || 'A4').toUpperCase() === 'F4';
+  var pageSizeCss = isF4 ? '330mm 215mm' : '297mm 210mm';
+  var sheetW = isF4 ? '330mm' : '297mm';
+  var sheetH = isF4 ? '215mm' : '210mm';
+  var paperLabel = isF4 ? 'F4 / Folio Landscape (330 × 215 mm)' : 'A4 Landscape (297 × 210 mm)';
+
+  var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
+  var locId = document.getElementById('filter-recap-loc').value;
+  var locObj = hrCache.locations.find(function(l) { return l.id === locId; });
+  var locLabel = locObj ? (locObj.nama_lokasi + (locObj.kota ? ' (' + locObj.kota + ')' : '')) : 'Semua Lokasi Penempatan';
+  var periodLabel = formatIndoMonthYear(ym);
+
+  var parts = ym.split('-');
+  var year = parseInt(parts[0], 10), month = parseInt(parts[1], 10);
+  var lastDay = new Date(year, month, 0).getDate();
+  var todayWIB = getTodayWIB();
+
+  var emps = hrCache.employees.filter(function(e) {
+    return e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId);
+  }).slice().sort(function(a, b) {
+    var la = (a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : '';
+    var lb = (b.hris_locations && b.hris_locations.nama_lokasi) ? b.hris_locations.nama_lokasi : '';
+    if (la !== lb) return la.localeCompare(lb);
+    return String(a.nama_lengkap || '').localeCompare(String(b.nama_lengkap || ''));
+  });
+  if (!emps.length) return { ok: false, error: 'Tidak ada karyawan aktif untuk dicetak.' };
+
+  // Petakan status harian per karyawan untuk bulan ym
+  var statusPriority = { DINAS_LUAR: 5, HADIR: 4, TERLAMBAT: 3, SAKIT: 2, IZIN: 1, CUTI: 1 };
+  var dayMap = {};
+  (hrCache.monthlyRaw || []).forEach(function(a) {
+    if (!a || !a.tanggal || a.tanggal.indexOf(ym) !== 0) return;
+    if (!dayMap[a.employee_id]) dayMap[a.employee_id] = {};
+    var prev = dayMap[a.employee_id][a.tanggal];
+    var curSt = a.status || 'HADIR';
+    if (!prev || (statusPriority[curSt] || 0) >= (statusPriority[prev] || 0)) {
+      dayMap[a.employee_id][a.tanggal] = curSt;
+    }
+  });
+
+  // Colgroup proporsional agar 100% muat 1 halaman lebar tanpa terpotong
+  var dayPct = (62.5 / lastDay).toFixed(3);
+  var colgroup = '<colgroup>' +
+    '<col style="width:2.4%;" />' +
+    '<col style="width:13.2%;" />' +
+    '<col style="width:9.4%;" />';
+  var dayHeadCells = '';
+  var dayDow = [];
+  for (var d = 1; d <= lastDay; d++) {
+    var dow = new Date(year, month - 1, d).getDay();
+    dayDow[d] = dow;
+    colgroup += '<col style="width:' + dayPct + '%;" />';
+    dayHeadCells += '<th class="dc' + (dow === 0 ? ' sun' : '') + '">' + d + '</th>';
+  }
+  colgroup += '<col style="width:2.5%;" /><col style="width:2.5%;" /><col style="width:2.5%;" /><col style="width:2.5%;" /><col style="width:2.5%;" /></colgroup>';
+
+  var grand = { H: 0, T: 0, I: 0, S: 0, A: 0 };
+  var bodyRows = emps.map(function(e, idx) {
+    var empDays = dayMap[e.id] || {};
+    var cnt = { H: 0, T: 0, I: 0, S: 0, A: 0 };
+    var cells = '';
+    for (var d = 1; d <= lastDay; d++) {
+      var dd = String(d).padStart(2, '0');
+      var ymd = ym + '-' + dd;
+      var st = empDays[ymd];
+      var isSun = dayDow[d] === 0;
+      var code = '';
+      var cls = 'dc';
+      if (st) {
+        if (st === 'DINAS_LUAR') { code = 'DL'; cnt.H++; cls += ' c-dl'; }
+        else if (st === 'TERLAMBAT') { code = 'T'; cnt.T++; cls += ' c-t'; }
+        else if (st === 'SAKIT') { code = 'S'; cnt.S++; cls += ' c-s'; }
+        else if (st === 'IZIN') { code = 'I'; cnt.I++; cls += ' c-i'; }
+        else if (st === 'CUTI') { code = 'C'; cnt.I++; cls += ' c-i'; }
+        else { code = 'H'; cnt.H++; cls += ' c-h'; }
+      } else if (isSun) {
+        code = '-';
+        cls += ' sun';
+      } else if (ymd < todayWIB) {
+        code = 'A';
+        cnt.A++;
+        cls += ' c-a';
+      }
+      cells += '<td class="' + cls + '">' + code + '</td>';
+    }
+    grand.H += cnt.H; grand.T += cnt.T; grand.I += cnt.I; grand.S += cnt.S; grand.A += cnt.A;
+
+    var jab = String(e.jabatan || '').trim();
+    var locNm = (e.hris_locations && e.hris_locations.nama_lokasi) ? e.hris_locations.nama_lokasi : '';
+    var jabLoc = locId
+      ? (jab || '-')
+      : (jab && locNm ? (jab + ' / ' + locNm) : (jab || locNm || '-'));
+
+    return '<tr>' +
+      '<td class="num tc">' + (idx + 1) + '</td>' +
+      '<td class="nm">' + esc(e.nama_lengkap || '-') + '</td>' +
+      '<td class="jb">' + esc(jabLoc) + '</td>' +
+      cells +
+      '<td class="num sc">' + cnt.H + '</td>' +
+      '<td class="num sc">' + cnt.T + '</td>' +
+      '<td class="num sc">' + cnt.I + '</td>' +
+      '<td class="num sc">' + cnt.S + '</td>' +
+      '<td class="num sc' + (cnt.A > 0 ? ' c-a' : '') + '">' + cnt.A + '</td>' +
+    '</tr>';
+  }).join('');
+
+  bodyRows += '<tr class="tot-row">' +
+    '<td colspan="' + (3 + lastDay) + '" style="text-align:right;font-weight:700;padding-right:6px;">TOTAL KESELURUHAN (' + emps.length + ' PERSONEL)</td>' +
+    '<td class="num sc">' + grand.H + '</td>' +
+    '<td class="num sc">' + grand.T + '</td>' +
+    '<td class="num sc">' + grand.I + '</td>' +
+    '<td class="num sc">' + grand.S + '</td>' +
+    '<td class="num sc">' + grand.A + '</td>' +
+  '</tr>';
+
+  // Kop Surat Formal (tanpa duplikasi nama perusahaan)
+  var b = (activeCompany && activeCompany.branding) || {};
+  var compName = String(b.company_name || 'PERUSAHAAN').trim();
+  var rawSub = String(b.app_subtitle || '').trim();
+  var subLine = (rawSub && rawSub.toLowerCase() !== compName.toLowerCase())
+    ? rawSub
+    : 'Divisi Operasional & Sumber Daya Manusia';
+
+  var kopHtml = b.logo_url
+    ? '<div class="kop kop-with-logo"><div class="kop-logo"><img src="' + esc(b.logo_url) + '" alt="Logo" /></div><div><div class="kop-company">' + esc(compName.toUpperCase()) + '</div><div class="kop-sub">' + esc(subLine) + '</div></div></div>'
+    : '<div class="kop kop-center"><div class="kop-company">' + esc(compName.toUpperCase()) + '</div><div class="kop-sub">' + esc(subLine) + '</div></div>';
+
+  // Blok tanda tangan resmi dari companies.branding (tanpa display name akun login)
+  var hrSigTitle = String(b.hr_signatory_title || '').trim() || 'HRD / Operasional';
+  var hrSigName = String(b.hr_signatory_name || '').trim();
+  var hrSigNameHtml = hrSigName
+    ? '<div class="sig-name">' + esc(hrSigName) + '</div>'
+    : '<div class="sig-blank">( ............................ )</div>';
+  var printCity = (locObj && locObj.kota) ? locObj.kota : '';
+  var dateLine = printCity ? (esc(printCity) + ', ' + formatIndoDate(todayWIB)) : ('Dicetak tanggal: ' + formatIndoDate(todayWIB));
+  var leftRole = locObj ? 'Pejabat / Penanggung Jawab Lokasi' : 'Pimpinan Operasional';
+
+  var title = 'Matriks Presensi Bulanan — ' + periodLabel + ' — ' + locLabel;
+  var cellFont = isF4 ? '8pt' : '7.5pt';
+  var html = '<!DOCTYPE html><html lang="id"><head><meta name="robots" content="noindex, nofollow" /><meta charset="UTF-8" /><title>' + esc(title) + '</title>' +
+    '<style>' +
+      '@page{size:' + pageSizeCss + ';margin:10mm;}' +
+      '*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;}' +
+      'body{margin:0;color:#0F172A;background:#E2E8F0;font-size:8.5pt;line-height:1.35;}' +
+      '.num{font-variant-numeric:tabular-nums;}' +
+      '.toolbar{background:#0F2942;color:#FFFFFF;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1D5BD6;font-size:12px;}' +
+      '.toolbar button{background:#1D5BD6;color:#FFFFFF;border:none;padding:7px 16px;font-weight:700;cursor:pointer;font-size:12px;}' +
+      '.sheet{width:' + sheetW + ';min-height:' + sheetH + ';margin:14px auto;background:#FFFFFF;padding:10mm;border:1px solid #94A3B8;}' +
+      '.kop{border-bottom:3px double #0F172A;padding-bottom:6px;margin-bottom:10px;}' +
+      '.kop-with-logo{display:flex;align-items:center;gap:12px;}' +
+      '.kop-logo img{max-height:40px;max-width:110px;object-fit:contain;display:block;}' +
+      '.kop-center{text-align:center;}' +
+      '.kop-company{font-size:12.5pt;font-weight:700;color:#0F172A;letter-spacing:0.04em;line-height:1.2;}' +
+      '.kop-sub{font-size:8.5pt;color:#334155;margin-top:2px;}' +
+      '.doc-head{text-align:center;margin:0 0 8px;}' +
+      '.doc-title{font-size:11pt;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#0F172A;margin:0;}' +
+      '.doc-sub{font-size:8.5pt;color:#334155;margin-top:2px;}' +
+      'table.mx{width:100%;border-collapse:collapse;table-layout:fixed;font-size:' + cellFont + ';}' +
+      'table.mx thead{display:table-header-group;}' +
+      'table.mx tr{break-inside:avoid;page-break-inside:avoid;}' +
+      'table.mx th,table.mx td{border:1px solid #334155;padding:3px 2px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;}' +
+      'table.mx th{background:#F1F5F9;font-weight:700;text-align:center;color:#0F172A;font-size:7.2pt;}' +
+      'table.mx th.tl{text-align:left;padding-left:4px;}' +
+      'table.mx td.tc{text-align:center;}' +
+      'table.mx td.nm{padding:3px 4px;font-weight:700;white-space:nowrap;}' +
+      'table.mx td.jb{padding:3px 4px;color:#334155;white-space:nowrap;font-size:7pt;}' +
+      'table.mx td.dc{text-align:center;font-weight:700;padding:2px 1px;}' +
+      'table.mx td.sc{text-align:center;font-weight:700;background:#F8FAFC;}' +
+      'table.mx .sun{background:#E2E8F0;color:#64748B;font-weight:400;}' +
+      'table.mx .c-h{color:#065F46;}' +
+      'table.mx .c-dl{color:#1E40AF;font-size:6.8pt;}' +
+      'table.mx .c-t{color:#92400E;background:#FFFBEB;}' +
+      'table.mx .c-i{color:#4338CA;}' +
+      'table.mx .c-s{color:#0F766E;}' +
+      'table.mx .c-a{color:#9F1239;background:#FFF1F2;}' +
+      'table.mx tr.tot-row td{background:#F1F5F9;font-weight:700;padding:4px 2px;}' +
+      '.legend{margin-top:7px;font-size:7.8pt;color:#334155;border:1px solid #CBD5E1;background:#F8FAFC;padding:5px 8px;}' +
+      '.sig-wrap{margin-top:16px;break-inside:avoid;page-break-inside:avoid;}' +
+      '.sig-grid{display:table;width:100%;table-layout:fixed;}' +
+      '.sig-cell{display:table-cell;width:50%;text-align:center;vertical-align:top;padding:0 16px;font-size:8.5pt;color:#0F172A;}' +
+      '.sig-date{font-size:8.5pt;margin-bottom:3px;}' +
+      '.sig-role{min-height:24px;line-height:1.3;}' +
+      '.sig-space{height:52px;}' +
+      '.sig-name{font-weight:700;text-decoration:underline;color:#0F172A;}' +
+      '.sig-blank{color:#334155;letter-spacing:0.04em;}' +
+      '@media print{body{background:#FFFFFF !important;color:#0F172A !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}.toolbar{display:none !important;}.sheet{width:auto;min-height:auto;margin:0;padding:0;border:none;}}' +
+    '</style></head><body>' +
+    '<div class="toolbar"><span>Pratinjau Cetak — ' + esc(paperLabel) + ' • ' + esc(periodLabel) + '</span><button onclick="window.print()">🖨 Cetak / Simpan PDF</button></div>' +
+    '<div class="sheet">' +
+      kopHtml +
+      '<div class="doc-head">' +
+        '<div class="doc-title">Matriks Rekapitulasi Presensi Bulanan</div>' +
+        '<div class="doc-sub">Periode: <b>' + esc(periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + esc(locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + emps.length + ' Orang</b></div>' +
+      '</div>' +
+      '<table class="mx">' +
+        colgroup +
+        '<thead>' +
+          '<tr>' +
+            '<th rowspan="2">No</th>' +
+            '<th rowspan="2" class="tl">Nama Karyawan</th>' +
+            '<th rowspan="2" class="tl">' + (locId ? 'Jabatan' : 'Jabatan / Lokasi') + '</th>' +
+            '<th colspan="' + lastDay + '">Tanggal (' + esc(periodLabel) + ')</th>' +
+            '<th colspan="5">Ringkasan</th>' +
+          '</tr>' +
+          '<tr>' + dayHeadCells + '<th>H</th><th>T</th><th>I</th><th>S</th><th>A</th></tr>' +
+        '</thead>' +
+        '<tbody>' + bodyRows + '</tbody>' +
+      '</table>' +
+      '<div class="legend"><b>Keterangan:</b> <b>H</b> = Hadir &nbsp;•&nbsp; <b>T</b> = Terlambat &nbsp;•&nbsp; <b>DL</b> = Dinas Luar (terhitung pada kolom H) &nbsp;•&nbsp; <b>I</b> = Izin, <b>C</b> = Cuti (terhitung pada kolom I) &nbsp;•&nbsp; <b>S</b> = Sakit &nbsp;•&nbsp; <b>A</b> = Alpa / Tanpa Keterangan &nbsp;•&nbsp; <b>-</b> = Hari Minggu / Libur.</div>' +
+      '<div class="sig-wrap">' +
+        '<div class="sig-grid">' +
+          '<div class="sig-cell">' +
+            '<div class="sig-date">&nbsp;</div>' +
+            '<div class="sig-role">Mengetahui,<br>' + esc(leftRole) + '</div>' +
+            '<div class="sig-space"></div>' +
+            '<div class="sig-blank">( ............................ )</div>' +
+          '</div>' +
+          '<div class="sig-cell">' +
+            '<div class="sig-date">' + dateLine + '</div>' +
+            '<div class="sig-role">Dibuat oleh,<br>' + esc(hrSigTitle) + '</div>' +
+            '<div class="sig-space"></div>' +
+            hrSigNameHtml +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '</body></html>';
+
+  return { ok: true, title: title, html: html };
+}
+
+function printMonthlyMatrix(paperSize) {
+  var built = buildMonthlyMatrixPrintHtml(paperSize);
+  if (!built.ok) { showToast(built.error || 'Gagal menyiapkan dokumen cetak.', true); return; }
+  var w = window.open('', '_blank', 'width=1160,height=760');
+  if (!w) { showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.', true); return; }
+  w.document.open();
+  w.document.write(built.html);
+  w.document.close();
 }
 
 // ===== 03 / PENGAJUAN & IZIN =====

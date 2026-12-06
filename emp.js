@@ -398,13 +398,33 @@ function updateEmpButtons() {
   document.getElementById('sub-pulang').textContent = noGps ? 'Aktifkan GPS di atas terlebih dahulu' : 'Tekan untuk foto selfie & selesai kerja';
 }
 
+var empReqAccOpen = false;
+var empReqLastList = [];
+
+function selectReqJenis(val) {
+  var inp = document.getElementById('req-jenis');
+  if (inp) inp.value = val || '';
+  var grid = document.getElementById('req-jenis-grid');
+  if (grid) {
+    grid.classList.remove('req-grid-err');
+    grid.querySelectorAll('.req-opt-btn').forEach(function(btn) {
+      var active = !!val && btn.getAttribute('data-req-jenis') === val;
+      btn.classList.toggle('selected', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+  var errEl = document.getElementById('req-jenis-err');
+  if (errEl && val) errEl.classList.add('hidden');
+  onReqJenisChange();
+}
+
 function onReqJenisChange() {
-  var j = document.getElementById('req-jenis').value;
+  var j = (document.getElementById('req-jenis') && document.getElementById('req-jenis').value) || '';
   var needJam = (j === 'LUPA_MASUK' || j === 'LUPA_PULANG');
   document.getElementById('req-jam-wrap').classList.toggle('hidden', !needJam);
   document.getElementById('req-tgl-end-wrap').classList.toggle('hidden', needJam);
   document.getElementById('req-tgl-label').textContent = needJam ? 'Tanggal' : 'Dari Tanggal';
-  document.getElementById('req-jam').value = (j === 'LUPA_PULANG') ? '17:00' : '08:00';
+  if (needJam) document.getElementById('req-jam').value = (j === 'LUPA_PULANG') ? '17:00' : '08:00';
 }
 
 function syncReqEndDate() {
@@ -413,24 +433,81 @@ function syncReqEndDate() {
   if (s && (!eEl.value || eEl.value < s)) eEl.value = s;
 }
 
+function syncEmpReqAccordionUI() {
+  var list = empReqLastList || [];
+  var pendingList = list.filter(function(r) { return r.status === 'PENDING'; });
+  var bodyEl = document.getElementById('emp-req-body');
+  var peekEl = document.getElementById('emp-req-peek');
+  var lblEl = document.getElementById('emp-req-acc-lbl');
+  var btnEl = document.getElementById('btn-req-acc-toggle');
+  if (!bodyEl || !peekEl || !lblEl) return;
+
+  bodyEl.classList.toggle('hidden', !empReqAccOpen);
+  lblEl.textContent = empReqAccOpen ? 'Tutup ▴' : 'Lihat ▾';
+  if (btnEl) btnEl.setAttribute('aria-expanded', empReqAccOpen ? 'true' : 'false');
+
+  // Smart Peek: saat tertutup & ada pengajuan MENUNGGU, tampilkan 1 baris ringkas agar status aktif langsung terlihat
+  if (!empReqAccOpen && pendingList.length > 0) {
+    var top = pendingList[0];
+    var tglTxt = formatDateRange(top.tanggal, top.tanggal_selesai);
+    var extra = pendingList.length > 1 ? (' <span style="color:var(--muted);font-weight:600;">(+' + (pendingList.length - 1) + ' menunggu lagi)</span>') : '';
+    peekEl.innerHTML =
+      '<div class="acc-peek-row">' +
+        '<div><strong>' + esc(String(top.jenis || '').replace('_', ' ')) + '</strong> (' + esc(tglTxt) + ')' + extra + '</div>' +
+        '<span class="badge b-orange">MENUNGGU</span>' +
+      '</div>';
+    peekEl.classList.remove('hidden');
+  } else {
+    peekEl.classList.add('hidden');
+  }
+}
+
+function toggleEmpReqAccordion() {
+  empReqAccOpen = !empReqAccOpen;
+  syncEmpReqAccordionUI();
+}
+
 function renderEmpReqHistory(list) {
   var box = document.getElementById('box-req-hist');
-  if (!list || !list.length) { box.classList.add('hidden'); return; }
+  empReqLastList = list || [];
+  if (!empReqLastList.length) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
+
+  var pendingCount = empReqLastList.filter(function(r) { return r.status === 'PENDING'; }).length;
+  var countEl = document.getElementById('emp-req-count');
+  if (countEl) {
+    countEl.textContent = pendingCount > 0
+      ? (empReqLastList.length + ' • ' + pendingCount + ' Menunggu')
+      : String(empReqLastList.length);
+  }
+
   var html = '';
-  list.forEach(function(r) {
+  empReqLastList.forEach(function(r) {
     var stB = r.status === 'DISETUJUI' ? 'b-green' : (r.status === 'DITOLAK' ? 'b-red' : 'b-orange');
     var tglTxt = formatDateRange(r.tanggal, r.tanggal_selesai);
-    html += '<div class="list-row"><div><strong>' + r.jenis.replace('_', ' ') + '</strong> (' + tglTxt + ')<br><small style="color:var(--muted)">' + esc(r.alasan) + '</small></div><span class="badge ' + stB + '">' + (r.status === 'PENDING' ? 'MENUNGGU' : r.status) + '</span></div>';
+    html += '<div class="list-row"><div><strong>' + esc(String(r.jenis || '').replace('_', ' ')) + '</strong> (' + esc(tglTxt) + ')<br><small style="color:var(--muted)">' + esc(r.alasan) + '</small></div><span class="badge ' + stB + '">' + (r.status === 'PENDING' ? 'MENUNGGU' : esc(r.status)) + '</span></div>';
   });
   document.getElementById('emp-req-list').innerHTML = html;
+  syncEmpReqAccordionUI();
 }
 
 function submitEmpRequest(e) {
   e.preventDefault();
   if (!hasFeature('people_pengajuan')) { showEmpMsg('Fitur pengajuan tidak aktif.', false); return; }
   var btn = document.getElementById('btn-req-send');
-  var jenis = document.getElementById('req-jenis').value;
+  var jenis = (document.getElementById('req-jenis').value || '').trim();
+  if (!jenis) {
+    var grid = document.getElementById('req-jenis-grid');
+    var errEl = document.getElementById('req-jenis-err');
+    if (grid) {
+      grid.classList.add('req-grid-err');
+      if (typeof grid.scrollIntoView === 'function') grid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (errEl) errEl.classList.remove('hidden');
+    showEmpMsg('Silakan pilih dulu jenis pengajuan di atas (Sakit, Izin, atau Cuti).', false);
+    return;
+  }
+
   var tgl = document.getElementById('req-tgl').value;
   var isMulti = isNonWorkStatus(jenis);
   var tglEnd = isMulti ? (document.getElementById('req-tgl-end').value || tgl) : tgl;
@@ -450,10 +527,10 @@ function submitEmpRequest(e) {
       btn.disabled = false; btn.textContent = 'KIRIM PENGAJUAN';
       if (res.error || !res.data || !res.data.ok) { showEmpMsg(res.data ? res.data.message : 'Gagal kirim pengajuan.', false); return; }
       e.target.reset();
+      selectReqJenis('');
       var today = getTodayWIB();
       document.getElementById('req-tgl').value = today;
       document.getElementById('req-tgl-end').value = today;
-      onReqJenisChange();
       document.getElementById('box-req-form').classList.add('hidden');
       showEmpMsg('Pengajuan terkirim ke HR! Tunggu persetujuan.', true);
       callEmpLogin(empSession.nik, empSession.pin, true);

@@ -26,7 +26,7 @@
     loadedCompanyId: null,
     periods: [],
     selectedPeriodId: '',
-    activeSubTab: 'ringkasan', // ringkasan | korlap | pejabat | insiden | indikator
+    activeSubTab: 'ringkasan', // ringkasan | korlap | pejabat | insiden | saran | indikator
     activeCriteriaRole: 'korlap_to_os',
     criteria: [],
     korlapMembers: [],
@@ -34,10 +34,12 @@
     adjustments: [],
     tokens: [],
     incidents: [],
+    publicFeedback: [],
     periodAttendance: [],
     snapshots: [],
     filters: { q: '', loc: '', role: 'ALL', cond: 'ALL' },
     incFilter: { empId: '', cat: '' },
+    fbFilter: { loc: '', status: 'ALL' },
     memberModal: { korlapId: null, selectedSet: {} }
   };
 
@@ -737,13 +739,15 @@
       sb.from('os_korlap_members').select('*').eq('company_id', cid),
       sb.from('os_incidents').select('*, hris_employees(nama_lengkap, jabatan), hris_locations(nama_lokasi)').eq('company_id', cid).order('incident_date', { ascending: false }).order('created_at', { ascending: false }),
       sb.from('os_eval_snapshots').select('*').eq('company_id', cid),
-      sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true })
+      sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+      sb.from('os_public_feedback').select('*, hris_locations(nama_lokasi, kode_lokasi, kota)').eq('company_id', cid).order('created_at', { ascending: false })
     ]).then(function(res) {
       evalCache.periods = (res[0] && res[0].data) || [];
       evalCache.korlapMembers = (res[1] && res[1].data) || [];
       evalCache.incidents = (res[2] && res[2].data) || [];
       evalCache.snapshots = (res[3] && res[3].data) || [];
       evalCache.criteria = (res[4] && res[4].data) || [];
+      evalCache.publicFeedback = (res[5] && res[5].data) || [];
 
       var ensureP = Promise.resolve();
       if (evalCache.criteria.length === 0) {
@@ -806,11 +810,12 @@
     var period = getSelectedPeriod();
     var unassigned = getUnassignedActiveOS(period);
     var rows = buildEvaluationRows(period);
+    var newFeedbackCount = evalCache.publicFeedback.filter(function(fb) { return fb.status === 'BARU'; }).length;
 
     var navBadge = document.getElementById('nav-eval-badge');
     if (navBadge) {
       var rfTotal = rows.filter(function(r) { return r.hasRedFlag; }).length;
-      var warnCnt = unassigned.length + rfTotal;
+      var warnCnt = unassigned.length + rfTotal + newFeedbackCount;
       navBadge.textContent = warnCnt;
       navBadge.classList.toggle('hidden', warnCnt === 0);
     }
@@ -890,15 +895,19 @@
       { id: 'korlap', label: 'Kepatuhan Korlap', count: scopedKorlaps.length },
       { id: 'pejabat', label: 'Link Pejabat Lokasi', count: scopedTokenCount },
       { id: 'insiden', label: 'Log Insiden', count: evalCache.incidents.length },
+      { id: 'saran', label: 'Saran Publik', count: evalCache.publicFeedback.length, badgeNew: newFeedbackCount },
       { id: 'indikator', label: '⚙ Pengaturan Indikator', count: activeCriteriaCount }
     ];
 
     var subTabBar = '<div class="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 gap-1">' +
       subTabs.map(function(t) {
         var act = evalCache.activeSubTab === t.id;
+        var extraBadge = (t.badgeNew && t.badgeNew > 0)
+          ? ' <span class="inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white ml-1">' + t.badgeNew + ' baru</span>'
+          : (' <span class="font-mono text-[11px] opacity-70">(' + t.count + ')</span>');
         return '<button onclick="window._hrEvalSwitchSubTab(\'' + t.id + '\')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm transition-colors ' +
           (act ? 'font-semibold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white') + '">' +
-          esc(t.label) + ' <span class="font-mono text-[11px] opacity-70">(' + t.count + ')</span></button>';
+          esc(t.label) + extraBadge + '</button>';
       }).join('') +
     '</div>';
 
@@ -907,6 +916,7 @@
     else if (evalCache.activeSubTab === 'korlap') bodyContent = renderSubTabKorlap(period, compMap, unassigned);
     else if (evalCache.activeSubTab === 'pejabat') bodyContent = renderSubTabPejabat(period);
     else if (evalCache.activeSubTab === 'insiden') bodyContent = renderSubTabInsiden(period);
+    else if (evalCache.activeSubTab === 'saran') bodyContent = renderSubTabSaran();
     else bodyContent = renderSubTabIndikator();
 
     root.innerHTML =
@@ -1360,6 +1370,364 @@
       '</div>' +
     '</div>';
   }
+
+  // ===== SUB-TAB SARAN PUBLIK (QR CODE 360°) & POSTER QR =====
+  var FB_STATUS_META = {
+    BARU: { label: 'Baru', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30' },
+    DITINJAU: { label: 'Ditinjau', cls: 'bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border-blue-200 dark:border-blue-500/30' },
+    JADI_INSIDEN: { label: 'Jadi Insiden', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30' },
+    DIABAIKAN: { label: 'Diabaikan', cls: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700' }
+  };
+
+  function buildPublicQrUrl(loc) {
+    if (!loc) return '';
+    var code = (loc.kode_lokasi || loc.id || '').trim();
+    var host = (window.location.hostname || '').toLowerCase();
+    var needSlug = (!host || host === 'localhost' || host === '127.0.0.1' || host.indexOf('.pages.dev') !== -1 || host.indexOf('.vercel.app') !== -1);
+    var slugQ = (needSlug && activeCompany && activeCompany.slug) ? ('&c=' + encodeURIComponent(activeCompany.slug)) : '';
+    return window.location.origin + '/saran.html?loc=' + encodeURIComponent(code) + slugQ;
+  }
+
+  function renderSubTabSaran() {
+    var f = evalCache.fbFilter || { loc: '', status: 'ALL' };
+    var locOpts = '<option value="">Semua Lokasi</option>' + (hrCache.locations || []).map(function(l) {
+      return '<option value="' + l.id + '" ' + (f.loc === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + (l.kota ? (' (' + esc(l.kota) + ')') : '') + '</option>';
+    }).join('');
+
+    var filtered = (evalCache.publicFeedback || []).filter(function(fb) {
+      if (f.loc && fb.location_id !== f.loc) return false;
+      if (f.status !== 'ALL' && fb.status !== f.status) return false;
+      return true;
+    });
+
+    var newCnt = (evalCache.publicFeedback || []).filter(function(x) { return x.status === 'BARU'; }).length;
+
+    var rowsHtml = filtered.map(function(fb) {
+      var st = FB_STATUS_META[fb.status] || FB_STATUS_META.BARU;
+      var locName = (fb.hris_locations && fb.hris_locations.nama_lokasi) || (getLocById(fb.location_id) ? getLocById(fb.location_id).nama_lokasi : '-');
+      var ratingNum = Number(fb.rating) || 0;
+      var ratingCls = ratingNum >= 4
+        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200'
+        : (ratingNum === 3
+            ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-200'
+            : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200');
+
+      var metaBits = [];
+      if (fb.employee_name_hint) metaBits.push('Petugas: <b>' + esc(fb.employee_name_hint) + '</b>');
+      if (fb.reporter_name) metaBits.push('Pelapor: ' + esc(fb.reporter_name));
+      if (fb.reporter_contact) metaBits.push('WA: <span class="font-mono">' + esc(fb.reporter_contact) + '</span>');
+
+      var actionsHtml = '';
+      if (fb.status !== 'JADI_INSIDEN') {
+        actionsHtml += '<button onclick="window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Jadikan Log Insiden</button>';
+      }
+      if (fb.status === 'BARU') {
+        actionsHtml += '<button onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DITINJAU\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Tandai Ditinjau</button>';
+      }
+      if (fb.status === 'BARU' || fb.status === 'DITINJAU') {
+        actionsHtml += '<button onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DIABAIKAN\')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap">Abaikan</button>';
+      }
+
+      return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+        '<td class="py-3 px-4 font-mono text-xs whitespace-nowrap">' + formatDateTimeWIB(fb.created_at) + '</td>' +
+        '<td class="py-3 px-4">' +
+          '<div class="font-semibold text-xs text-[#0F2942] dark:text-white">' + esc(locName) + '</div>' +
+          '<span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/70">' + esc(fb.service_area) + '</span>' +
+        '</td>' +
+        '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono font-bold border ' + ratingCls + '">' + ratingNum + ' / 5</span></td>' +
+        '<td class="py-3 px-4 max-w-md">' +
+          '<div class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">' + esc(fb.comment) + '</div>' +
+          (metaBits.length ? '<div class="text-[11px] text-slate-500 mt-1">' + metaBits.join(' • ') + '</div>' : '') +
+        '</td>' +
+        '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + st.cls + '">' + esc(st.label) + '</span></td>' +
+        '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' + (actionsHtml || '<span class="text-xs text-slate-400">Terverifikasi</span>') + '</div></td>' +
+      '</tr>';
+    }).join('');
+
+    return '<div class="space-y-4">' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+        '<div>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Kotak Saran Publik (QR Code 360°) ' + (newCnt > 0 ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white">' + newCnt + ' Baru</span>' : '') + '</h3>' +
+          '<p class="text-xs text-slate-500 mt-0.5">Masukan dari tamu/pengguna lokasi <b>tidak otomatis</b> memotong skor evaluasi. HR memverifikasi masukan valid sebelum menjadikannya Log Insiden (Komplain Klien / Apresiasi).</p>' +
+        '</div>' +
+        '<button onclick="window._hrEvalOpenQrPosterModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm whitespace-nowrap shrink-0">🖨 Buat / Cetak Poster QR Lokasi</button>' +
+      '</div>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2.5">' +
+          '<select onchange="window._hrEvalSetFbFilter(\'loc\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' + locOpts + '</select>' +
+          '<select onchange="window._hrEvalSetFbFilter(\'status\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' +
+            '<option value="ALL" ' + (f.status === 'ALL' ? 'selected' : '') + '>Semua Status</option>' +
+            '<option value="BARU" ' + (f.status === 'BARU' ? 'selected' : '') + '>Baru (Belum Ditinjau)</option>' +
+            '<option value="DITINJAU" ' + (f.status === 'DITINJAU' ? 'selected' : '') + '>Ditinjau</option>' +
+            '<option value="JADI_INSIDEN" ' + (f.status === 'JADI_INSIDEN' ? 'selected' : '') + '>Jadi Log Insiden</option>' +
+            '<option value="DIABAIKAN" ' + (f.status === 'DIABAIKAN' ? 'selected' : '') + '>Diabaikan (Spam)</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="overflow-x-auto">' +
+          '<table class="w-full text-left border-collapse text-sm">' +
+            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
+              '<th class="py-3 px-4">Waktu</th><th class="py-3 px-4">Lokasi &amp; Area</th><th class="py-3 px-4">Rating</th><th class="py-3 px-4">Masukan Publik</th><th class="py-3 px-4">Status</th><th class="py-3 px-4 text-right">Aksi HR</th>' +
+            '</tr></thead>' +
+            '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+              (rowsHtml || '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada masukan publik masuk. Cetak Poster QR untuk mulai mengumpulkan feedback lokasi.</td></tr>') +
+            '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  window._hrEvalSetFbFilter = function(k, v) {
+    evalCache.fbFilter[k] = v;
+    renderEvalPage();
+  };
+
+  window._hrEvalSetFeedbackStatus = function(fbId, nextStatus) {
+    sb.from('os_public_feedback')
+      .update({ status: nextStatus })
+      .eq('id', fbId)
+      .eq('company_id', activeCompany.id)
+      .then(function(r) {
+        if (r.error) showToast('Gagal ubah status: ' + r.error.message, true);
+        else loadEvalData(true).then(function() { showToast('Status saran diperbarui'); });
+      });
+  };
+
+  window._hrEvalOpenFeedbackToIncidentModal = function(fbId) {
+    var fb = (evalCache.publicFeedback || []).find(function(x) { return x.id === fbId; });
+    if (!fb) return;
+    var locName = (fb.hris_locations && fb.hris_locations.nama_lokasi) || (getLocById(fb.location_id) ? getLocById(fb.location_id).nama_lokasi : '-');
+    var locEmps = (hrCache.employees || []).filter(function(e) { return e.status_kerja === 'AKTIF' && e.location_id === fb.location_id; });
+    var otherEmps = (hrCache.employees || []).filter(function(e) { return e.status_kerja === 'AKTIF' && e.location_id !== fb.location_id; });
+
+    var empOpts = '';
+    if (locEmps.length) {
+      empOpts += '<optgroup label="Personel di ' + esc(locName) + '">' + locEmps.map(function(e) {
+        return '<option value="' + e.id + '">' + esc(e.nama_lengkap) + ' (' + esc(e.jabatan || e.kategori) + ')</option>';
+      }).join('') + '</optgroup>';
+    }
+    if (otherEmps.length) {
+      empOpts += '<optgroup label="Lokasi Lainnya">' + otherEmps.map(function(e) {
+        return '<option value="' + e.id + '">' + esc(e.nama_lengkap) + ' — ' + esc(getEmpLocName(e)) + '</option>';
+      }).join('') + '</optgroup>';
+    }
+
+    var defCat = Number(fb.rating) >= 4 ? 'APRESIASI' : 'KOMPLAIN_KLIEN';
+    var defDate = getDateWIB(fb.created_at) || getTodayWIB();
+    var defTitle = '[' + fb.service_area + '] Masukan QR Publik (Rating ' + fb.rating + '/5)';
+    var defRep = fb.reporter_name ? ('QR Publik — ' + fb.reporter_name) : 'QR Publik (Anonim)';
+
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<div><h3 class="text-base font-bold">Konversi Saran Publik ke Log Insiden</h3><p class="text-xs text-slate-500">Lokasi: <b>' + esc(locName) + '</b> • Area: ' + esc(fb.service_area) + ' • Rating: ' + fb.rating + '/5</p></div>' +
+        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+      '</div>' +
+      '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1 mb-4">' +
+        '<div class="text-slate-700 dark:text-slate-200">"' + esc(fb.comment) + '"</div>' +
+        (fb.employee_name_hint ? '<div class="text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">Petunjuk nama petugas dari pelapor: ' + esc(fb.employee_name_hint) + '</div>' : '') +
+      '</div>' +
+      '<form onsubmit="window._hrEvalSubmitFeedbackToIncident(event, \'' + fb.id + '\')" class="space-y-3.5">' +
+        '<div><label class="' + LBL_CLS + '">Pilih Karyawan Terkait</label><select id="fb-inc-emp" required class="' + INP_CLS + '">' + (empOpts || '<option value="">Belum ada karyawan aktif</option>') + '</select></div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+          '<div><label class="' + LBL_CLS + '">Kategori Log</label><select id="fb-inc-cat" class="' + INP_CLS + '">' +
+            '<option value="KOMPLAIN_KLIEN" ' + (defCat === 'KOMPLAIN_KLIEN' ? 'selected' : '') + '>Komplain Klien</option>' +
+            '<option value="APRESIASI" ' + (defCat === 'APRESIASI' ? 'selected' : '') + '>Apresiasi / Pujian</option>' +
+            '<option value="TEGURAN">Teguran Lisan/Tertulis</option>' +
+            '<option value="LAINNYA">Catatan Lainnya</option>' +
+          '</select></div>' +
+          '<div><label class="' + LBL_CLS + '">Tanggal Kejadian</label><input type="date" id="fb-inc-date" value="' + defDate + '" required class="' + INP_CLS + '" /></div>' +
+        '</div>' +
+        '<div><label class="' + LBL_CLS + '">Judul Singkat</label><input id="fb-inc-title" value="' + esc(defTitle) + '" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Kronologi / Keterangan</label><textarea id="fb-inc-desc" rows="2" class="' + INP_CLS + '">' + esc(fb.comment) + '</textarea></div>' +
+        '<div><label class="' + LBL_CLS + '">Sumber / Pelapor</label><input id="fb-inc-rep" value="' + esc(defRep) + '" class="' + INP_CLS + '" /></div>' +
+        '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
+          '<button type="submit" id="btn-fb-inc-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Simpan ke Log Insiden</button>' +
+        '</div>' +
+      '</form>'
+    );
+  };
+
+  window._hrEvalSubmitFeedbackToIncident = function(ev, fbId) {
+    ev.preventDefault();
+    var fb = (evalCache.publicFeedback || []).find(function(x) { return x.id === fbId; });
+    if (!fb) return;
+    var empId = document.getElementById('fb-inc-emp').value;
+    if (!empId) { showToast('Pilih karyawan terkait terlebih dahulu.', true); return; }
+    var cat = document.getElementById('fb-inc-cat').value;
+    var sev = cat === 'APRESIASI' ? 'POSITIF' : (cat === 'SP' ? 'TINGGI' : 'SEDANG');
+    var btn = document.getElementById('btn-fb-inc-save');
+    btn.disabled = true; btn.textContent = 'Menyimpan...';
+
+    sb.auth.getUser().then(function(uRes) {
+      var uid = (uRes.data && uRes.data.user) ? uRes.data.user.id : null;
+      return sb.from('os_incidents').insert([{
+        company_id: activeCompany.id,
+        employee_id: empId,
+        location_id: fb.location_id,
+        incident_date: document.getElementById('fb-inc-date').value || getTodayWIB(),
+        category: cat,
+        severity: sev,
+        title: document.getElementById('fb-inc-title').value.trim(),
+        description: document.getElementById('fb-inc-desc').value.trim() || null,
+        reported_by: document.getElementById('fb-inc-rep').value.trim() || 'QR Publik',
+        created_by: uid
+      }]).select().single();
+    }).then(function(incRes) {
+      if (incRes.error) throw incRes.error;
+      return sb.from('os_public_feedback')
+        .update({ status: 'JADI_INSIDEN', linked_incident_id: incRes.data.id })
+        .eq('id', fbId)
+        .eq('company_id', activeCompany.id);
+    }).then(function(updRes) {
+      if (updRes.error) throw updRes.error;
+      closeModal();
+      loadEvalData(true).then(function() { showToast('Berhasil disimpan ke Log Insiden'); });
+    }).catch(function(err) {
+      btn.disabled = false; btn.textContent = 'Simpan ke Log Insiden';
+      showToast('Gagal menyimpan: ' + (err && err.message ? err.message : 'Error'), true);
+    });
+  };
+
+  window._hrEvalOpenQrPosterModal = function() {
+    var locs = hrCache.locations || [];
+    if (!locs.length) {
+      showToast('Tambahkan minimal 1 lokasi penempatan terlebih dahulu.', true);
+      return;
+    }
+    var locOpts = locs.map(function(l) {
+      return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + (l.kota ? (' (' + esc(l.kota) + ')') : '') + ' — ' + esc(l.kode_lokasi || '-') + '</option>';
+    }).join('');
+
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<div><h3 class="text-base font-bold">🖨 Buat &amp; Cetak Poster QR Feedback Lokasi</h3><p class="text-xs text-slate-500">QR Code statis siap ditempel di lobi, meja layanan, atau area operasional klien.</p></div>' +
+        '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+      '</div>' +
+      '<div class="space-y-4">' +
+        '<div><label class="' + LBL_CLS + '">Pilih Lokasi Penempatan</label><select id="qr-loc-select" onchange="window._hrEvalRenderQrPreview()" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
+        '<div class="p-5 rounded-2xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col items-center text-center space-y-3">' +
+          '<div id="qr-preview-box" class="bg-white p-3 border border-slate-300 inline-flex items-center justify-center min-w-[224px] min-h-[224px]"></div>' +
+          '<div id="qr-preview-url" class="text-[11px] font-mono text-slate-500 break-all max-w-full"></div>' +
+        '</div>' +
+        '<div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+          '<button type="button" onclick="window._hrEvalCopyQrUrl()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50">📋 Salin Tautan</button>' +
+          '<div class="flex gap-2">' +
+            '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Tutup</button>' +
+            '<button type="button" onclick="window._hrEvalPrintQrPoster()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">🖨 Cetak Poster QR (A4)</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+    setTimeout(function() { window._hrEvalRenderQrPreview(); }, 30);
+  };
+
+  window._hrEvalRenderQrPreview = function() {
+    var sel = document.getElementById('qr-loc-select');
+    var box = document.getElementById('qr-preview-box');
+    var urlEl = document.getElementById('qr-preview-url');
+    if (!sel || !box) return;
+    var loc = getLocById(sel.value);
+    if (!loc) return;
+    var url = buildPublicQrUrl(loc);
+    if (urlEl) urlEl.textContent = url;
+    box.innerHTML = '';
+    if (typeof QRCode === 'undefined') {
+      box.innerHTML = '<div class="text-xs text-rose-600 p-4">Library QRCode belum termuat. Periksa koneksi internet lalu muat ulang halaman.</div>';
+      return;
+    }
+    new QRCode(box, {
+      text: url,
+      width: 200,
+      height: 200,
+      colorDark: '#0F172A',
+      colorLight: '#FFFFFF',
+      correctLevel: QRCode.CorrectLevel.H
+    });
+  };
+
+  window._hrEvalCopyQrUrl = function() {
+    var sel = document.getElementById('qr-loc-select');
+    var loc = sel ? getLocById(sel.value) : null;
+    if (!loc) return;
+    window._hrEvalCopyLink(buildPublicQrUrl(loc));
+  };
+
+  window._hrEvalPrintQrPoster = function() {
+    var sel = document.getElementById('qr-loc-select');
+    var box = document.getElementById('qr-preview-box');
+    if (!sel || !box) return;
+    var loc = getLocById(sel.value);
+    if (!loc) return;
+
+    var qrSrc = '';
+    var cvs = box.querySelector('canvas');
+    var img = box.querySelector('img');
+    if (cvs && cvs.toDataURL) qrSrc = cvs.toDataURL('image/png');
+    else if (img && img.src) qrSrc = img.src;
+    if (!qrSrc) {
+      showToast('QR Code belum siap dicetak.', true);
+      return;
+    }
+
+    var b = (activeCompany && activeCompany.branding) || {};
+    var compName = String(b.company_name || 'PERUSAHAAN').trim().toUpperCase();
+    var locTitle = loc.nama_lokasi + (loc.kota ? (' — ' + loc.kota) : '');
+    var url = buildPublicQrUrl(loc);
+
+    var w = window.open('', '_blank', 'width=860,height=760');
+    if (!w) { showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak poster.', true); return; }
+
+    var html = '<!DOCTYPE html><html lang="id"><head><meta name="robots" content="noindex, nofollow" /><meta charset="UTF-8" /><title>Poster QR Feedback — ' + esc(loc.nama_lokasi) + '</title>' +
+      '<style>' +
+        '@page{size:A4 portrait;margin:14mm;}' +
+        '*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;}' +
+        'body{margin:0;background:#E2E8F0;color:#0F172A;}' +
+        '.toolbar{background:#0F2942;color:#FFFFFF;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1D5BD6;font-size:12px;}' +
+        '.toolbar button{background:#1D5BD6;color:#FFFFFF;border:none;padding:8px 16px;font-weight:700;cursor:pointer;font-size:12px;}' +
+        '.poster{width:210mm;min-height:297mm;margin:14px auto;background:#FFFFFF;padding:18mm 18mm;border:2px solid #0F2942;display:flex;flex-direction:column;justify-content:space-between;text-align:center;}' +
+        '.top-bar{border-bottom:3px double #0F2942;padding-bottom:12px;}' +
+        '.top-bar img{max-height:56px;max-width:180px;object-fit:contain;margin-bottom:6px;}' +
+        '.comp{font-size:15pt;font-weight:700;letter-spacing:0.05em;color:#0F2942;}' +
+        '.headline{font-size:24pt;font-weight:700;color:#0F2942;margin:18px 0 8px;line-height:1.2;}' +
+        '.subhead{font-size:13pt;color:#334155;margin:0 0 18px;line-height:1.4;}' +
+        '.loc-box{display:inline-block;border:2px solid #0F2942;background:#F8FAFC;padding:8px 22px;font-size:13pt;font-weight:700;color:#0F2942;margin-bottom:22px;}' +
+        '.qr-frame{display:inline-block;padding:16px;border:3px solid #0F2942;background:#FFFFFF;margin:0 auto;}' +
+        '.qr-frame img{width:260px;height:260px;display:block;}' +
+        '.steps{width:100%;border-collapse:collapse;margin-top:24px;}' +
+        '.steps td{border:1px solid #334155;padding:10px 8px;width:33.33%;font-size:10.5pt;background:#F8FAFC;}' +
+        '.steps strong{display:block;font-size:11.5pt;color:#0F2942;margin-bottom:3px;}' +
+        '.areas{margin-top:16px;font-size:10.5pt;color:#334155;font-weight:700;letter-spacing:0.02em;}' +
+        '.foot{border-top:1px solid #94A3B8;padding-top:10px;margin-top:18px;font-size:9pt;color:#475569;}' +
+        '@media print{body{background:#FFFFFF !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}.toolbar{display:none !important;}.poster{width:auto;min-height:268mm;margin:0;border:2px solid #0F2942;}}' +
+      '</style></head><body>' +
+      '<div class="toolbar"><span>Pratinjau Poster QR A4 — ' + esc(loc.nama_lokasi) + '</span><button onclick="window.print()">Cetak Poster / Simpan PDF</button></div>' +
+      '<div class="poster">' +
+        '<div class="top-bar">' +
+          (b.logo_url ? '<div><img src="' + esc(b.logo_url) + '" alt="Logo" /></div>' : '') +
+          '<div class="comp">' + esc(compName) + '</div>' +
+        '</div>' +
+        '<div>' +
+          '<div class="headline">BANTU KAMI MENINGKATKAN LAYANAN</div>' +
+          '<div class="subhead">Sampaikan saran, komplain, atau apresiasi Anda terhadap kinerja petugas kami.<br>Cukup pindai QR Code di bawah ini (kurang dari 20 detik, tanpa login).</div>' +
+          '<div class="loc-box">LOKASI: ' + esc(locTitle.toUpperCase()) + '</div>' +
+          '<div><div class="qr-frame"><img src="' + qrSrc + '" alt="QR Code Kotak Saran" /></div></div>' +
+          '<table class="steps"><tr>' +
+            '<td><strong>1. Buka Kamera HP</strong>Arahkan kamera atau pemindai QR ke kode di atas.</td>' +
+            '<td><strong>2. Pilih Area &amp; Nilai</strong>Pilih area layanan dan beri tingkat kepuasan 1–5.</td>' +
+            '<td><strong>3. Kirim Masukan</strong>Masukan Anda langsung ditinjau tim Manajemen &amp; HR.</td>' +
+          '</tr></table>' +
+          '<div class="areas">Area Layanan: Kebersihan • Keamanan • Pelayanan / Front Office • Driver / Umum</div>' +
+        '</div>' +
+        '<div class="foot">' +
+          'Tautan langsung: <b>' + esc(url) + '</b> • Kode Lokasi: <b>' + esc(loc.kode_lokasi || '-') + '</b>' +
+        '</div>' +
+      '</div>' +
+      '</body></html>';
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  };
 
   // ===== SUB-TAB 5 (BARU V2): PENGATURAN INDIKATOR PENILAIAN CUSTOM =====
   function renderSubTabIndikator() {
