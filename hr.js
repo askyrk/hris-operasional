@@ -187,13 +187,14 @@ function showHrPage(id, btn) {
     id = 'dash';
     btn = document.getElementById('nav-dash');
   }
-  ['dash', 'pres', 'req', 'bpjs', 'emp', 'loc', 'set'].forEach(function(p) {
+  ['dash', 'pres', 'req', 'bpjs', 'eval', 'emp', 'loc', 'set'].forEach(function(p) {
     document.getElementById('page-' + p).classList.toggle('hidden', p !== id);
   });
   document.querySelectorAll('.nav-btn').forEach(function(b) { b.classList.remove('active'); });
   if (btn) btn.classList.add('active');
   document.getElementById('sidebar').classList.add('-translate-x-full');
   document.getElementById('sidebar-backdrop').classList.add('hidden');
+  if (id === 'eval' && typeof window.hrEvalOnPageOpen === 'function') window.hrEvalOnPageOpen();
 }
 
 function switchPresTab(tab) {
@@ -238,6 +239,7 @@ function loadHrData(notify) {
     hrCache.bpjs = r[2].data || [];
     hrCache.requests = r[3].data || [];
     renderLocations(); renderEmployees(); renderBpjs(); renderRequests(); loadAttendance();
+    if (typeof window.hrEvalOnDataLoaded === 'function') window.hrEvalOnDataLoaded();
     if (notify) showToast('Data dashboard diperbarui');
   });
 }
@@ -854,15 +856,19 @@ function renderEmployees() {
     }
     var shiftTag = e.is_shift_24h ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">24J</span>' : '';
     var faceTag = (hasFeature('people_face_rec') && e.face_rec_enabled === false) ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800">Face OFF</span>' : '';
+    var korlapTag = (typeof window.getEmpKorlapBadgeHtml === 'function') ? window.getEmpKorlapBadgeHtml(e) : '';
+    var korlapActionBtn = (e.is_korlap && typeof window.openKorlapMembersModal === 'function')
+      ? '<button onclick="window.openKorlapMembersModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-500/30 hover:opacity-90 mr-1.5">Anggota</button>'
+      : '';
     var bankInfo = (e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + '<div class="text-[11px] font-mono text-slate-400">' + esc(e.no_rekening || '-') + '</div>') : '—';
     html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
       '<td class="py-3 px-4 font-mono text-xs font-semibold">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
-      '<td class="py-3 px-4"><div class="font-semibold">' + esc(e.nama_lengkap) + shiftTag + faceTag + '</div><div class="text-xs text-slate-500">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
+      '<td class="py-3 px-4"><div class="font-semibold">' + esc(e.nama_lengkap) + korlapTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + loc + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400">' + esc(e.no_hp || '—') + '</td>' +
       '<td class="py-3 px-4 text-xs">' + bankInfo + '</td>' +
       '<td class="py-3 px-4">' + badgeStatus(e.status_kerja) + '</td>' +
-      '<td class="py-3 px-4 text-right"><button onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button></td></tr>';
+      '<td class="py-3 px-4 text-right whitespace-nowrap">' + korlapActionBtn + '<button onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button></td></tr>';
   });
   document.getElementById('k-emp').textContent = aktif;
   document.getElementById('emp-body').innerHTML = html || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada data karyawan.</td></tr>';
@@ -888,7 +894,10 @@ function addEmployee(e) {
   }]).select().single().then(function(r) {
     if (r.error) { showToast(r.error.message, true); return; }
     sb.from('hris_bpjs').insert([{ company_id: activeCompany.id, employee_id: r.data.id }]).then(function() {
-      e.target.reset(); loadHrData(); showToast('Karyawan berhasil ditambahkan');
+      var pKorlap = (typeof window.onHrEmployeeAdded === 'function') ? window.onHrEmployeeAdded(r.data.id) : Promise.resolve();
+      pKorlap.then(function() {
+        e.target.reset(); loadHrData(); showToast('Karyawan berhasil ditambahkan');
+      });
     });
   });
 }
@@ -921,6 +930,8 @@ function openEmpModal(empId) {
       '<div class="max-h-28 overflow-y-auto pt-1">' + (extraChks || '<span class="text-xs text-slate-400">Belum ada lokasi.</span>') + '</div></div>'
   ) : '';
 
+  var korlapHtml = (typeof window.getEmpModalKorlapHtml === 'function') ? window.getEmpModalKorlapHtml(e) : '';
+
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Biodata & Pengaturan Karyawan</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
     '<form onsubmit="saveEmpModal(event,\'' + e.id + '\')" class="space-y-4">' +
@@ -940,7 +951,7 @@ function openEmpModal(empId) {
       '</div>' +
       '<div><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="me-alamat" value="' + esc(e.alamat || '') + '" class="' + INP_CLS + '" /></div>' +
       '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700"><label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="me-24h" ' + (e.is_shift_24h ? 'checked' : '') + ' /> Shift 24 Jam (Jaga / Security — batas shift aktif 28 jam)</label></div>' +
-      faceHtml + multiLocHtml +
+      korlapHtml + faceHtml + multiLocHtml +
       '<div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<div class="flex gap-2">' +
           '<button type="button" onclick="resetEmpPin(\'' + e.id + '\',\'' + esc(e.nik_ktp || e.nik_karyawan) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700">↻ Reset PIN</button>' +
@@ -954,6 +965,9 @@ function openEmpModal(empId) {
 
 function saveEmpModal(ev, id) {
   ev.preventDefault();
+  var prevEmp = hrCache.employees.find(function(x) { return x.id === id; });
+  var wasKorlap = !!(prevEmp && prevEmp.is_korlap);
+  var isKorlapEl = document.getElementById('me-is-korlap');
   var stBaru = document.getElementById('me-st').value;
   var mainLoc = document.getElementById('me-loc').value || null;
   var payload = {
@@ -973,6 +987,7 @@ function saveEmpModal(ev, id) {
     tanggal_keluar: stBaru !== 'AKTIF' ? getTodayWIB() : null,
     is_shift_24h: document.getElementById('me-24h').checked
   };
+  if (isKorlapEl) payload.is_korlap = isKorlapEl.checked;
   if (hasFeature('people_face_rec')) payload.face_rec_enabled = document.getElementById('me-face-on').checked;
   if (hasFeature('people_multi_lokasi')) {
     var extraIds = [];
@@ -982,9 +997,19 @@ function saveEmpModal(ev, id) {
   }
   sb.from('hris_employees').update(payload).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) { showToast(r.error.message, true); return; }
+    if (prevEmp && isKorlapEl) prevEmp.is_korlap = isKorlapEl.checked;
+    function afterSave(msg) {
+      var pAfter = (typeof window.onHrEmployeeSaved === 'function')
+        ? window.onHrEmployeeSaved(id, wasKorlap, !!(isKorlapEl && isKorlapEl.checked))
+        : Promise.resolve();
+      closeModal();
+      showToast(msg);
+      pAfter.then(function() { loadHrData(); });
+      return pAfter;
+    }
     if (stBaru !== 'AKTIF' && hasFeature('people_bpjs')) {
-      sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).eq('employee_id', id).eq('company_id', activeCompany.id).then(function() { closeModal(); loadHrData(); showToast('Biodata & status BPJS diperbarui'); });
-    } else { closeModal(); loadHrData(); showToast('Biodata karyawan diperbarui'); }
+      sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).eq('employee_id', id).eq('company_id', activeCompany.id).then(function() { afterSave('Biodata & status BPJS diperbarui'); });
+    } else { afterSave('Biodata karyawan diperbarui'); }
   });
 }
 
