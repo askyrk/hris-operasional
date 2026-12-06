@@ -91,14 +91,33 @@
   }
 
   function normalizeWorkPattern(emp) {
-    var wp = (emp && emp.work_pattern) ? String(emp.work_pattern).toUpperCase() : '6_HARI';
+    var wp = (emp && emp.work_pattern) ? String(emp.work_pattern).toUpperCase() : '5_HARI';
     if (wp === '5_HARI' || wp === '6_HARI' || wp === 'SHIFT') return wp;
-    return '6_HARI';
+    return '5_HARI';
   }
 
   function getPeriodHolidays(period) {
     if (!period || !Array.isArray(period.holidays)) return [];
     return period.holidays.filter(function(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }).slice().sort();
+  }
+
+  window.getEvalPeriodHolidaysForMonth = function(ym) {
+    if (!ym || !evalCache || !Array.isArray(evalCache.periods)) return [];
+    var set = {};
+    evalCache.periods.forEach(function(p) {
+      getPeriodHolidays(p).forEach(function(h) {
+        if (h.indexOf(ym) === 0) set[h] = true;
+      });
+    });
+    return Object.keys(set).sort();
+  };
+
+  function countCalendarDays(startYmd, endYmd) {
+    if (!startYmd || !endYmd || endYmd < startYmd) return 0;
+    var s = startYmd.split('-'), e = endYmd.split('-');
+    var d1 = Date.UTC(parseInt(s[0], 10), parseInt(s[1], 10) - 1, parseInt(s[2], 10));
+    var d2 = Date.UTC(parseInt(e[0], 10), parseInt(e[1], 10) - 1, parseInt(e[2], 10));
+    return Math.max(0, Math.round((d2 - d1) / 86400000) + 1);
   }
 
   function countWorkDays(startYmd, endYmd, pattern, holidaysArr) {
@@ -310,7 +329,7 @@
     return 'Menunggu Data';
   }
 
-  // ===== KALKULASI RUMUS DINAMIS V2, KEPATUHAN KORLAP, FEEDBACK ANGGOTA, HR ADJUSTMENT, RED FLAG & TREN =====
+  // ===== KALKULASI RUMUS DINAMIS V2.4: PRESENSI ADIL (5/6 HARI + PIKET/LEMBUR + SHIFT 30% + CUTI/SAKIT NETRAL + PENALTI ALPA) =====
   function computeAttendanceByEmp(period, forceFinalize) {
     var byEmp = {};
     if (!period) {
@@ -322,23 +341,33 @@
         calcEndDate: null,
         isProRata: false,
         periodStarted: false,
+        isOpenBeforeCutoff: true,
         anyAttInPeriod: false
       };
     }
 
     var emp24 = {};
     var empPatternMap = {};
+    var empTargetShiftMap = {};
     (hrCache.employees || []).forEach(function(e) {
       emp24[e.id] = !!e.is_shift_24h;
       empPatternMap[e.id] = normalizeWorkPattern(e);
+      var ts = (e.target_shift_days !== null && e.target_shift_days !== undefined && Number(e.target_shift_days) > 0)
+        ? Math.round(Number(e.target_shift_days))
+        : null;
+      empTargetShiftMap[e.id] = ts;
     });
 
     var holidays = getPeriodHolidays(period);
+    var holMap = {};
+    holidays.forEach(function(h) { holMap[h] = true; });
+
     var today = getTodayWIB();
     var isFullPeriod = (period.status === 'finalized') || !!forceFinalize || (today >= period.end_date);
     var periodStarted = isFullPeriod ? true : (today >= period.start_date);
     var calcEndDate = isFullPeriod ? period.end_date : today;
     var isProRata = !isFullPeriod && periodStarted && (calcEndDate < period.end_date);
+    var isOpenBeforeCutoff = (period.status === 'open') && !forceFinalize && (!period.cut_off_date || today <= period.cut_off_date);
 
     var manualTarget = (period.target_work_days !== null && period.target_work_days !== undefined && Number(period.target_work_days) > 0)
       ? Math.round(Number(period.target_work_days))
@@ -354,30 +383,49 @@
     var effTarget5 = !periodStarted ? 0 : (isFullPeriod ? fullTarget5 : (manualTarget !== null ? Math.min(manualTarget, elapsedAuto5) : elapsedAuto5));
     var effTarget6 = !periodStarted ? 0 : (isFullPeriod ? fullTarget6 : (manualTarget !== null ? Math.min(manualTarget, elapsedAuto6) : elapsedAuto6));
 
+    var totalCalDays = Math.max(1, countCalendarDays(period.start_date, period.end_date));
+    var elapsedCalDays = periodStarted ? Math.max(1, countCalendarDays(period.start_date, calcEndDate)) : 0;
+
     var targetDaysByPattern = { '5_HARI': effTarget5, '6_HARI': effTarget6, SHIFT: null };
     var fullTargetByPattern = { '5_HARI': fullTarget5, '6_HARI': fullTarget6, SHIFT: null };
 
     evalCache.periodAttendance.forEach(function(a) {
       if (!isFullPeriod && a.tanggal && calcEndDate && a.tanggal > calcEndDate) return;
-      var wp = empPatternMap[a.employee_id] || '6_HARI';
+      var wp = empPatternMap[a.employee_id] || '5_HARI';
       if (!byEmp[a.employee_id]) {
         byEmp[a.employee_id] = {
           hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0,
           terlambat: 0, alpaExplicit: 0, alpa: 0, lupa: 0,
-          totalRecords: 0, workPattern: wp, isProRata: isProRata, calcEndDate: calcEndDate
+          piketLembur: 0, totalRecords: 0,
+          workPattern: wp, isProRata: isProRata, calcEndDate: calcEndDate
         };
       }
       var m = byEmp[a.employee_id];
       m.totalRecords++;
       var st = String(a.status || '').toUpperCase();
-      if (st === 'DINAS_LUAR') m.dl++;
-      else if (st === 'IZIN') m.izin++;
-      else if (st === 'CUTI') m.cuti++;
-      else if (st === 'SAKIT') m.sakit++;
-      else if (st === 'ALPHA' || st === 'ALPA') {
+
+      // Cek apakah absen jatuh di akhir pekan / tanggal merah (piket / lembur)
+      var isOffDay = false;
+      if (wp !== 'SHIFT' && a.tanggal && /^\d{4}-\d{2}-\d{2}$/.test(a.tanggal)) {
+        var dp = a.tanggal.split('-');
+        var dow = new Date(Date.UTC(parseInt(dp[0], 10), parseInt(dp[1], 10) - 1, parseInt(dp[2], 10))).getUTCDay();
+        isOffDay = (dow === 0) || (wp === '5_HARI' && dow === 6) || !!holMap[a.tanggal];
+      }
+
+      if (st === 'DINAS_LUAR') {
+        m.dl++;
+        if (isOffDay) m.piketLembur++;
+      } else if (st === 'IZIN') {
+        m.izin++;
+      } else if (st === 'CUTI') {
+        m.cuti++;
+      } else if (st === 'SAKIT') {
+        m.sakit++;
+      } else if (st === 'ALPHA' || st === 'ALPA') {
         if (wp !== 'SHIFT') m.alpaExplicit++;
       } else {
         m.hadir++;
+        if (isOffDay) m.piketLembur++;
         // Pola SHIFT (Security / jadwal dinamis) tidak dihitung keterlambatannya
         if (st === 'TERLAMBAT' && wp !== 'SHIFT') m.terlambat++;
       }
@@ -386,55 +434,116 @@
 
     Object.keys(byEmp).forEach(function(empId) {
       var m = byEmp[empId];
-      var wp = m.workPattern || empPatternMap[empId] || '6_HARI';
+      var wp = m.workPattern || empPatternMap[empId] || '5_HARI';
       m.workPattern = wp;
       m.isProRata = isProRata;
       m.calcEndDate = calcEndDate;
 
+      // ===== ATURAN POLA SHIFT (SATPAM / 24 JAM — TETAP MASUK BOBOT PRESENSI 30% / 25%, TANPA TERLAMBAT) =====
       if (wp === 'SHIFT') {
-        m.targetDays = null;
-        m.fullTargetDays = null;
+        var ts = empTargetShiftMap[empId] || null;
+        var shiftHadir = m.hadir + m.dl;
         m.terlambat = 0;
         m.alpa = 0;
-        m.score = null;
-        return;
-      }
+        m.targetShiftDays = ts;
+        m.fullTargetDays = ts;
 
-      var effTarget = targetDaysByPattern[wp] || 0;
-      m.targetDays = effTarget;
-      m.fullTargetDays = fullTargetByPattern[wp] || 0;
-
-      if (!periodStarted) {
-        m.alpa = 0;
-        m.score = null;
-        return;
-      }
-
-      var accounted = m.hadir + m.dl + m.cuti + m.sakit + m.izin;
-      m.alpa = Math.max(m.alpaExplicit, Math.max(0, effTarget - accounted));
-      var effDays = m.hadir + m.dl + m.cuti + (m.sakit * 0.75) + (m.izin * 0.5);
-      if (effTarget <= 0) {
-        if (effDays <= 0) {
+        if (!periodStarted) {
+          m.targetDays = ts;
           m.score = null;
           return;
         }
-        var pen0 = Math.min(1.0, m.lupa * 0.15);
-        m.score = round2(clamp(5.0 - pen0, 1.0, 5.0));
+
+        if (ts !== null && ts > 0) {
+          var effShiftTarget = isFullPeriod
+            ? ts
+            : Math.max(1, Math.round(ts * (elapsedCalDays / totalCalDays)));
+          var adjShiftTarget = Math.max(1, effShiftTarget - (m.cuti + m.sakit));
+          m.targetDays = adjShiftTarget;
+
+          if (shiftHadir === 0 && (m.cuti + m.sakit + m.izin) === 0) {
+            m.score = isOpenBeforeCutoff ? null : 1.00;
+            return;
+          }
+          if ((m.cuti + m.sakit) >= effShiftTarget) {
+            var penShiftNeut = Math.min(1.0, m.lupa * 0.15);
+            m.score = round2(clamp(5.0 - penShiftNeut, 1.0, 5.0));
+            return;
+          }
+          var shiftEff = shiftHadir + (m.izin * 0.5);
+          var shiftRatio = clamp(shiftEff / adjShiftTarget, 0, 1);
+          var shiftPen = Math.min(1.0, m.lupa * 0.15);
+          m.score = round2(clamp(1 + (4 * shiftRatio) - shiftPen, 1.0, 5.0));
+        } else {
+          // target_shift_days kosong -> fleksibel: >=1 hadir mulai dari 5.00 - (0.25 * lupa)
+          m.targetDays = null;
+          if (shiftHadir >= 1) {
+            m.score = round2(clamp(5.00 - (m.lupa * 0.25), 1.0, 5.0));
+          } else if ((m.cuti + m.sakit) >= 1) {
+            m.score = 5.00;
+          } else {
+            m.score = isOpenBeforeCutoff ? null : 1.00;
+          }
+        }
         return;
       }
-      var ratio = clamp(effDays / effTarget, 0, 1);
-      var penalty = Math.min(1.0, m.lupa * 0.15);
-      m.score = round2(clamp(1 + (4 * ratio) - penalty, 1.0, 5.0));
+
+      // ===== ATURAN POLA 5 HARI / 6 HARI =====
+      var rawTarget = targetDaysByPattern[wp] || 0;
+      m.fullTargetDays = fullTargetByPattern[wp] || 0;
+
+      if (!periodStarted) {
+        m.targetDays = rawTarget;
+        m.alpa = 0;
+        m.score = null;
+        return;
+      }
+
+      // Cuti & Sakit disetujui bersifat NETRAL (kurangi dari target efektif, minimal 1)
+      var neutralDays = m.cuti + m.sakit;
+      var remainingTarget = rawTarget - neutralDays;
+      var adjustedTarget = Math.max(1, remainingTarget);
+      m.targetDays = rawTarget > 0 ? adjustedTarget : 0;
+
+      // Dinas Luar (DL) = 1.0 hadir penuh; Izin pribadi = 0.5 hadir; Alpa = 0 + penalti -0.30/hari
+      var presentAndDl = m.hadir + m.dl;
+      var lupaPen = Math.min(1.0, m.lupa * 0.15);
+
+      if (rawTarget <= 0) {
+        // Periode baru di hari libur/akhir pekan: tidak ada target wajib dulu
+        m.alpa = m.alpaExplicit;
+        if (presentAndDl <= 0 && m.izin <= 0 && m.alpaExplicit <= 0) {
+          m.score = null;
+          return;
+        }
+        m.score = round2(clamp(5.0 - (m.alpa * 0.30) - lupaPen, 1.0, 5.0));
+        return;
+      }
+
+      if (remainingTarget <= 0 && m.alpaExplicit === 0) {
+        // Seluruh hari kerja periode tertutupi oleh Cuti/Sakit disetujui (netral)
+        m.alpa = 0;
+        m.score = round2(clamp(5.0 - lupaPen, 1.0, 5.0));
+        return;
+      }
+
+      var accounted = presentAndDl + m.izin;
+      m.alpa = Math.max(m.alpaExplicit, Math.max(0, adjustedTarget - accounted));
+      var effPresence = presentAndDl + (m.izin * 0.5);
+      var ratio = clamp(effPresence / adjustedTarget, 0, 1);
+      var alpaPen = m.alpa * 0.30;
+      m.score = round2(clamp(1 + (4 * ratio) - alpaPen - lupaPen, 1.0, 5.0));
     });
 
     return {
       byEmp: byEmp,
       targetDaysByPattern: targetDaysByPattern,
       fullTargetByPattern: fullTargetByPattern,
-      targetDays: effTarget6 || fullTarget6 || 1,
+      targetDays: effTarget5 || fullTarget5 || 1,
       calcEndDate: calcEndDate,
       isProRata: isProRata,
       periodStarted: periodStarted,
+      isOpenBeforeCutoff: isOpenBeforeCutoff,
       anyAttInPeriod: evalCache.periodAttendance.length > 0
     };
   }
@@ -749,25 +858,34 @@
       var isKorlap = !!emp.is_korlap;
       var wp = normalizeWorkPattern(emp);
       var isShiftPattern = (wp === 'SHIFT');
-      var patTarget = isShiftPattern ? null : ((attData.targetDaysByPattern && attData.targetDaysByPattern[wp] !== undefined) ? attData.targetDaysByPattern[wp] : attData.targetDays);
-      var patFullTarget = isShiftPattern ? null : ((attData.fullTargetByPattern && attData.fullTargetByPattern[wp] !== undefined) ? attData.fullTargetByPattern[wp] : patTarget);
+      var empTargetShift = (emp.target_shift_days !== null && emp.target_shift_days !== undefined && Number(emp.target_shift_days) > 0)
+        ? Math.round(Number(emp.target_shift_days))
+        : null;
+      var patTarget = isShiftPattern ? empTargetShift : ((attData.targetDaysByPattern && attData.targetDaysByPattern[wp] !== undefined) ? attData.targetDaysByPattern[wp] : attData.targetDays);
+      var patFullTarget = isShiftPattern ? empTargetShift : ((attData.fullTargetByPattern && attData.fullTargetByPattern[wp] !== undefined) ? attData.fullTargetByPattern[wp] : patTarget);
       var attMeta = attData.byEmp[emp.id] || {
         hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, terlambat: 0,
         alpa: (!isShiftPattern && attData.periodStarted && patTarget > 0) ? patTarget : 0,
-        lupa: 0, totalRecords: 0,
-        workPattern: wp, targetDays: patTarget, fullTargetDays: patFullTarget,
+        lupa: 0, piketLembur: 0, totalRecords: 0,
+        workPattern: wp, targetShiftDays: empTargetShift, targetDays: patTarget, fullTargetDays: patFullTarget,
         isProRata: attData.isProRata, calcEndDate: attData.calcEndDate,
         score: null
       };
       var scorePresensi = null;
       if (isShiftPattern) {
-        // Pola SHIFT (Security / 24 jam): dikecualikan dari pembobotan presensi otomatis (normalisasi dinamis)
-        scorePresensi = null;
-        attMeta.score = null;
+        // Pola SHIFT (Satpam / 24 jam): tetap masuk bobot Presensi 30% OS / 25% Korlap, tanpa hitung terlambat
         attMeta.workPattern = 'SHIFT';
         attMeta.terlambat = 0;
         attMeta.alpa = 0;
-        attMeta.targetDays = null;
+        if (attMeta.score !== null && attMeta.score !== undefined) {
+          scorePresensi = attMeta.score;
+        } else if (attData.periodStarted && !attData.isOpenBeforeCutoff) {
+          scorePresensi = 1.00;
+          attMeta.score = 1.00;
+        } else {
+          scorePresensi = null;
+          attMeta.score = null;
+        }
       } else if (attMeta.score !== null && attMeta.score !== undefined) {
         scorePresensi = attMeta.score;
       } else if (attData.periodStarted && attData.anyAttInPeriod && patTarget > 0) {
@@ -789,18 +907,18 @@
       var hrAdj = adjRec ? round2(Number(adjRec.adjustment_score) || 0) : 0;
       var hrNote = adjRec ? (adjRec.notes || '') : '';
 
-      // Skema Bobot V2 (Pola SHIFT otomatis dikecualikan dari Presensi -> Normalisasi Dinamis):
+      // Skema Bobot V2.4 (seluruh pola kerja — 5_HARI, 6_HARI, dan SHIFT — aktif di bobot Presensi):
       // - OS Biasa: Presensi 30% + Korlap 35% + Pejabat 35%
       // - Korlap:   Presensi 25% + Kepatuhan 25% + Pejabat 30% + Feedback Anggota 20%
       var components = isKorlap
         ? [
-            { key: 'presensi', shortLabel: 'Presensi', weight: 25, score: scorePresensi, excluded: isShiftPattern, excludeReason: isShiftPattern ? 'SHIFT' : null },
+            { key: 'presensi', shortLabel: 'Presensi', weight: 25, score: scorePresensi },
             { key: 'kepatuhan', shortLabel: 'Kepatuhan', weight: 25, score: scoreCompliance, excluded: korlapHasNoMembers, excludeReason: korlapHasNoMembers ? 'NO_MEMBERS' : null },
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 30, score: scorePejabat },
             { key: 'feedback_anggota', shortLabel: 'Feedback Anggota', weight: 20, score: scoreMemberFeedback, excluded: korlapHasNoMembers && scoreMemberFeedback === null, excludeReason: (korlapHasNoMembers && scoreMemberFeedback === null) ? 'NO_MEMBERS' : null }
           ]
         : [
-            { key: 'presensi', shortLabel: 'Presensi', weight: 30, score: scorePresensi, excluded: isShiftPattern, excludeReason: isShiftPattern ? 'SHIFT' : null },
+            { key: 'presensi', shortLabel: 'Presensi', weight: 30, score: scorePresensi },
             { key: 'korlap', shortLabel: 'Korlap', weight: 35, score: scoreKorlap },
             { key: 'pejabat', shortLabel: 'Pejabat', weight: 35, score: scorePejabat }
           ];
@@ -1123,19 +1241,28 @@
       var wp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : normalizeWorkPattern(e);
       var hadirDl = (Number(r.attMeta && r.attMeta.hadir) || 0) + (Number(r.attMeta && r.attMeta.dl) || 0);
       var lupaCnt = Number(r.attMeta && r.attMeta.lupa) || 0;
+      var piketCnt = Number(r.attMeta && r.attMeta.piketLembur) || 0;
       var presCellHtml = '';
       if (wp === 'SHIFT') {
-        presCellHtml =
-          '<span class="inline-block whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30">Shift (' + hadirDl + ' hadir)</span>' +
-          (lupaCnt > 0
-            ? '<div class="text-[10px] text-rose-600 dark:text-rose-400 font-mono mt-0.5 whitespace-nowrap">Lupa pulang: ' + lupaCnt + 'x</div>'
-            : '<div class="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">Normalisasi dinamis</div>');
+        var shiftTarget = (r.attMeta && r.attMeta.targetDays) ? r.attMeta.targetDays : null;
+        var shiftSub = shiftTarget ? ('Shift (' + hadirDl + '/' + shiftTarget + ')') : ('Shift (' + hadirDl + ' hadir)');
+        if (r.scorePresensi !== null) {
+          presCellHtml =
+            '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
+            '<div class="text-[10px] text-amber-700 dark:text-amber-300 font-semibold whitespace-nowrap">' + shiftSub + '</div>' +
+            (lupaCnt > 0 ? '<div class="text-[10px] text-rose-600 dark:text-rose-400 font-mono whitespace-nowrap">Lupa pulang: ' + lupaCnt + 'x</div>' : '');
+        } else {
+          presCellHtml =
+            '<span class="text-[11px] text-amber-600 dark:text-amber-400">Menunggu</span>' +
+            '<div class="text-[10px] text-slate-400 whitespace-nowrap">' + shiftSub + '</div>';
+        }
       } else if (r.scorePresensi !== null) {
         var wpShort = wp === '5_HARI' ? '5H' : '6H';
         var proRataHint = (r.attMeta && r.attMeta.isProRata) ? ('Pro-rata s/d ' + formatIndoDate(r.attMeta.calcEndDate)) : 'Periode penuh';
         presCellHtml =
           '<span title="' + esc(proRataHint) + '" class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
-          '<div class="text-[10px] text-slate-400 font-mono whitespace-nowrap">' + hadirDl + '/' + (r.attMeta.targetDays !== undefined && r.attMeta.targetDays !== null ? r.attMeta.targetDays : '-') + ' hr (' + wpShort + ')</div>';
+          '<div class="text-[10px] text-slate-400 font-mono whitespace-nowrap">' + hadirDl + '/' + (r.attMeta.targetDays !== undefined && r.attMeta.targetDays !== null ? r.attMeta.targetDays : '-') + ' hr (' + wpShort + ')</div>' +
+          (piketCnt > 0 ? '<div class="text-[10px] text-teal-700 dark:text-teal-300 font-semibold whitespace-nowrap">+' + piketCnt + ' hr piket/lembur</div>' : '');
       } else {
         presCellHtml = '<span class="text-xs text-slate-400">—</span>';
       }
@@ -2830,22 +2957,23 @@
   function buildFormalKopHtml(b) {
     var compName = String((b && b.company_name) || 'PERUSAHAAN').trim();
     var rawSub = String((b && b.app_subtitle) || '').trim();
-    var subLine = (rawSub && rawSub.toLowerCase() !== compName.toLowerCase())
+    var subLine = (rawSub && rawSub.toLowerCase() !== compName.toLowerCase() && !/^[.\-_—–\s]+$/.test(rawSub))
       ? rawSub
-      : 'Divisi Operasional & Sumber Daya Manusia';
+      : '';
+    var subHtml = subLine ? ('<div class="kop-sub">' + esc(subLine) + '</div>') : '';
 
     if (b && b.logo_url) {
       return '<div class="kop kop-with-logo">' +
         '<div class="kop-logo"><img src="' + esc(b.logo_url) + '" alt="Logo" /></div>' +
         '<div class="kop-text">' +
           '<div class="kop-company">' + esc(compName.toUpperCase()) + '</div>' +
-          '<div class="kop-sub">' + esc(subLine) + '</div>' +
+          subHtml +
         '</div>' +
       '</div>';
     }
     return '<div class="kop kop-center">' +
       '<div class="kop-company">' + esc(compName.toUpperCase()) + '</div>' +
-      '<div class="kop-sub">' + esc(subLine) + '</div>' +
+      subHtml +
     '</div>';
   }
 
@@ -2965,11 +3093,14 @@
       ? Number(att.alpa)
       : (r.isFinalized ? Math.max(0, (Number(att.targetDays) || 0) - (hadirDlCnt + izinSakitCnt)) : 0);
     var lupaCnt = Number(att.lupa) || 0;
+    var piketCnt = Number(att.piketLembur) || 0;
     var isOpenZeroAtt = !r.isFinalized && (hadirDlCnt + terlambatCnt + izinSakitCnt + alpaCnt) === 0;
     var walkSub = isOpenZeroAtt ? '<span class="sub-note">(Periode berjalan)</span>' : '';
 
     var attSectionHtml = '';
     if (isShiftPrint) {
+      var tsVal = (att.targetDays && Number(att.targetDays) > 0) ? Number(att.targetDays) : null;
+      var shiftSubLbl = tsVal ? ('Target efektif: ' + tsVal + ' shift') : 'Jadwal dinamis (fleksibel)';
       attSectionHtml =
         '<table class="tbl-kpi"><thead><tr>' +
           '<th style="width:34%;">Pola Kerja</th>' +
@@ -2977,12 +3108,14 @@
           '<th style="width:22%;">Izin / Sakit</th>' +
           '<th style="width:22%;">Lupa Pulang</th>' +
         '</tr></thead><tbody><tr>' +
-          '<td>Shift / Dinamis<span class="sub-note">Normalisasi dinamis</span></td>' +
-          '<td class="num">Shift (' + hadirDlCnt + ' hadir)' + walkSub + '</td>' +
+          '<td>Shift / Dinamis<span class="sub-note">' + esc(shiftSubLbl) + '</span></td>' +
+          '<td class="num">Shift (' + hadirDlCnt + (tsVal ? ('/' + tsVal) : ' hadir') + ')' + walkSub + '</td>' +
           '<td class="num">' + izinSakitCnt + ' hr</td>' +
           '<td class="num">' + lupaCnt + 'x</td>' +
         '</tr></tbody></table>' +
-        '<p class="footnote">* Personel berpola <b>Shift / Jadwal Dinamis</b> tidak dibebani target hari kalender maupun penalti keterlambatan; skor akhir dihitung melalui normalisasi dinamis komponen penilai.</p>';
+        '<p class="footnote">* Personel berpola <b>Shift / Jadwal Dinamis</b> tetap masuk bobot Presensi (' + (r.isKorlap ? '25%' : '30%') + ') tanpa perhitungan keterlambatan kalender; ' +
+          (tsVal ? ('dihitung pro-rata terhadap target ' + tsVal + ' shift efektif (penalti -0.15/lupa pulang).') : 'skor mulai 5.00 dikurangi penalti -0.25 per kejadian lupa presensi pulang.') +
+        '</p>';
     } else {
       var wpDesc = wp === '5_HARI' ? '5 Hari Kerja (Senin–Jumat)' : '6 Hari Kerja (Senin–Sabtu)';
       var holCount = getPeriodHolidays(period).length;
@@ -2993,7 +3126,7 @@
           '<th style="width:25%;">Izin / Sakit</th>' +
           '<th style="width:25%;">Alpa (Tanpa Keterangan)</th>' +
         '</tr></thead><tbody><tr>' +
-          '<td class="num">' + hadirDlCnt + ' hr' + walkSub + '</td>' +
+          '<td class="num">' + hadirDlCnt + ' hr' + (piketCnt > 0 ? '<span class="sub-note">(+' + piketCnt + ' hr piket/lembur)</span>' : walkSub) + '</td>' +
           '<td class="num">' + terlambatCnt + ' hr' + walkSub + '</td>' +
           '<td class="num">' + izinSakitCnt + ' hr' + walkSub + '</td>' +
           '<td class="num">' + alpaCnt + ' hr' + walkSub + '</td>' +
@@ -3001,6 +3134,7 @@
         '<p class="footnote">* Pola Kerja: <b>' + esc(wpDesc) + '</b>' +
           (att.targetDays ? (' • Target hari kerja efektif: <b>' + att.targetDays + ' hr</b>' + (att.isProRata ? (' (pro-rata s/d ' + formatIndoDate(att.calcEndDate) + ')') : '')) : '') +
           (holCount > 0 ? (' • Dikecualikan ' + holCount + ' tanggal merah') : '') +
+          (piketCnt > 0 ? (' • Termasuk <b>+' + piketCnt + ' hr piket/lembur</b> akhir pekan/libur') : '') +
           (lupaCnt > 0 ? (' • Tercatat <b>' + lupaCnt + 'x</b> lupa presensi pulang') : '') +
         '.</p>';
     }
