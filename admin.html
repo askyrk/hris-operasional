@@ -398,64 +398,58 @@
         <section id="page-eval" class="hidden space-y-6"></section>
 
         <!-- 06 / MASTER KARYAWAN -->
-        <section id="page-emp" class="hidden space-y-6">
+        <section id="page-emp" class="hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">06</span><span>/</span><span>Database SDM</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Master Karyawan</h2>
             </div>
-            <button onclick="exportMasterEmpCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export Biodata Lengkap (CSV)</button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openAddEmpModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm transition-colors">+ Tambah Karyawan</button>
+              <button type="button" data-feature="people_import_csv" onclick="openImportCsvModal()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬆ Import CSV</button>
+              <button type="button" onclick="exportMasterEmpCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export Biodata Lengkap (CSV)</button>
+            </div>
           </div>
 
-          <div data-feature="people_import_csv" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 border-l-4 border-l-[#1D5BD6] p-5 shadow-sm">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-              <div>
-                <h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3>
-                <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Sekali upload: Biodata (KTP, KK, Tgl Lahir, Alamat, HP, Bank, Rekening, Shift 24 Jam) + PIN otomatis 6 digit akhir NIK + BPJS.</p>
-              </div>
-              <button onclick="downloadEmpTemplate()" class="self-start sm:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">⬇ Download Template CSV</button>
-            </div>
-            <div class="flex flex-wrap items-center gap-2.5">
-              <input type="file" id="csv-file" accept=".csv" class="text-xs px-3 py-2 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 max-w-xs" />
-              <button id="btn-import-csv" onclick="importEmpCSV()" class="px-4 py-2 rounded-xl text-xs font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Import Sekarang</button>
-            </div>
-            <div id="import-status" class="text-xs font-semibold mt-2"></div>
-          </div>
-
-          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-            <h3 class="text-sm font-bold text-[#0F2942] dark:text-white mb-4">+ Tambah Karyawan Satuan</h3>
-            <form onsubmit="addEmployee(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">NIK KTP (Login)</label><input id="f-ktp" placeholder="3515..." oninput="autoPinFromKtp()" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">No. KK</label><input id="f-kk" placeholder="3515..." class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nama Lengkap</label><input id="f-nama" placeholder="Nama sesuai KTP" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Tanggal Lahir</label><input type="date" id="f-lahir" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kategori</label><select id="f-kat" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="OS">OS</option><option value="INTERNAL">INTERNAL</option></select></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Jabatan</label><input id="f-jab" placeholder="Security / Driver / Admin" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Penempatan Utama</label><select id="f-loc" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"></select></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Korlap Penilai (Opsional)</label><select id="f-korlap" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">-- Belum Ada / Opsional --</option></select></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">No. HP / WA</label><input id="f-hp" placeholder="08..." class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nama Bank</label><input id="f-bank" placeholder="BRI / Mandiri / BNI" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">No. Rekening</label><input id="f-rek" placeholder="Nomor rekening gaji" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Alamat Lengkap</label><input id="f-alamat" placeholder="Alamat domisili / KTP" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Pola Kerja</label><select id="f-work-pattern" onchange="onAddWorkPatternChange()" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="5_HARI" selected>5 Hari Kerja (Senin–Jumat)</option><option value="6_HARI">6 Hari Kerja (Senin–Sabtu)</option><option value="SHIFT">Shift / Security (Jadwal Dinamis / 24 Jam)</option></select></div>
-              <div id="f-target-shift-wrap" class="hidden"><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Target Shift / Bulan (Opsional)</label><input type="number" id="f-target-shift" min="1" max="31" placeholder="Kosong = fleksibel (misal: 15)" class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">PIN (6 Digit Akhir NIK)</label><input id="f-pin" placeholder="6 angka" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono focus:outline-none focus:border-[#1D5BD6]" /></div>
-              <div class="sm:col-span-2 lg:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-5">
-                <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"><input type="checkbox" id="f-24h" class="rounded" /> Shift 24 Jam (Jaga / Security)</label>
-                <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Karyawan</button>
-              </div>
-            </form>
-          </div>
+          <datalist id="dl-jabatan">
+            <option value="Security"></option>
+            <option value="Cleaning Service"></option>
+            <option value="Driver"></option>
+            <option value="Pramubakti"></option>
+            <option value="Resepsionis"></option>
+            <option value="Teknisi"></option>
+            <option value="Admin Lapangan"></option>
+          </datalist>
 
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2.5">
               <input id="search-emp" oninput="renderEmployees()" placeholder="Cari nama, NIK, atau HP..." class="flex-1 min-w-[200px] px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />
+              <select id="filter-emp-status" onchange="renderEmployees()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-[#0F2942] dark:text-slate-100">
+                <option value="AKTIF" selected>Status: Aktif</option>
+                <option value="NONAKTIF">Status: Non-Aktif / Resign</option>
+                <option value="ALL">Semua Status</option>
+              </select>
               <select id="filter-emp-loc" onchange="renderEmployees()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Lokasi</option></select>
               <select id="filter-emp-pattern" onchange="renderEmployees()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Pola Kerja</option><option value="5_HARI">5 Hari Kerja</option><option value="6_HARI">6 Hari Kerja</option><option value="SHIFT">Shift / Security</option></select>
             </div>
+
+            <!-- BULK ACTION BAR (tampil otomatis saat >= 1 karyawan dipilih) -->
+            <div id="emp-bulk-bar" class="hidden px-4 py-3 bg-blue-50/90 dark:bg-blue-950/35 border-b border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 text-xs font-bold text-[#0F2942] dark:text-blue-100">
+                <span><span id="emp-bulk-count" class="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-[#1D5BD6] text-white font-mono text-[11px]">0</span> karyawan dipilih</span>
+                <button type="button" onclick="clearEmpSelection()" class="text-[#1D5BD6] dark:text-blue-300 underline font-semibold hover:opacity-80">Batal Pilih</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="openBulkKorlapModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0D9488] border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40">Atur / Pindah Korlap</button>
+                <button type="button" onclick="openBulkPatternModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Ubah Pola Kerja</button>
+                <button type="button" onclick="openBulkLocationModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Pindah Lokasi</button>
+                <button type="button" onclick="bulkDeactivateEmployees()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Nonaktifkan Massal</button>
+              </div>
+            </div>
+
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
-                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama & Jabatan</th><th class="py-3.5 px-4">Penempatan</th><th class="py-3.5 px-4">No. HP</th><th class="py-3.5 px-4">Bank / Rekening</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
+                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 pl-4 pr-2 w-10"><input type="checkbox" id="emp-select-all" onchange="toggleSelectAllVisibleEmployees(this.checked)" title="Pilih semua yang tampil" class="rounded border-slate-300 cursor-pointer" /></th><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama &amp; Jabatan</th><th class="py-3.5 px-4">Penempatan</th><th class="py-3.5 px-4">No. HP</th><th class="py-3.5 px-4">Bank / Rekening</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
                 <tbody id="emp-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
               </table>
             </div>

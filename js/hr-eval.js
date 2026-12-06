@@ -1707,7 +1707,9 @@
         '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono font-bold border ' + ratingCls + '">' + ratingNum + ' / 5</span></td>' +
         '<td class="py-3 px-4 max-w-md">' +
-          '<div class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">' + esc(fb.comment) + '</div>' +
+          (String(fb.comment || '').trim()
+            ? '<div class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">' + esc(fb.comment) + '</div>'
+            : '<div class="text-xs italic text-slate-400">(Tanpa komentar tertulis)</div>') +
           (metaBits.length ? '<div class="text-[11px] text-slate-500 mt-1">' + metaBits.join(' • ') + '</div>' : '') +
         '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + st.cls + '">' + esc(st.label) + '</span></td>' +
