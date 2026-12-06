@@ -35,7 +35,10 @@ function showOverlay(mode, title, sub) {
   document.getElementById('ov-sub').textContent = sub;
   document.getElementById('emp-overlay').classList.remove('hidden');
 }
-function hideOverlay() { document.getElementById('emp-overlay').classList.add('hidden'); }
+function hideOverlay() {
+  document.getElementById('emp-overlay').classList.add('hidden');
+  if (typeof window.onKorlapOverlayClosed === 'function') window.onKorlapOverlayClosed();
+}
 
 function applyBranding(b) {
   if (!b) return;
@@ -239,7 +242,45 @@ function callEmpLogin(nik, pin, silent) {
     if (hasFeature('people_pengajuan')) renderEmpReqHistory(d.recent_requests || []);
     startClock();
     startLiveGPS();
+    maybeLoadKorlapEval(empSession);
   });
+}
+
+var korlapEvalLoaded = false;
+function loadKorlapEvalScript(session, prefetched) {
+  if (typeof window.initKorlapEval === 'function') {
+    window.initKorlapEval(session, prefetched);
+    return;
+  }
+  if (korlapEvalLoaded) return;
+  korlapEvalLoaded = true;
+  var s = document.createElement('script');
+  s.src = '/js/emp-eval.js';
+  s.onload = function() {
+    if (typeof window.initKorlapEval === 'function') window.initKorlapEval(session, prefetched);
+  };
+  s.onerror = function() { korlapEvalLoaded = false; };
+  document.body.appendChild(s);
+}
+
+function maybeLoadKorlapEval(session) {
+  var emp = session && session.data && session.data.employee;
+  if (!emp) return;
+  if (emp.is_korlap === true) {
+    loadKorlapEvalScript(session, null);
+  } else if (typeof emp.is_korlap === 'undefined') {
+    sb.rpc('os_korlap_get_tasks', {
+      p_nik: session.nik, p_pin: session.pin,
+      p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
+    }).then(function(r) {
+      if (r.data && r.data.ok && r.data.is_korlap === true) {
+        emp.is_korlap = true;
+        loadKorlapEvalScript(session, r.data);
+      } else if (r.data && r.data.ok) {
+        emp.is_korlap = false;
+      }
+    });
+  }
 }
 
 function openWaAdmin() {
@@ -584,6 +625,9 @@ function onPhotoCaptured(e) {
         function finishFlow(noteSub) {
           showOverlay('success', 'PRESENSI BERHASIL!', noteSub);
           showEmpMsg('BERHASIL! ' + labelSukses + ' tercatat.', true);
+          if (tipeNow === 'KELUAR' && typeof window.onKorlapClockOutSuccess === 'function') {
+            window.onKorlapClockOutSuccess();
+          }
           callEmpLogin(empSession.nik, empSession.pin, true);
         }
 

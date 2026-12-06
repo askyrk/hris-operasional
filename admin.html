@@ -102,6 +102,10 @@
               <button id="nav-bpjs" data-feature="people_bpjs" onclick="showHrPage('bpjs', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
                 <span class="nav-num font-mono text-xs text-slate-400">04</span><span>Kontrol BPJS</span>
               </button>
+              <button id="nav-eval" onclick="showHrPage('eval', this)" class="nav-btn w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <span class="flex items-center gap-3"><span class="nav-num font-mono text-xs text-slate-400">05</span><span>Penilaian OS</span></span>
+                <span id="nav-eval-badge" class="hidden px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">0</span>
+              </button>
             </div>
           </div>
 
@@ -109,13 +113,13 @@
             <p class="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Master & Sistem</p>
             <div class="space-y-1">
               <button id="nav-emp" onclick="showHrPage('emp', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-400">05</span><span>Master Karyawan</span>
+                <span class="nav-num font-mono text-xs text-slate-400">06</span><span>Master Karyawan</span>
               </button>
               <button id="nav-loc" onclick="showHrPage('loc', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-400">06</span><span>Lokasi Penempatan</span>
+                <span class="nav-num font-mono text-xs text-slate-400">07</span><span>Lokasi Penempatan</span>
               </button>
               <button id="nav-set" onclick="showHrPage('set', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-400">07</span><span>Pengaturan</span>
+                <span class="nav-num font-mono text-xs text-slate-400">08</span><span>Pengaturan</span>
               </button>
             </div>
           </div>
@@ -378,11 +382,14 @@
           </div>
         </section>
 
-        <!-- 05 / MASTER KARYAWAN -->
+        <!-- 05 / PENILAIAN TENAGA OS & KORLAP (dirakit oleh js/hr-eval.js) -->
+        <section id="page-eval" class="hidden space-y-6"></section>
+
+        <!-- 06 / MASTER KARYAWAN -->
         <section id="page-emp" class="hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">05</span><span>/</span><span>Database SDM</span></div>
+              <div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">06</span><span>/</span><span>Database SDM</span></div>
               <h2 class="text-2xl font-bold tracking-tight">Master Karyawan</h2>
             </div>
             <button onclick="exportMasterEmpCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export Biodata Lengkap (CSV)</button>
@@ -413,12 +420,13 @@
               <div><label class="block text-xs font-medium text-slate-500 mb-1">Kategori</label><select id="f-kat" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="OS">OS</option><option value="INTERNAL">INTERNAL</option></select></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">Jabatan</label><input id="f-jab" placeholder="Security / Driver / Admin" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">Penempatan Utama</label><select id="f-loc" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"></select></div>
+              <div><label class="block text-xs font-medium text-slate-500 mb-1">Korlap Penilai (Opsional)</label><select id="f-korlap" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">-- Belum Ada / Opsional --</option></select></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">No. HP / WA</label><input id="f-hp" placeholder="08..." class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">Nama Bank</label><input id="f-bank" placeholder="BRI / Mandiri / BNI" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">No. Rekening</label><input id="f-rek" placeholder="Nomor rekening gaji" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">Alamat Lengkap</label><input id="f-alamat" placeholder="Alamat domisili / KTP" class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-medium text-slate-500 mb-1">PIN (6 Digit Akhir NIK)</label><input id="f-pin" placeholder="6 angka" required class="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono" /></div>
-              <div class="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-3 pt-2">
+              <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-5">
                 <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="f-24h" class="rounded" /> Shift 24 Jam (Jaga / Security)</label>
                 <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90">Simpan Karyawan</button>
               </div>
@@ -439,10 +447,10 @@
           </div>
         </section>
 
-        <!-- 06 / LOKASI PENEMPATAN -->
+        <!-- 07 / LOKASI PENEMPATAN -->
         <section id="page-loc" class="hidden space-y-6">
           <div>
-            <div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">06</span><span>/</span><span>Geofencing</span></div>
+            <div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">07</span><span>/</span><span>Geofencing</span></div>
             <h2 class="text-2xl font-bold tracking-tight">Lokasi Penempatan</h2>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
@@ -467,10 +475,10 @@
           </div>
         </section>
 
-        <!-- 07 / PENGATURAN -->
+        <!-- 08 / PENGATURAN -->
         <section id="page-set" class="hidden space-y-6">
           <div>
-            <div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">07</span><span>/</span><span>White-Label & Integrasi</span></div>
+            <div class="flex items-center gap-2 text-xs font-medium text-slate-500 mb-1"><span class="font-mono text-slate-400">08</span><span>/</span><span>White-Label & Integrasi</span></div>
             <h2 class="text-2xl font-bold tracking-tight">Pengaturan Perusahaan</h2>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 shadow-sm max-w-xl">
@@ -506,5 +514,6 @@
 
   <script src="/config.js"></script>
   <script src="/hr.js"></script>
+  <script src="/js/hr-eval.js"></script>
 </body>
 </html>
