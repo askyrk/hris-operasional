@@ -980,10 +980,17 @@
     ]).then(function(res) {
       evalCache.periods = (res[0] && res[0].data) || [];
       evalCache.korlapMembers = (res[1] && res[1].data) || [];
-      evalCache.incidents = (res[2] && res[2].data) || [];
+      var rawInc = (res[2] && res[2].data) || [];
       evalCache.snapshots = (res[3] && res[3].data) || [];
       evalCache.criteria = (res[4] && res[4].data) || [];
-      evalCache.publicFeedback = (res[5] && res[5].data) || [];
+      var rawFb = (res[5] && res[5].data) || [];
+      if (typeof window.hrGetAllowedLocationIds === 'function' && window.hrGetAllowedLocationIds()) {
+        evalCache.incidents = rawInc.filter(function(x) { return window.hrIsLocationAllowed(x.location_id); });
+        evalCache.publicFeedback = rawFb.filter(function(x) { return window.hrIsLocationAllowed(x.location_id); });
+      } else {
+        evalCache.incidents = rawInc;
+        evalCache.publicFeedback = rawFb;
+      }
 
       var ensureP = Promise.resolve();
       if (evalCache.criteria.length === 0) {
@@ -1122,7 +1129,7 @@
           '</div>' +
           '<div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">' +
             '<button onclick="window._hrEvalOpenLocPrintModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">🖨 Rekap Lokasi (A4)</button>' +
-            (period.status === 'open'
+            (period.status === 'open' && ((typeof window.hrCanAction !== 'function') || window.hrCanAction('finalize_eval'))
               ? '<button onclick="window._hrEvalOpenFinalizeModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm whitespace-nowrap">🔒 Finalisasi Periode</button>' +
                 '<button onclick="window._hrEvalDeletePeriod(\'' + period.id + '\')" title="Hapus Periode" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 whitespace-nowrap">Hapus</button>'
               : '') +
@@ -2298,7 +2305,9 @@
         }).join('')
       : '<div class="p-3 text-center text-xs text-slate-400">Belum ada data lokasi penempatan.</div>';
 
-    evalCache.periodHolidaysDraft = [];
+    evalCache.periodHolidaysDraft = (typeof window.hrGetCompanyNationalHolidays === 'function')
+      ? window.hrGetCompanyNationalHolidays(startDef, endDef)
+      : [];
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
@@ -2363,6 +2372,7 @@
         '</div>' +
       '</form>'
     );
+    window._hrEvalRenderHolidayChips();
   };
 
   window._hrEvalRenderHolidayChips = function() {
@@ -2505,6 +2515,10 @@
     document.getElementById('ep-end').value = end;
     document.getElementById('ep-cut').value = addDaysStr(end, 3);
     document.getElementById('ep-nama').value = nama;
+    if (typeof window.hrGetCompanyNationalHolidays === 'function') {
+      evalCache.periodHolidaysDraft = window.hrGetCompanyNationalHolidays(start, end);
+      window._hrEvalRenderHolidayChips();
+    }
   };
 
   window._hrEvalSavePeriod = function(ev) {
@@ -2568,6 +2582,10 @@
 
   // ===== MODAL FINALISASI PERIODE (KUNCI SNAPSHOT AUDIT TRAIL V2) =====
   window._hrEvalOpenFinalizeModal = function() {
+    if (typeof window.hrCanAction === 'function' && !window.hrCanAction('finalize_eval')) {
+      showToast('Anda tidak memiliki izin melakukan Finalisasi Periode Evaluasi.', true);
+      return;
+    }
     var period = getSelectedPeriod();
     if (!period || period.status !== 'open') return;
     var rows = buildEvaluationRows(period, { finalizing: true });
@@ -2603,6 +2621,10 @@
   };
 
   window._hrEvalConfirmFinalize = function() {
+    if (typeof window.hrCanAction === 'function' && !window.hrCanAction('finalize_eval')) {
+      showToast('Anda tidak memiliki izin melakukan Finalisasi Periode Evaluasi.', true);
+      return;
+    }
     var period = getSelectedPeriod();
     if (!period || period.status !== 'open') return;
     var btn = document.getElementById('btn-do-finalize');
@@ -2656,6 +2678,12 @@
       });
     }).then(function(pRes) {
       if (pRes.error) throw pRes.error;
+      if (typeof window.hrLogAudit === 'function') {
+        window.hrLogAudit('EVALUASI', 'FINALIZE_PERIOD', period.nama_periode, {
+          period_id: period.id,
+          employees_count: rows.length
+        });
+      }
       closeModal();
       loadEvalData(true).then(function() { showToast('Periode berhasil difinalisasi & snapshot terkunci'); });
     }).catch(function(err) {
