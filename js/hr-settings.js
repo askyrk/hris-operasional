@@ -1,0 +1,1220 @@
+// ===== MODUL 08: PENGATURAN ENTERPRISE, RBAC GRANULAR & AUDIT TRAIL =====
+(function() {
+  var ALL_MENUS = [
+    { key: 'dashboard',  pageId: 'dash', navId: 'nav-dash', num: '01', label: 'Dashboard' },
+    { key: 'presensi',   pageId: 'pres', navId: 'nav-pres', num: '02', label: 'Presensi & Rekap' },
+    { key: 'pengajuan',  pageId: 'req',  navId: 'nav-req',  num: '03', label: 'Pengajuan & Izin' },
+    { key: 'bpjs',       pageId: 'bpjs', navId: 'nav-bpjs', num: '04', label: 'Kontrol BPJS' },
+    { key: 'evaluasi',   pageId: 'eval', navId: 'nav-eval', num: '05', label: 'Penilaian OS' },
+    { key: 'karyawan',   pageId: 'emp',  navId: 'nav-emp',  num: '06', label: 'Master Karyawan' },
+    { key: 'lokasi',     pageId: 'loc',  navId: 'nav-loc',  num: '07', label: 'Lokasi Penempatan' },
+    { key: 'pengaturan', pageId: 'set',  navId: 'nav-set',  num: '08', label: 'Pengaturan' }
+  ];
+
+  var ALL_ACTIONS = [
+    { key: 'finalize_eval',    label: 'Finalisasi Periode Evaluasi' },
+    { key: 'deactivate_emp',   label: 'Nonaktifkan / Hapus Karyawan' },
+    { key: 'export_sensitive', label: 'Export Data Sensitif (CSV / Excel)' },
+    { key: 'manage_admins',    label: 'Kelola Admin & Pengaturan' }
+  ];
+
+  var PAGE_TO_MENU = {};
+  ALL_MENUS.forEach(function(m) { PAGE_TO_MENU[m.pageId] = m.key; });
+
+  var ROLE_PRESETS = {
+    super_admin: {
+      label: 'Super Admin',
+      badgeCls: 'bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/20 dark:text-blue-300 border-blue-200 dark:border-blue-500/30',
+      menus: ['dashboard', 'presensi', 'pengajuan', 'bpjs', 'evaluasi', 'karyawan', 'lokasi', 'pengaturan'],
+      actions: ['finalize_eval', 'deactivate_emp', 'export_sensitive', 'manage_admins'],
+      scopeAll: true
+    },
+    hr_ops: {
+      label: 'HR Operasional',
+      badgeCls: 'bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border-teal-200 dark:border-teal-500/30',
+      menus: ['dashboard', 'presensi', 'pengajuan', 'evaluasi', 'karyawan', 'lokasi'],
+      actions: ['finalize_eval', 'deactivate_emp', 'export_sensitive'],
+      scopeAll: true
+    },
+    bpjs_admin: {
+      label: 'Admin BPJS',
+      badgeCls: 'bg-purple-50 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 border-purple-200 dark:border-purple-500/30',
+      menus: ['dashboard', 'bpjs', 'karyawan'],
+      actions: ['export_sensitive'],
+      scopeAll: true
+    },
+    pic_wilayah: {
+      label: 'PIC Wilayah / Site',
+      badgeCls: 'bg-amber-50 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border-amber-200 dark:border-amber-500/30',
+      menus: ['dashboard', 'presensi', 'pengajuan', 'evaluasi'],
+      actions: [],
+      scopeAll: false
+    }
+  };
+
+  var COLOR_PRESETS = [
+    { hex: '#1D5BD6', label: 'Biru Veropsa' },
+    { hex: '#0F2942', label: 'Deep Navy' },
+    { hex: '#0D9488', label: 'Teal' },
+    { hex: '#059669', label: 'Emerald' }
+  ];
+
+  var ENTITY_PREFIX_RE = /^(pt|cv|ud|yayasan|koperasi)\.?$/i;
+
+  function makeFullAccess(email, userId) {
+    return {
+      loaded: false,
+      user_id: userId || null,
+      email: email || '',
+      role: 'super_admin',
+      display_name: email ? email.split('@')[0] : 'Admin HR',
+      is_active: true,
+      is_super_admin: true,
+      permissions: {
+        menus: ALL_MENUS.map(function(m) { return m.key; }),
+        actions: ALL_ACTIONS.map(function(a) { return a.key; }),
+        allowed_location_ids: null
+      }
+    };
+  }
+
+  window.HR_ACCESS = makeFullAccess('', null);
+  window.HR_MENUS = ALL_MENUS;
+  window.HR_ACTIONS = ALL_ACTIONS;
+  window.HR_ROLE_PRESETS = ROLE_PRESETS;
+
+  var setState = {
+    activeTab: 'profil',
+    admins: [],
+    adminsLoading: false,
+    adminsError: '',
+    auditLogs: [],
+    auditLoading: false,
+    auditModule: 'ALL',
+    auditSearch: '',
+    holidaysDraft: [],
+    webhookStatus: null // { ok: boolean, text: string }
+  };
+
+  // ===== HELPER UMUM =====
+  function cleanSubtitleValue(raw, compName) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^[.\-_—–\s]+$/.test(s)) return '';
+    if (compName && s.toLowerCase() === String(compName).trim().toLowerCase()) return '';
+    return s;
+  }
+
+  function computeBrandInitials(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return 'HR';
+    var words = raw.split(/\s+/).filter(Boolean);
+    var idx = 0;
+    while (idx < words.length && ENTITY_PREFIX_RE.test(words[idx])) idx++;
+    var clean = words.slice(idx).map(function(w) { return w.replace(/[^A-Za-z0-9]/g, ''); }).filter(Boolean);
+    if (clean.length >= 2) return (clean[0].charAt(0) + clean[1].charAt(0)).toUpperCase();
+    if (clean.length === 1) return clean[0].slice(0, 2).toUpperCase();
+    var fb = raw.replace(/[^A-Za-z0-9]/g, '');
+    return (fb.slice(0, 2) || 'HR').toUpperCase();
+  }
+  window._hrSettingsComputeInitials = computeBrandInitials;
+
+  function formatDateTimeWIB(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    try {
+      return d.toLocaleString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    } catch (e) {
+      return d.toISOString().slice(0, 16).replace('T', ' ');
+    }
+  }
+
+  function getRoleMeta(role) {
+    var r = String(role || 'custom').toLowerCase();
+    if (ROLE_PRESETS[r]) return ROLE_PRESETS[r];
+    if (r === 'owner' || r === 'admin') return ROLE_PRESETS.super_admin;
+    return {
+      label: r === 'custom' ? 'Custom' : r.toUpperCase(),
+      badgeCls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+    };
+  }
+
+  // ===== GLOBAL RBAC HELPERS =====
+  window.hrCanMenu = function(pageOrMenuKey) {
+    var acc = window.HR_ACCESS;
+    if (!acc || acc.is_super_admin) return true;
+    var menuKey = PAGE_TO_MENU[pageOrMenuKey] || pageOrMenuKey;
+    var menus = (acc.permissions && Array.isArray(acc.permissions.menus)) ? acc.permissions.menus : ['dashboard'];
+    return menus.indexOf(menuKey) !== -1;
+  };
+
+  window.hrCanAction = function(actionKey) {
+    var acc = window.HR_ACCESS;
+    if (!acc || acc.is_super_admin) return true;
+    var actions = (acc.permissions && Array.isArray(acc.permissions.actions)) ? acc.permissions.actions : [];
+    return actions.indexOf(actionKey) !== -1;
+  };
+
+  window.hrGetAllowedLocationIds = function() {
+    var acc = window.HR_ACCESS;
+    if (!acc || acc.is_super_admin) return null;
+    var locs = acc.permissions ? acc.permissions.allowed_location_ids : null;
+    if (!Array.isArray(locs) || locs.length === 0) return null;
+    return locs;
+  };
+
+  window.hrIsLocationAllowed = function(locId) {
+    var allowed = window.hrGetAllowedLocationIds();
+    if (!allowed) return true;
+    if (!locId) return false;
+    return allowed.indexOf(locId) !== -1;
+  };
+
+  window.hrGetFirstAllowedPage = function() {
+    for (var i = 0; i < ALL_MENUS.length; i++) {
+      var m = ALL_MENUS[i];
+      var feat = (typeof PAGE_FEATURE_MAP !== 'undefined' && PAGE_FEATURE_MAP[m.pageId]) ? PAGE_FEATURE_MAP[m.pageId] : null;
+      var featOk = !feat || (typeof hasFeature !== 'function') || hasFeature(feat);
+      if (featOk && window.hrCanMenu(m.key)) return m.pageId;
+    }
+    return 'dash';
+  };
+
+  window.hrApplyRbacToUI = function() {
+    // 1. Sidebar menu visibility (gabungkan dengan feature flag)
+    ALL_MENUS.forEach(function(m) {
+      var navEl = document.getElementById(m.navId);
+      if (!navEl) return;
+      var allowed = window.hrCanMenu(m.key);
+      var reqFeat = navEl.getAttribute('data-feature');
+      var featOk = !reqFeat || (typeof hasFeature !== 'function') || hasFeature(reqFeat);
+      navEl.classList.toggle('hidden', !(allowed && featOk));
+    });
+
+    // 2. Elemen aksi sensitif berlabel [data-rbac-action]
+    document.querySelectorAll('[data-rbac-action]').forEach(function(el) {
+      var act = el.getAttribute('data-rbac-action');
+      var ok = window.hrCanAction(act);
+      el.classList.toggle('hidden', !ok);
+    });
+
+    // 3. Tampilkan nama & role di footer sidebar
+    var acc = window.HR_ACCESS;
+    var roleEl = document.getElementById('hr-user-role-name');
+    if (roleEl && acc) {
+      var meta = getRoleMeta(acc.role);
+      roleEl.textContent = (acc.display_name || 'Admin HR') + ' • ' + meta.label;
+    }
+  };
+
+  window.hrLoadMyAccess = function(companyId, user) {
+    var fallback = makeFullAccess(user && user.email, user && user.id);
+    if (!companyId || typeof sb === 'undefined') {
+      window.HR_ACCESS = fallback;
+      window.hrApplyRbacToUI();
+      return Promise.resolve(window.HR_ACCESS);
+    }
+    return sb.rpc('hr_admin_get_my_access', { p_company_id: companyId }).then(function(res) {
+      if (res.error || !res.data || !res.data.ok) {
+        // Anti-lockout fallback jika RPC belum terpasang atau transient error
+        window.HR_ACCESS = fallback;
+        window.hrApplyRbacToUI();
+        return window.HR_ACCESS;
+      }
+      var d = res.data;
+      if (d.is_active === false) {
+        window.HR_ACCESS = Object.assign(fallback, {
+          loaded: true,
+          is_active: false,
+          is_super_admin: false,
+          role: d.role || 'custom',
+          display_name: d.display_name || fallback.display_name,
+          permissions: { menus: [], actions: [], allowed_location_ids: [] }
+        });
+        return window.HR_ACCESS;
+      }
+      var perms = d.permissions || {};
+      window.HR_ACCESS = {
+        loaded: true,
+        id: d.id || null,
+        user_id: d.user_id || (user && user.id) || null,
+        email: d.email || (user && user.email) || '',
+        role: d.role || 'super_admin',
+        display_name: d.display_name || (user && user.email ? user.email.split('@')[0] : 'Admin HR'),
+        is_active: true,
+        is_super_admin: !!d.is_super_admin,
+        is_legacy_full: !!d.is_legacy_full,
+        permissions: {
+          menus: Array.isArray(perms.menus) ? perms.menus : ALL_MENUS.map(function(m) { return m.key; }),
+          actions: Array.isArray(perms.actions) ? perms.actions : [],
+          allowed_location_ids: Array.isArray(perms.allowed_location_ids) && perms.allowed_location_ids.length
+            ? perms.allowed_location_ids
+            : null
+        }
+      };
+      window.hrApplyRbacToUI();
+      return window.HR_ACCESS;
+    }).catch(function() {
+      window.HR_ACCESS = fallback;
+      window.hrApplyRbacToUI();
+      return window.HR_ACCESS;
+    });
+  };
+
+  // ===== GLOBAL OPS RULES & NATIONAL HOLIDAYS HELPERS =====
+  window.hrGetOpsRules = function() {
+    var f = (typeof activeCompany !== 'undefined' && activeCompany && activeCompany.features) ? activeCompany.features : {};
+    var r = (f && typeof f.ops_rules === 'object' && f.ops_rules) ? f.ops_rules : {};
+    return {
+      max_shift_hours: Number(r.max_shift_hours) > 0 ? Number(r.max_shift_hours) : 28,
+      late_tolerance_min: Number(r.late_tolerance_min) >= 0 && r.late_tolerance_min !== '' && r.late_tolerance_min != null ? Number(r.late_tolerance_min) : 15,
+      face_rec_enabled: r.face_rec_enabled !== undefined ? !!r.face_rec_enabled : (f.people_face_rec !== false),
+      max_gps_accuracy_m: Number(r.max_gps_accuracy_m) > 0 ? Number(r.max_gps_accuracy_m) : 100
+    };
+  };
+
+  window.hrGetCompanyNationalHolidaysList = function() {
+    var f = (typeof activeCompany !== 'undefined' && activeCompany && activeCompany.features) ? activeCompany.features : {};
+    var arr = Array.isArray(f.national_holidays) ? f.national_holidays : [];
+    var seen = {};
+    var out = [];
+    arr.forEach(function(item) {
+      var dt = '', nm = '';
+      if (typeof item === 'string') { dt = item.slice(0, 10); nm = 'Libur Nasional'; }
+      else if (item && item.date) { dt = String(item.date).slice(0, 10); nm = String(item.name || '').trim() || 'Libur Nasional'; }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dt) && !seen[dt]) {
+        seen[dt] = true;
+        out.push({ date: dt, name: nm });
+      }
+    });
+    return out.sort(function(a, b) { return a.date.localeCompare(b.date); });
+  };
+
+  window.hrGetCompanyNationalHolidays = function(startYmd, endYmd) {
+    return window.hrGetCompanyNationalHolidaysList()
+      .map(function(h) { return h.date; })
+      .filter(function(dt) {
+        if (startYmd && dt < startYmd) return false;
+        if (endYmd && dt > endYmd) return false;
+        return true;
+      });
+  };
+
+  // ===== AUDIT TRAIL HELPER (NON-BLOCKING) =====
+  window.hrLogAudit = function(moduleName, actionName, targetLabel, details) {
+    try {
+      if (typeof sb === 'undefined' || typeof activeCompany === 'undefined' || !activeCompany || !activeCompany.id) return Promise.resolve();
+      var acc = window.HR_ACCESS || {};
+      var row = {
+        company_id: activeCompany.id,
+        actor_user_id: acc.user_id || null,
+        actor_email: acc.email || (document.getElementById('hr-user-email') ? document.getElementById('hr-user-email').textContent.trim() : null),
+        actor_name: acc.display_name || acc.email || 'Admin HR',
+        module: String(moduleName || 'PENGATURAN').toUpperCase(),
+        action: String(actionName || 'UPDATE').toUpperCase(),
+        target_label: targetLabel ? String(targetLabel).slice(0, 180) : null,
+        details: (details && typeof details === 'object') ? details : {}
+      };
+      return sb.from('hris_audit_logs').insert([row]).then(function() {
+        // Jika tab audit sedang terbuka, biarkan user refresh atau muat ulang diam-diam
+      }).catch(function() {});
+    } catch (e) {
+      return Promise.resolve();
+    }
+  };
+
+  // ===== RENDER HALAMAN 08 PENGATURAN (5 TAB) =====
+  var TABS = [
+    { key: 'profil', label: '1. Profil & Branding' },
+    { key: 'admins', label: '2. Kelola Admin (RBAC)', requireAction: 'manage_admins' },
+    { key: 'ops',    label: '3. Aturan & Libur Nasional' },
+    { key: 'integ',  label: '4. Integrasi & Storage' },
+    { key: 'audit',  label: '5. Log Aktivitas' }
+  ];
+
+  function renderSettingsPage() {
+    var root = document.getElementById('page-set');
+    if (!root || !activeCompany) return;
+
+    var visibleTabs = TABS.filter(function(t) {
+      return !t.requireAction || window.hrCanAction(t.requireAction);
+    });
+    if (!visibleTabs.some(function(t) { return t.key === setState.activeTab; })) {
+      setState.activeTab = visibleTabs[0] ? visibleTabs[0].key : 'profil';
+    }
+
+    var roleMeta = getRoleMeta(window.HR_ACCESS && window.HR_ACCESS.role);
+    var tabNavHtml = visibleTabs.map(function(t) {
+      var active = t.key === setState.activeTab;
+      var cls = active
+        ? 'bg-[#0F2942] dark:bg-[#1D5BD6] text-white border-[#0F2942] dark:border-[#1D5BD6] shadow-sm'
+        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800';
+      return '<button type="button" onclick="window._hrSettingsSwitchTab(\'' + t.key + '\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border whitespace-nowrap transition-colors ' + cls + '">' + esc(t.label) + '</button>';
+    }).join('');
+
+    var bodyHtml = '';
+    if (setState.activeTab === 'profil') bodyHtml = renderTabProfil();
+    else if (setState.activeTab === 'admins') bodyHtml = renderTabAdmins();
+    else if (setState.activeTab === 'ops') bodyHtml = renderTabOps();
+    else if (setState.activeTab === 'integ') bodyHtml = renderTabInteg();
+    else if (setState.activeTab === 'audit') bodyHtml = renderTabAudit();
+
+    root.innerHTML =
+      '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">' +
+        '<div>' +
+          '<div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">08</span><span>/</span><span>Pengaturan Enterprise</span></div>' +
+          '<h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Pengaturan Perusahaan</h2>' +
+        '</div>' +
+        '<span class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ' + roleMeta.badgeCls + '">Peran Anda: ' + esc(roleMeta.label) + '</span>' +
+      '</div>' +
+      '<div class="flex items-center gap-2 overflow-x-auto pb-1">' + tabNavHtml + '</div>' +
+      bodyHtml;
+  }
+
+  // ----- TAB 1: PROFIL, BRANDING & KOP SURAT -----
+  function renderTabProfil() {
+    var b = (activeCompany && activeCompany.branding) || {};
+    var compName = String(b.company_name || '').trim();
+    var subClean = cleanSubtitleValue(b.app_subtitle, compName);
+    var addr = String(b.office_address || '').trim();
+    var logo = String(b.logo_url || '').trim();
+    var wa = String(b.admin_wa || '').trim();
+    var col = /^#[0-9a-fA-F]{6}$/.test(String(b.primary_color || '').trim()) ? String(b.primary_color).trim() : '#1D5BD6';
+    var sigName = String(b.hr_signatory_name || '').trim();
+    var sigTitle = String(b.hr_signatory_title || '').trim();
+    var initials = computeBrandInitials(compName);
+
+    var logoPreviewInner = logo
+      ? '<img src="' + esc(logo) + '" alt="Logo Preview" class="w-full h-full object-contain bg-white p-1.5" onerror="this.style.display=\'none\'; this.parentNode.textContent=\'' + esc(initials) + '\'" />'
+      : esc(initials);
+
+    var presetBtns = COLOR_PRESETS.map(function(p) {
+      return '<button type="button" onclick="window._hrSettingsPickColor(\'' + p.hex + '\')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6]">' +
+        '<span class="w-3.5 h-3.5 rounded-full border border-black/10" style="background:' + p.hex + '"></span>' +
+        '<span>' + esc(p.label) + '</span>' +
+      '</button>';
+    }).join('');
+
+    return '<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">' +
+      '<div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm">' +
+        '<form onsubmit="window._hrSettingsSaveProfil(event)" class="space-y-4">' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
+            '<div><label class="' + LBL_CLS + '">Nama Perusahaan <span class="text-rose-600">*</span></label><input id="set-comp-name" value="' + esc(compName) + '" oninput="window._hrSettingsUpdateBrandPreview()" required class="' + INP_CLS + '" /></div>' +
+            '<div><label class="' + LBL_CLS + '">Sub-Judul / Divisi (Opsional)</label><input id="set-comp-sub" value="' + esc(subClean) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="Misal: Divisi Operasional & SDM" class="' + INP_CLS + '" /></div>' +
+          '</div>' +
+          '<div><label class="' + LBL_CLS + '">Alamat Kantor (Kop Surat Dokumen Resmi)</label><input id="set-comp-addr" value="' + esc(addr) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="Jl. Raya ..., Surabaya — Jawa Timur" class="' + INP_CLS + '" /></div>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
+            '<div><label class="' + LBL_CLS + '">URL Logo Perusahaan (Opsional)</label><input id="set-comp-logo" value="' + esc(logo) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="https://.../logo.png" class="' + INP_CLS + '" /></div>' +
+            '<div><label class="' + LBL_CLS + '">Nomor WA Admin Bantuan</label><input id="set-comp-wa" value="' + esc(wa) + '" placeholder="Contoh: 6281234567890" class="' + INP_CLS + ' font-mono" /></div>' +
+          '</div>' +
+          '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2.5">' +
+            '<label class="' + LBL_CLS + '">Warna Aksen Utama</label>' +
+            '<div class="flex flex-wrap items-center gap-2.5">' +
+              '<input id="set-col-picker" type="color" value="' + esc(col) + '" oninput="window._hrSettingsSyncColor(\'picker\')" class="h-10 w-16 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer" />' +
+              '<input id="set-col-hex" type="text" value="' + esc(col) + '" maxlength="7" oninput="window._hrSettingsSyncColor(\'hex\')" placeholder="#1D5BD6" class="w-28 px-3 py-2 text-sm font-mono uppercase rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />' +
+              '<div class="flex flex-wrap gap-1.5">' + presetBtns + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">' +
+            '<div>' +
+              '<p class="text-xs font-bold text-[#0F2942] dark:text-white">Penandatangan Resmi Dokumen (A4 / F4)</p>' +
+              '<p class="text-[11px] text-slate-500">Tampil pada blok tanda tangan Matriks Presensi, Rapor Evaluasi, &amp; Rekap Kualitas Layanan.</p>' +
+            '</div>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
+              '<div><label class="' + LBL_CLS + '">Nama Penandatangan HRD / Operasional</label><input id="set-sig-name" value="' + esc(sigName) + '" placeholder="Misal: Budi Santoso, S.Psi." class="' + INP_CLS + '" /></div>' +
+              '<div><label class="' + LBL_CLS + '">Jabatan Penandatangan</label><input id="set-sig-title" value="' + esc(sigTitle) + '" placeholder="Misal: HR &amp; Operasional" class="' + INP_CLS + '" /></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="flex justify-end pt-2">' +
+            '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm transition-colors">Simpan Profil &amp; Branding</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4 self-start">' +
+        '<div class="text-xs font-bold uppercase tracking-wider text-slate-500">Live Preview Kop &amp; Logo</div>' +
+        '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">' +
+          '<div class="flex items-center gap-3 pb-3 border-b-2 border-[#0F2942] dark:border-slate-400">' +
+            '<div id="set-preview-logo" class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden font-extrabold text-sm text-white border border-slate-200 dark:border-slate-700" style="background:' + esc(col) + '">' + logoPreviewInner + '</div>' +
+            '<div class="min-w-0">' +
+              '<div id="set-preview-name" class="text-sm font-extrabold text-[#0F2942] dark:text-white leading-tight">' + esc(compName || 'NAMA PERUSAHAAN') + '</div>' +
+              '<div id="set-preview-sub" class="text-xs text-slate-600 dark:text-slate-300 mt-0.5 ' + (subClean ? '' : 'hidden') + '">' + esc(subClean) + '</div>' +
+              '<div id="set-preview-addr" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 ' + (addr ? '' : 'hidden') + '">' + esc(addr) + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="mt-3 flex items-center justify-between text-[11px] text-slate-500">' +
+            '<span>Inisial otomatis (non-PT):</span>' +
+            '<span id="set-preview-init" class="font-mono font-bold text-[#0F2942] dark:text-white">' + esc(initials) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<p class="text-[11px] text-slate-500 leading-relaxed">Jika URL logo kosong atau gagal dimuat, inisial perusahaan tanpa awalan badan usaha (<code>PT/CV/UD</code>) akan digunakan otomatis pada header &amp; halaman Kotak Saran.</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  window._hrSettingsPickColor = function(hex) {
+    var pk = document.getElementById('set-col-picker');
+    var hx = document.getElementById('set-col-hex');
+    if (pk) pk.value = hex;
+    if (hx) hx.value = hex;
+    window._hrSettingsUpdateBrandPreview();
+  };
+
+  window._hrSettingsSyncColor = function(from) {
+    var pk = document.getElementById('set-col-picker');
+    var hx = document.getElementById('set-col-hex');
+    if (!pk || !hx) return;
+    if (from === 'picker') {
+      hx.value = pk.value.toUpperCase();
+    } else {
+      var v = hx.value.trim();
+      if (v && v.charAt(0) !== '#') v = '#' + v;
+      if (/^#[0-9a-fA-F]{6}$/.test(v)) pk.value = v;
+    }
+    window._hrSettingsUpdateBrandPreview();
+  };
+
+  window._hrSettingsUpdateBrandPreview = function() {
+    var nm = (document.getElementById('set-comp-name') || {}).value || '';
+    var sub = cleanSubtitleValue((document.getElementById('set-comp-sub') || {}).value || '', nm);
+    var addr = String((document.getElementById('set-comp-addr') || {}).value || '').trim();
+    var logo = String((document.getElementById('set-comp-logo') || {}).value || '').trim();
+    var col = (document.getElementById('set-col-picker') || {}).value || '#1D5BD6';
+    var init = computeBrandInitials(nm);
+
+    var pName = document.getElementById('set-preview-name');
+    var pSub = document.getElementById('set-preview-sub');
+    var pAddr = document.getElementById('set-preview-addr');
+    var pInit = document.getElementById('set-preview-init');
+    var pLogo = document.getElementById('set-preview-logo');
+    if (pName) pName.textContent = nm.trim() || 'NAMA PERUSAHAAN';
+    if (pSub) { pSub.textContent = sub; pSub.classList.toggle('hidden', !sub); }
+    if (pAddr) { pAddr.textContent = addr; pAddr.classList.toggle('hidden', !addr); }
+    if (pInit) pInit.textContent = init;
+    if (pLogo) {
+      pLogo.style.background = col;
+      if (logo) {
+        pLogo.innerHTML = '<img src="' + esc(logo) + '" alt="Logo Preview" class="w-full h-full object-contain bg-white p-1.5" onerror="this.style.display=\'none\'; this.parentNode.textContent=\'' + esc(init) + '\'" />';
+      } else {
+        pLogo.textContent = init;
+      }
+    }
+  };
+
+  window._hrSettingsSaveProfil = function(ev) {
+    ev.preventDefault();
+    if (!activeCompany) return;
+    var compName = document.getElementById('set-comp-name').value.trim();
+    var subClean = cleanSubtitleValue(document.getElementById('set-comp-sub').value, compName);
+    var colHex = document.getElementById('set-col-hex').value.trim();
+    if (colHex && colHex.charAt(0) !== '#') colHex = '#' + colHex;
+    var finalCol = /^#[0-9a-fA-F]{6}$/.test(colHex) ? colHex.toUpperCase() : (document.getElementById('set-col-picker').value || '#1D5BD6');
+
+    var newBranding = Object.assign({}, activeCompany.branding || {}, {
+      company_name: compName,
+      app_subtitle: subClean,
+      office_address: document.getElementById('set-comp-addr').value.trim(),
+      logo_url: document.getElementById('set-comp-logo').value.trim(),
+      primary_color: finalCol,
+      admin_wa: document.getElementById('set-comp-wa').value.trim(),
+      hr_signatory_name: document.getElementById('set-sig-name').value.trim(),
+      hr_signatory_title: document.getElementById('set-sig-title').value.trim()
+    });
+
+    sb.from('companies').update({ branding: newBranding, updated_at: new Date().toISOString() }).eq('id', activeCompany.id).then(function(r) {
+      if (r.error) { showToast(r.error.message, true); return; }
+      activeCompany.branding = newBranding;
+      if (typeof applyBranding === 'function') applyBranding(newBranding, hasFeature('custom_whitelabel'));
+      window.hrLogAudit('PENGATURAN', 'UPDATE_BRANDING', compName, { primary_color: finalCol, has_logo: !!newBranding.logo_url });
+      showToast('Profil & branding perusahaan tersimpan');
+      renderSettingsPage();
+    });
+  };
+
+  // ----- TAB 2: KELOLA ADMIN & HAK AKSES (RBAC) -----
+  function summarizeAdminAccess(u) {
+    var perms = u.permissions || {};
+    var isLegacy = !perms || Object.keys(perms).length === 0;
+    if (isLegacy || u.is_super_admin) {
+      var locCnt = (perms && Array.isArray(perms.allowed_location_ids) && perms.allowed_location_ids.length)
+        ? (perms.allowed_location_ids.length + ' Lokasi')
+        : 'Semua Lokasi';
+      return '<span class="font-semibold text-[#0F2942] dark:text-slate-100">Akses Penuh (8 Menu)</span> • <span class="text-slate-500">' + locCnt + '</span>';
+    }
+    var mCount = Array.isArray(perms.menus) ? perms.menus.length : 0;
+    var aCount = Array.isArray(perms.actions) ? perms.actions.length : 0;
+    var locText = (Array.isArray(perms.allowed_location_ids) && perms.allowed_location_ids.length)
+      ? (perms.allowed_location_ids.length + ' Lokasi Terbatas')
+      : 'Semua Lokasi';
+    return '<span class="font-semibold">' + mCount + ' Menu</span> • ' + aCount + ' Aksi • <span class="text-slate-500">' + locText + '</span>';
+  }
+
+  function renderTabAdmins() {
+    var rowsHtml = '';
+    if (setState.adminsLoading) {
+      rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Memuat daftar admin...</td></tr>';
+    } else if (setState.adminsError) {
+      rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-rose-600 text-xs font-semibold">' + esc(setState.adminsError) + '</td></tr>';
+    } else if (!setState.admins.length) {
+      rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada data admin.</td></tr>';
+    } else {
+      var myUid = window.HR_ACCESS ? window.HR_ACCESS.user_id : null;
+      rowsHtml = setState.admins.map(function(u) {
+        var meta = getRoleMeta(u.role);
+        var isMe = !!(myUid && u.user_id === myUid);
+        var stBadge = u.is_active
+          ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Aktif</span>'
+          : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Nonaktif</span>';
+        var meTag = isMe ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/20 dark:text-blue-300">Anda</span>' : '';
+        return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+          '<td class="py-3 px-4"><div class="font-semibold text-[#0F2942] dark:text-white">' + esc(u.display_name || (u.email ? u.email.split('@')[0] : '-')) + meTag + '</div><div class="text-xs font-mono text-slate-500">' + esc(u.email || '-') + '</div></td>' +
+          '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ' + meta.badgeCls + '">' + esc(meta.label) + '</span></td>' +
+          '<td class="py-3 px-4 text-xs">' + summarizeAdminAccess(u) + '</td>' +
+          '<td class="py-3 px-4 whitespace-nowrap">' + stBadge + '</td>' +
+          '<td class="py-3 px-4 text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">' + esc(formatDateTimeWIB(u.last_sign_in_at)) + '</td>' +
+          '<td class="py-3 px-4 text-right whitespace-nowrap">' +
+            '<button type="button" onclick="window._hrSettingsOpenAdminModal(\'' + u.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button>' +
+            (!isMe ? '<button type="button" onclick="window._hrSettingsRemoveAdmin(\'' + u.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">Hapus</button>' : '') +
+          '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+      '<div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+        '<div>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Daftar Admin &amp; Hak Akses Granular</h3>' +
+          '<p class="text-xs text-slate-500 mt-0.5">Atur akses per menu sidebar, izin aksi sensitif, hingga pembatasan lokasi penempatan per admin.</p>' +
+        '</div>' +
+        '<div class="flex items-center gap-2">' +
+          '<button type="button" onclick="window._hrSettingsLoadAdmins(true)" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Muat Ulang</button>' +
+          '<button type="button" onclick="window._hrSettingsOpenAdminModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">+ Tambah Admin</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="overflow-x-auto">' +
+        '<table class="w-full text-left border-collapse text-sm">' +
+          '<thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+            '<th class="py-3.5 px-4">Admin &amp; Email</th><th class="py-3.5 px-4">Role</th><th class="py-3.5 px-4">Ringkasan Hak Akses</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4">Login Terakhir</th><th class="py-3.5 px-4 text-right">Aksi</th>' +
+          '</tr></thead>' +
+          '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + rowsHtml + '</tbody>' +
+        '</table>' +
+      '</div>' +
+    '</div>';
+  }
+
+  window._hrSettingsLoadAdmins = function(showLoading) {
+    if (!activeCompany || !window.hrCanAction('manage_admins')) return Promise.resolve();
+    if (showLoading) { setState.adminsLoading = true; setState.adminsError = ''; renderSettingsPage(); }
+    return sb.rpc('hr_admin_list_users', { p_company_id: activeCompany.id }).then(function(res) {
+      setState.adminsLoading = false;
+      if (res.error || !res.data || !res.data.ok) {
+        setState.adminsError = (res.data && res.data.message) || (res.error && res.error.message) || 'Gagal memuat daftar admin.';
+        setState.admins = [];
+      } else {
+        setState.adminsError = '';
+        setState.admins = res.data.users || [];
+      }
+      if (setState.activeTab === 'admins') renderSettingsPage();
+    });
+  };
+
+  window._hrSettingsOpenAdminModal = function(userRoleId) {
+    var existing = userRoleId ? setState.admins.find(function(x) { return x.id === userRoleId; }) : null;
+    var isEdit = !!existing;
+    var curPerms = (existing && existing.permissions && Object.keys(existing.permissions).length)
+      ? existing.permissions
+      : {
+          menus: ROLE_PRESETS.super_admin.menus.slice(),
+          actions: ROLE_PRESETS.super_admin.actions.slice(),
+          allowed_location_ids: null
+        };
+    var curRole = existing ? (existing.role || 'super_admin') : 'hr_ops';
+    if (!existing) {
+      curPerms = {
+        menus: ROLE_PRESETS.hr_ops.menus.slice(),
+        actions: ROLE_PRESETS.hr_ops.actions.slice(),
+        allowed_location_ids: null
+      };
+    }
+    var curMenus = Array.isArray(curPerms.menus) ? curPerms.menus : [];
+    var curActions = Array.isArray(curPerms.actions) ? curPerms.actions : [];
+    var curLocIds = Array.isArray(curPerms.allowed_location_ids) && curPerms.allowed_location_ids.length ? curPerms.allowed_location_ids : [];
+    var scopeRestricted = curLocIds.length > 0;
+    var allLocs = (hrCache && (hrCache.allLocations || hrCache.locations)) || [];
+
+    var presetBtns = Object.keys(ROLE_PRESETS).map(function(k) {
+      var p = ROLE_PRESETS[k];
+      return '<button type="button" onclick="window._hrSettingsApplyRolePreset(\'' + k + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ' + p.badgeCls + ' hover:opacity-85">' + esc(p.label) + '</button>';
+    }).join('');
+
+    var menuChecks = ALL_MENUS.map(function(m) {
+      var chk = curMenus.indexOf(m.key) !== -1 ? 'checked' : '';
+      return '<label class="flex items-center gap-2 p-2 rounded-lg bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold cursor-pointer">' +
+        '<input type="checkbox" class="rbac-menu-chk rounded" value="' + m.key + '" ' + chk + ' />' +
+        '<span class="font-mono text-[11px] text-[#0D9488]">' + m.num + '</span><span>' + esc(m.label) + '</span>' +
+      '</label>';
+    }).join('');
+
+    var actionChecks = ALL_ACTIONS.map(function(a) {
+      var chk = curActions.indexOf(a.key) !== -1 ? 'checked' : '';
+      return '<label class="flex items-center gap-2 p-2 rounded-lg bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold cursor-pointer">' +
+        '<input type="checkbox" class="rbac-act-chk rounded" value="' + a.key + '" ' + chk + ' />' +
+        '<span>' + esc(a.label) + '</span>' +
+      '</label>';
+    }).join('');
+
+    var locChecks = allLocs.length
+      ? allLocs.map(function(l) {
+          var chk = curLocIds.indexOf(l.id) !== -1 ? 'checked' : '';
+          return '<label class="flex items-center gap-2 text-xs py-1 cursor-pointer">' +
+            '<input type="checkbox" class="rbac-loc-chk rounded" value="' + l.id + '" ' + chk + ' />' +
+            '<span>' + esc(l.nama_lokasi) + (l.kota ? ' (' + esc(l.kota) + ')' : '') + '</span>' +
+          '</label>';
+        }).join('')
+      : '<p class="text-xs text-slate-400">Belum ada data lokasi penempatan.</p>';
+
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">' + (isEdit ? 'Edit Hak Akses Admin' : '+ Tambah Admin Perusahaan') + '</h3><p class="text-xs text-slate-500 mt-0.5">Email harus sudah terdaftar pada sistem akun login.</p></div>' +
+        '<button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
+      '</div>' +
+      '<form onsubmit="window._hrSettingsSaveAdmin(event)" class="space-y-4">' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+          '<div><label class="' + LBL_CLS + '">Email Akun <span class="text-rose-600">*</span></label><input type="email" id="adm-email" value="' + esc(existing ? (existing.email || '') : '') + '" ' + (isEdit ? 'readonly' : 'required') + ' placeholder="nama@perusahaan.com" class="' + INP_CLS + (isEdit ? ' opacity-75' : '') + '" /></div>' +
+          '<div><label class="' + LBL_CLS + '">Nama Tampilan</label><input id="adm-name" value="' + esc(existing ? (existing.display_name || '') : '') + '" placeholder="Misal: Rina — PIC Surabaya" class="' + INP_CLS + '" /></div>' +
+        '</div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">' +
+          '<div>' +
+            '<label class="' + LBL_CLS + '">Label Role</label>' +
+            '<select id="adm-role" class="' + INP_CLS + '">' +
+              '<option value="super_admin" ' + (curRole === 'super_admin' || curRole === 'owner' || curRole === 'admin' ? 'selected' : '') + '>Super Admin</option>' +
+              '<option value="hr_ops" ' + (curRole === 'hr_ops' ? 'selected' : '') + '>HR Operasional</option>' +
+              '<option value="bpjs_admin" ' + (curRole === 'bpjs_admin' ? 'selected' : '') + '>Admin BPJS</option>' +
+              '<option value="pic_wilayah" ' + (curRole === 'pic_wilayah' ? 'selected' : '') + '>PIC Wilayah / Site</option>' +
+              '<option value="custom" ' + (curRole === 'custom' ? 'selected' : '') + '>Custom</option>' +
+            '</select>' +
+          '</div>' +
+          '<label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer">' +
+            '<input type="checkbox" id="adm-active" ' + (!existing || existing.is_active ? 'checked' : '') + ' class="rounded" /> Akun Admin Aktif' +
+          '</label>' +
+        '</div>' +
+        '<div class="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/70 dark:border-blue-800/50 space-y-2">' +
+          '<div class="text-[11px] font-bold uppercase tracking-wider text-[#0F2942] dark:text-blue-200">Preset Role Cepat (Klik untuk mengisi otomatis, tetap bisa di-custom)</div>' +
+          '<div class="flex flex-wrap gap-1.5">' + presetBtns + '</div>' +
+        '</div>' +
+        '<div class="space-y-2">' +
+          '<div class="text-xs font-bold text-[#0F2942] dark:text-white">Akses Menu Sidebar (01–08)</div>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' + menuChecks + '</div>' +
+        '</div>' +
+        '<div class="space-y-2">' +
+          '<div class="text-xs font-bold text-[#0F2942] dark:text-white">Izin Aksi Sensitif</div>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' + actionChecks + '</div>' +
+        '</div>' +
+        '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<span class="text-xs font-bold text-[#0F2942] dark:text-white">Batasan Lokasi Penempatan</span>' +
+            '<div class="flex items-center gap-3 text-xs font-semibold">' +
+              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="ALL" ' + (!scopeRestricted ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Semua Lokasi</label>' +
+              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="SELECTED" ' + (scopeRestricted ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Pilih Lokasi Tertentu</label>' +
+            '</div>' +
+          '</div>' +
+          '<div id="adm-loc-list" class="' + (scopeRestricted ? '' : 'hidden') + ' max-h-36 overflow-y-auto pt-1 border-t border-slate-200 dark:border-slate-700">' + locChecks + '</div>' +
+        '</div>' +
+        '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
+          '<button type="submit" id="btn-save-admin" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Simpan Akses Admin</button>' +
+        '</div>' +
+      '</form>'
+    );
+  };
+
+  window._hrSettingsApplyRolePreset = function(presetKey) {
+    var p = ROLE_PRESETS[presetKey];
+    if (!p) return;
+    var roleSel = document.getElementById('adm-role');
+    if (roleSel) roleSel.value = presetKey;
+    document.querySelectorAll('.rbac-menu-chk').forEach(function(cb) {
+      cb.checked = p.menus.indexOf(cb.value) !== -1;
+    });
+    document.querySelectorAll('.rbac-act-chk').forEach(function(cb) {
+      cb.checked = p.actions.indexOf(cb.value) !== -1;
+    });
+    var radios = document.querySelectorAll('input[name="adm-loc-scope"]');
+    radios.forEach(function(r) { r.checked = (p.scopeAll ? r.value === 'ALL' : r.value === 'SELECTED'); });
+    window._hrSettingsToggleLocScope();
+  };
+
+  window._hrSettingsToggleLocScope = function() {
+    var sel = document.querySelector('input[name="adm-loc-scope"]:checked');
+    var list = document.getElementById('adm-loc-list');
+    if (list) list.classList.toggle('hidden', !sel || sel.value !== 'SELECTED');
+  };
+
+  window._hrSettingsSaveAdmin = function(ev) {
+    ev.preventDefault();
+    if (!activeCompany) return;
+    var email = document.getElementById('adm-email').value.trim();
+    var displayName = document.getElementById('adm-name').value.trim();
+    var role = document.getElementById('adm-role').value;
+    var isActive = document.getElementById('adm-active').checked;
+
+    var menus = [];
+    document.querySelectorAll('.rbac-menu-chk:checked').forEach(function(cb) { menus.push(cb.value); });
+    if (!menus.length) { showToast('Pilih minimal 1 menu sidebar.', true); return; }
+
+    var actions = [];
+    document.querySelectorAll('.rbac-act-chk:checked').forEach(function(cb) { actions.push(cb.value); });
+
+    var scopeEl = document.querySelector('input[name="adm-loc-scope"]:checked');
+    var allowedLocs = null;
+    if (scopeEl && scopeEl.value === 'SELECTED') {
+      allowedLocs = [];
+      document.querySelectorAll('.rbac-loc-chk:checked').forEach(function(cb) { allowedLocs.push(cb.value); });
+      if (!allowedLocs.length) {
+        showToast('Pilih minimal 1 lokasi atau ubah ke "Semua Lokasi".', true);
+        return;
+      }
+    }
+
+    var btn = document.getElementById('btn-save-admin');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+
+    sb.rpc('hr_admin_upsert_user_by_email', {
+      p_company_id: activeCompany.id,
+      p_email: email,
+      p_role: role,
+      p_display_name: displayName || null,
+      p_permissions: {
+        menus: menus,
+        actions: actions,
+        allowed_location_ids: allowedLocs
+      },
+      p_is_active: isActive
+    }).then(function(res) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Akses Admin'; }
+      if (res.error || !res.data || !res.data.ok) {
+        showToast((res.data && res.data.message) || (res.error && res.error.message) || 'Gagal menyimpan admin.', true);
+        return;
+      }
+      closeModal();
+      showToast(res.data.message || 'Akses admin tersimpan');
+      window._hrSettingsLoadAdmins(true);
+    });
+  };
+
+  window._hrSettingsRemoveAdmin = function(userRoleId) {
+    var u = setState.admins.find(function(x) { return x.id === userRoleId; });
+    var lbl = u ? (u.display_name || u.email) : 'admin ini';
+    if (!confirm('Hapus akses "' + lbl + '" dari perusahaan ini?')) return;
+    sb.rpc('hr_admin_remove_user', {
+      p_company_id: activeCompany.id,
+      p_user_role_id: userRoleId
+    }).then(function(res) {
+      if (res.error || !res.data || !res.data.ok) {
+        showToast((res.data && res.data.message) || (res.error && res.error.message) || 'Gagal menghapus admin.', true);
+        return;
+      }
+      showToast(res.data.message || 'Akses admin dihapus');
+      window._hrSettingsLoadAdmins(true);
+    });
+  };
+
+  // ----- TAB 3: ATURAN OPERASIONAL & KALENDER LIBUR NASIONAL -----
+  function renderTabOps() {
+    var rules = window.hrGetOpsRules();
+    var holList = setState.holidaysDraft;
+    var holRowsHtml = holList.length
+      ? holList.map(function(h) {
+          return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+            '<td class="py-2.5 px-3 font-mono text-xs font-bold tabular-nums whitespace-nowrap">' + esc(h.date) + '</td>' +
+            '<td class="py-2.5 px-3 text-xs text-slate-700 dark:text-slate-200">' + esc(h.name) + '</td>' +
+            '<td class="py-2.5 px-3 text-right"><button type="button" onclick="window._hrSettingsRemoveHoliday(\'' + esc(h.date) + '\')" class="px-2 py-0.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>' +
+          '</tr>';
+        }).join('')
+      : '<tr><td colspan="3" class="py-5 px-3 text-center text-xs text-slate-400">Belum ada tanggal merah tersimpan. Tambahkan tanggal libur nasional agar otomatis terpakai di Evaluasi &amp; Matriks Presensi.</td></tr>';
+
+    return '<form onsubmit="window._hrSettingsSaveOps(event)" class="grid grid-cols-1 lg:grid-cols-2 gap-5">' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">' +
+        '<div>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Aturan Presensi &amp; Pengamanan Lapangan</h3>' +
+          '<p class="text-xs text-slate-500 mt-0.5">Disimpan pada konfigurasi fitur perusahaan (<code>companies.features</code>).</p>' +
+        '</div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
+          '<div>' +
+            '<label class="' + LBL_CLS + '">Batas Jam Lupa Pulang (Jam)</label>' +
+            '<input type="number" id="set-ops-shift" min="8" max="72" value="' + esc(rules.max_shift_hours) + '" required class="' + INP_CLS + ' font-mono tabular-nums" />' +
+            '<p class="text-[11px] text-slate-500 mt-1">Default 28 jam (aman untuk shift 24 jam).</p>' +
+          '</div>' +
+          '<div>' +
+            '<label class="' + LBL_CLS + '">Toleransi Keterlambatan (Menit)</label>' +
+            '<input type="number" id="set-ops-late" min="0" max="120" value="' + esc(rules.late_tolerance_min) + '" required class="' + INP_CLS + ' font-mono tabular-nums" />' +
+            '<p class="text-[11px] text-slate-500 mt-1">Default 15 menit dari jadwal masuk.</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">' +
+          '<label class="flex items-center justify-between gap-3 cursor-pointer">' +
+            '<div>' +
+              '<div class="text-xs font-bold text-[#0F2942] dark:text-white">Verifikasi Wajah Otomatis (face-api.js)</div>' +
+              '<div class="text-[11px] text-slate-500">Aktifkan pencocokan biometrik wajah saat presensi masuk/pulang.</div>' +
+            '</div>' +
+            '<input type="checkbox" id="set-ops-face" ' + (rules.face_rec_enabled ? 'checked' : '') + ' class="w-4 h-4 rounded shrink-0" />' +
+          '</label>' +
+          '<div class="pt-2 border-t border-slate-200 dark:border-slate-700">' +
+            '<label class="' + LBL_CLS + '">Batas Akurasi GPS Maksimal (Meter)</label>' +
+            '<input type="number" id="set-ops-gps" min="15" max="1000" value="' + esc(rules.max_gps_accuracy_m) + '" required class="' + INP_CLS + ' font-mono tabular-nums max-w-[180px]" />' +
+            '<p class="text-[11px] text-slate-500 mt-1">Default 100 m. Sinyal GPS lebih meleset dari batas ini akan ditandai/ditolak.</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="flex justify-end pt-1">' +
+          '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">Simpan Aturan &amp; Kalender Libur</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">' +
+        '<div>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Kalender Tanggal Merah / Libur Nasional</h3>' +
+          '<p class="text-xs text-slate-500 mt-0.5">Otomatis terisi saat membuka Periode Penilaian baru &amp; otomatis ditandai libur di Matriks Presensi.</p>' +
+        '</div>' +
+        '<div class="flex flex-wrap gap-2">' +
+          '<input type="date" id="set-hol-date" class="px-3 py-2 text-xs font-mono rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />' +
+          '<input type="text" id="set-hol-name" placeholder="Keterangan (misal: Hari Raya Natal)" class="flex-1 min-w-[160px] px-3 py-2 text-xs rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />' +
+          '<button type="button" onclick="window._hrSettingsAddHoliday()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0D9488] hover:bg-teal-700 text-white whitespace-nowrap">+ Tambah</button>' +
+        '</div>' +
+        '<div class="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden max-h-72 overflow-y-auto">' +
+          '<table class="w-full text-left border-collapse">' +
+            '<thead><tr class="bg-[#F7F9FC] dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-500"><th class="py-2 px-3">Tanggal</th><th class="py-2 px-3">Keterangan Libur</th><th class="py-2 px-3 text-right">Hapus</th></tr></thead>' +
+            '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + holRowsHtml + '</tbody>' +
+          '</table>' +
+        '</div>' +
+        '<div class="text-[11px] text-slate-500">Total tersusun: <b class="tabular-nums text-[#0F2942] dark:text-white">' + holList.length + '</b> hari libur. Jangan lupa klik <b>Simpan Aturan &amp; Kalender Libur</b>.</div>' +
+      '</div>' +
+    '</form>';
+  }
+
+  window._hrSettingsAddHoliday = function() {
+    var dt = (document.getElementById('set-hol-date') || {}).value || '';
+    var nm = String((document.getElementById('set-hol-name') || {}).value || '').trim() || 'Libur Nasional';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) { showToast('Pilih tanggal libur terlebih dahulu.', true); return; }
+    var exists = setState.holidaysDraft.some(function(h) { return h.date === dt; });
+    if (exists) {
+      setState.holidaysDraft = setState.holidaysDraft.map(function(h) { return h.date === dt ? { date: dt, name: nm } : h; });
+    } else {
+      setState.holidaysDraft.push({ date: dt, name: nm });
+      setState.holidaysDraft.sort(function(a, b) { return a.date.localeCompare(b.date); });
+    }
+    renderSettingsPage();
+  };
+
+  window._hrSettingsRemoveHoliday = function(ymd) {
+    setState.holidaysDraft = setState.holidaysDraft.filter(function(h) { return h.date !== ymd; });
+    renderSettingsPage();
+  };
+
+  window._hrSettingsSaveOps = function(ev) {
+    ev.preventDefault();
+    if (!activeCompany) return;
+    var maxShift = parseInt(document.getElementById('set-ops-shift').value, 10) || 28;
+    var lateTol = parseInt(document.getElementById('set-ops-late').value, 10);
+    if (isNaN(lateTol) || lateTol < 0) lateTol = 15;
+    var faceOn = document.getElementById('set-ops-face').checked;
+    var gpsAcc = parseInt(document.getElementById('set-ops-gps').value, 10) || 100;
+
+    var newOps = {
+      max_shift_hours: maxShift,
+      late_tolerance_min: lateTol,
+      face_rec_enabled: faceOn,
+      max_gps_accuracy_m: gpsAcc
+    };
+    var newFeatures = Object.assign({}, activeCompany.features || {}, {
+      ops_rules: newOps,
+      national_holidays: setState.holidaysDraft.slice()
+    });
+
+    sb.from('companies').update({ features: newFeatures, updated_at: new Date().toISOString() }).eq('id', activeCompany.id).then(function(r) {
+      if (r.error) { showToast(r.error.message, true); return; }
+      activeCompany.features = newFeatures;
+      if (typeof activeFeatures !== 'undefined') activeFeatures = newFeatures;
+      window.hrLogAudit('PENGATURAN', 'UPDATE_OPS_RULES', 'Aturan Operasional & Kalender Libur', {
+        max_shift_hours: maxShift,
+        late_tolerance_min: lateTol,
+        face_rec_enabled: faceOn,
+        max_gps_accuracy_m: gpsAcc,
+        holidays_count: setState.holidaysDraft.length
+      });
+      showToast('Aturan operasional & kalender libur tersimpan');
+      renderSettingsPage();
+    });
+  };
+
+  // ----- TAB 4: INTEGRASI & PENYIMPANAN -----
+  function renderTabInteg() {
+    var integ = (activeCompany && activeCompany.integrations) || {};
+    var drvUrl = String(integ.people_drive_webhook || '').trim();
+    var drvSec = String(integ.people_drive_secret || '').trim();
+    var statusBadge = '';
+    if (setState.webhookStatus) {
+      var stCls = setState.webhookStatus.ok
+        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+        : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
+      statusBadge = '<div class="p-3 rounded-xl border text-xs font-bold ' + stCls + '">' + esc(setState.webhookStatus.text) + '</div>';
+    }
+
+    return '<div class="max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">' +
+      '<div>' +
+        '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Provider Penyimpanan Foto Presensi</h3>' +
+        '<p class="text-xs text-slate-500 mt-0.5">Arsitektur siap migrasi ke object storage tanpa mengganggu operasional saat ini.</p>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3">' +
+          '<div class="p-3 rounded-xl border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/25">' +
+            '<div class="flex items-center justify-between gap-1"><span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Google Apps Script</span><span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">Aktif</span></div>' +
+            '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Kurir webhook ke Google Drive perusahaan.</p>' +
+          '</div>' +
+          '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-75">' +
+            '<div class="flex items-center justify-between gap-1"><span class="text-xs font-bold text-slate-700 dark:text-slate-200">Cloudflare R2</span><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Siap Migrasi</span></div>' +
+            '<p class="text-[11px] text-slate-500 mt-1">Segera Hadir — zero egress storage.</p>' +
+          '</div>' +
+          '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-75">' +
+            '<div class="flex items-center justify-between gap-1"><span class="text-xs font-bold text-slate-700 dark:text-slate-200">Google Drive Direct</span><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Segera Hadir</span></div>' +
+            '<p class="text-[11px] text-slate-500 mt-1">OAuth direct upload tanpa webhook.</p>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+
+      '<form onsubmit="window._hrSettingsSaveInteg(event)" class="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Link Kurir Foto Google Drive (Webhook URL)</label>' +
+          '<input id="set-drv-url" type="url" value="' + esc(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Kunci Rahasia Kurir Foto (Drive Secret)</label>' +
+          '<div class="flex items-center gap-2">' +
+            '<input id="set-drv-sec" type="password" value="' + esc(drvSec) + '" autocomplete="new-password" placeholder="Kunci rahasia Apps Script klien ini" class="' + INP_CLS + ' font-mono text-xs flex-1" />' +
+            '<button type="button" id="btn-toggle-drv-sec" onclick="window._hrSettingsToggleSecret()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap">Lihat</button>' +
+          '</div>' +
+        '</div>' +
+        statusBadge +
+        '<div class="flex flex-wrap items-center justify-between gap-2 pt-2">' +
+          '<button type="button" id="btn-test-webhook" onclick="window._hrSettingsTestWebhook()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">Tes Koneksi Webhook</button>' +
+          '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">Simpan Integrasi</button>' +
+        '</div>' +
+      '</form>' +
+    '</div>';
+  }
+
+  window._hrSettingsToggleSecret = function() {
+    var inp = document.getElementById('set-drv-sec');
+    var btn = document.getElementById('btn-toggle-drv-sec');
+    if (!inp || !btn) return;
+    var showing = inp.type === 'text';
+    inp.type = showing ? 'password' : 'text';
+    btn.textContent = showing ? 'Lihat' : 'Sembunyikan';
+  };
+
+  window._hrSettingsTestWebhook = function() {
+    var urlEl = document.getElementById('set-drv-url');
+    var url = urlEl ? urlEl.value.trim() : '';
+    if (!url || !/^https?:\/\/.+/i.test(url)) {
+      setState.webhookStatus = { ok: false, text: 'Gagal — masukkan URL webhook yang valid (diawali https://).' };
+      renderSettingsPage();
+      return;
+    }
+    var btn = document.getElementById('btn-test-webhook');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menguji koneksi...'; }
+
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 8000);
+
+    fetch(url, { method: 'GET', mode: 'cors', signal: ctrl ? ctrl.signal : undefined }).then(function(resp) {
+      clearTimeout(timer);
+      if (resp.ok || resp.status === 405 || resp.status === 400) {
+        setState.webhookStatus = { ok: true, text: '✓ Terhubung — endpoint webhook merespons (HTTP ' + resp.status + ').' };
+      } else {
+        setState.webhookStatus = { ok: false, text: 'Gagal — server mengembalikan status HTTP ' + resp.status + '. Cek ulang URL deployment.' };
+      }
+      renderSettingsPage();
+    }).catch(function(err) {
+      clearTimeout(timer);
+      if (err && err.name === 'AbortError') {
+        setState.webhookStatus = { ok: false, text: 'Gagal — koneksi timeout (> 8 detik). Cek URL atau jaringan.' };
+        renderSettingsPage();
+        return;
+      }
+      // Fallback ping no-cors untuk Google Apps Script (umum memblokir baca header CORS pada GET)
+      var ctrl2 = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer2 = setTimeout(function() { if (ctrl2) ctrl2.abort(); }, 6000);
+      fetch(url, { method: 'GET', mode: 'no-cors', signal: ctrl2 ? ctrl2.signal : undefined }).then(function() {
+        clearTimeout(timer2);
+        setState.webhookStatus = { ok: true, text: '✓ Terhubung — endpoint webhook aktif & dapat dijangkau (mode no-cors Apps Script).' };
+        renderSettingsPage();
+      }).catch(function() {
+        clearTimeout(timer2);
+        setState.webhookStatus = { ok: false, text: 'Gagal — URL tidak dapat dijangkau. Cek kembali alamat webhook.' };
+        renderSettingsPage();
+      });
+    });
+  };
+
+  window._hrSettingsSaveInteg = function(ev) {
+    ev.preventDefault();
+    if (!activeCompany) return;
+    var drvUrl = document.getElementById('set-drv-url').value.trim();
+    var drvSec = document.getElementById('set-drv-sec').value.trim();
+    var newInteg = Object.assign({}, activeCompany.integrations || {}, {
+      storage_provider: 'google_apps_script',
+      people_drive_webhook: drvUrl,
+      people_drive_secret: drvSec
+    });
+    sb.from('companies').update({ integrations: newInteg, updated_at: new Date().toISOString() }).eq('id', activeCompany.id).then(function(r) {
+      if (r.error) { showToast(r.error.message, true); return; }
+      activeCompany.integrations = newInteg;
+      window.hrLogAudit('PENGATURAN', 'UPDATE_INTEGRATIONS', 'Webhook Penyimpanan Foto', {
+        storage_provider: 'google_apps_script',
+        has_webhook_url: !!drvUrl,
+        secret_configured: !!drvSec
+      });
+      showToast('Pengaturan integrasi tersimpan');
+      renderSettingsPage();
+    });
+  };
+
+  // ----- TAB 5: LOG AKTIVITAS ADMIN (AUDIT TRAIL) -----
+  function modulePill(mod) {
+    var m = String(mod || '').toUpperCase();
+    var map = {
+      PRESENSI: 'bg-blue-50 text-[#1D5BD6] border-blue-200',
+      PENGAJUAN: 'bg-amber-50 text-amber-800 border-amber-200',
+      EVALUASI: 'bg-teal-50 text-[#0D9488] border-teal-200',
+      KARYAWAN: 'bg-purple-50 text-purple-700 border-purple-200',
+      PENGATURAN: 'bg-slate-100 text-[#0F2942] border-slate-300',
+      ADMIN_RBAC: 'bg-rose-50 text-rose-700 border-rose-200'
+    };
+    var cls = map[m] || 'bg-slate-100 text-slate-600 border-slate-200';
+    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ' + cls + '">' + esc(m || '-') + '</span>';
+  }
+
+  function formatAuditDetails(details) {
+    if (!details || typeof details !== 'object') return '';
+    var keys = Object.keys(details).filter(function(k) {
+      return details[k] !== null && details[k] !== undefined && details[k] !== '';
+    });
+    if (!keys.length) return '';
+    return keys.slice(0, 4).map(function(k) {
+      var v = details[k];
+      if (Array.isArray(v)) v = v.length ? (v.length + ' item') : 'kosong';
+      else if (typeof v === 'object') v = JSON.stringify(v);
+      return esc(k) + ': ' + esc(String(v));
+    }).join(' • ');
+  }
+
+  function renderTabAudit() {
+    var q = String(setState.auditSearch || '').toLowerCase().trim();
+    var modF = setState.auditModule || 'ALL';
+    var filtered = setState.auditLogs.filter(function(row) {
+      if (modF !== 'ALL' && String(row.module || '').toUpperCase() !== modF) return false;
+      if (!q) return true;
+      var hay = [row.actor_name, row.actor_email, row.module, row.action, row.target_label, JSON.stringify(row.details || {})].join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+
+    var rowsHtml = '';
+    if (setState.auditLoading) {
+      rowsHtml = '<tr><td colspan="5" class="py-8 px-4 text-center text-slate-400">Memuat log aktivitas...</td></tr>';
+    } else if (!filtered.length) {
+      rowsHtml = '<tr><td colspan="5" class="py-8 px-4 text-center text-slate-400">Belum ada catatan aktivitas yang sesuai filter.</td></tr>';
+    } else {
+      rowsHtml = filtered.map(function(row) {
+        var detTxt = formatAuditDetails(row.details);
+        return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+          '<td class="py-3 px-4 font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap">' + esc(formatDateTimeWIB(row.created_at)) + '</td>' +
+          '<td class="py-3 px-4"><div class="text-xs font-bold text-[#0F2942] dark:text-white">' + esc(row.actor_name || '-') + '</div><div class="text-[11px] font-mono text-slate-400">' + esc(row.actor_email || '') + '</div></td>' +
+          '<td class="py-3 px-4 whitespace-nowrap">' + modulePill(row.module) + '</td>' +
+          '<td class="py-3 px-4 font-mono text-xs font-semibold text-[#0F2942] dark:text-slate-200 whitespace-nowrap">' + esc(row.action || '-') + '</td>' +
+          '<td class="py-3 px-4 text-xs"><div class="font-semibold text-slate-800 dark:text-slate-100">' + esc(row.target_label || '—') + '</div>' + (detTxt ? '<div class="text-[11px] text-slate-500 mt-0.5">' + detTxt + '</div>' : '') + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+      '<div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">' +
+        '<div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">' +
+          '<select id="audit-filter-mod" onchange="window._hrSettingsSetAuditFilter(\'module\', this.value)" class="px-3 py-2 text-xs sm:text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold">' +
+            '<option value="ALL" ' + (modF === 'ALL' ? 'selected' : '') + '>Semua Modul</option>' +
+            '<option value="PRESENSI" ' + (modF === 'PRESENSI' ? 'selected' : '') + '>PRESENSI</option>' +
+            '<option value="PENGAJUAN" ' + (modF === 'PENGAJUAN' ? 'selected' : '') + '>PENGAJUAN</option>' +
+            '<option value="EVALUASI" ' + (modF === 'EVALUASI' ? 'selected' : '') + '>EVALUASI</option>' +
+            '<option value="KARYAWAN" ' + (modF === 'KARYAWAN' ? 'selected' : '') + '>KARYAWAN</option>' +
+            '<option value="PENGATURAN" ' + (modF === 'PENGATURAN' ? 'selected' : '') + '>PENGATURAN</option>' +
+            '<option value="ADMIN_RBAC" ' + (modF === 'ADMIN_RBAC' ? 'selected' : '') + '>ADMIN_RBAC</option>' +
+          '</select>' +
+          '<input id="audit-search-input" value="' + esc(setState.auditSearch) + '" oninput="window._hrSettingsSetAuditFilter(\'search\', this.value)" placeholder="Cari admin, aksi, atau target..." class="flex-1 min-w-[180px] px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />' +
+        '</div>' +
+        '<div class="flex items-center gap-2">' +
+          '<span class="text-[11px] font-semibold text-slate-500 tabular-nums">Read-only • 100 terbaru</span>' +
+          '<button type="button" onclick="window._hrSettingsLoadAudit(true)" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Muat Ulang</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="overflow-x-auto">' +
+        '<table class="w-full text-left border-collapse text-sm">' +
+          '<thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+            '<th class="py-3.5 px-4">Waktu (WIB)</th><th class="py-3.5 px-4">Admin</th><th class="py-3.5 px-4">Modul</th><th class="py-3.5 px-4">Aksi</th><th class="py-3.5 px-4">Target &amp; Detail</th>' +
+          '</tr></thead>' +
+          '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + rowsHtml + '</tbody>' +
+        '</table>' +
+      '</div>' +
+    '</div>';
+  }
+
+  window._hrSettingsSetAuditFilter = function(field, val) {
+    if (field === 'module') setState.auditModule = val;
+    else setState.auditSearch = val;
+    renderSettingsPage();
+    if (field === 'search') {
+      var inp = document.getElementById('audit-search-input');
+      if (inp) { inp.focus(); try { inp.setSelectionRange(val.length, val.length); } catch (e) {} }
+    }
+  };
+
+  window._hrSettingsLoadAudit = function(showLoading) {
+    if (!activeCompany) return Promise.resolve();
+    if (showLoading) { setState.auditLoading = true; renderSettingsPage(); }
+    return sb.from('hris_audit_logs')
+      .select('*')
+      .eq('company_id', activeCompany.id)
+      .order('created_at', { ascending: false })
+      .limit(100)
+      .then(function(res) {
+        setState.auditLoading = false;
+        setState.auditLogs = (res && res.data) ? res.data : [];
+        if (setState.activeTab === 'audit') renderSettingsPage();
+      });
+  };
+
+  // ===== NAVIGASI TAB & LIFECYCLE =====
+  window._hrSettingsSwitchTab = function(tabKey) {
+    setState.activeTab = tabKey;
+    setState.webhookStatus = null;
+    if (tabKey === 'ops') setState.holidaysDraft = window.hrGetCompanyNationalHolidaysList();
+    renderSettingsPage();
+    if (tabKey === 'admins') window._hrSettingsLoadAdmins(true);
+    if (tabKey === 'audit') window._hrSettingsLoadAudit(true);
+  };
+
+  window.hrSettingsInitCompany = function(comp) {
+    setState.admins = [];
+    setState.auditLogs = [];
+    setState.webhookStatus = null;
+    setState.holidaysDraft = window.hrGetCompanyNationalHolidaysList();
+    renderSettingsPage();
+  };
+
+  window.hrSettingsOnPageOpen = function() {
+    if (!activeCompany) return;
+    if (setState.activeTab === 'ops') setState.holidaysDraft = window.hrGetCompanyNationalHolidaysList();
+    renderSettingsPage();
+    if (setState.activeTab === 'admins') window._hrSettingsLoadAdmins(true);
+    if (setState.activeTab === 'audit') window._hrSettingsLoadAudit(true);
+  };
+})();
