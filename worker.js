@@ -6,20 +6,29 @@
 //   GET  /api/storage-health  -> cek kesiapan binding R2 (env.PHOTOS_BUCKET)
 //   POST /api/upload-photo    -> validasi kategori, ukuran, magic bytes -> R2
 //   GET  /api/photo?key=...   -> validasi anti path-traversal -> stream dari R2
+//   POST /api/storage-list    -> daftar & kuota arsip R2 per tenant (Admin Auth)
+//   POST /api/storage-delete  -> hapus batch arsip R2 per tenant (Super Admin)
 //   *    (lainnya)            -> teruskan ke env.ASSETS.fetch(request)
 // =============================================================================
 
-const ALLOWED_CATEGORIES = new Set([
+const ALLOWED_CATEGORY_LIST = [
   'presensi',
   'pengajuan',
   'insiden',
   'evaluasi',
   'saran_publik'
-]);
+];
+const ALLOWED_CATEGORIES = new Set(ALLOWED_CATEGORY_LIST);
 
 const MAX_BYTES_GENERAL = 300 * 1024; // 300 KB untuk presensi, pengajuan, insiden, evaluasi
 const MAX_BYTES_PUBLIC = 200 * 1024;  // 200 KB khusus saran_publik
+const MAX_LIST_OBJECTS = 10000;       // Batas aman pagination list R2 per permintaan
+const DELETE_BATCH_SIZE = 500;        // Batas aman batch delete R2
 
+const DEFAULT_SUPABASE_URL = 'https://mqtirqxmballmerllifu.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xdGlycXhtYmFsbG1lcmxsaWZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUwNTYzMTUsImV4cCI6MjExMDYzMjMxNX0.T4kVEg2SNpLWB19CEv9FYFgbVkvZl806834AUXn9YZw';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const SAFE_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,63}\/(presensi|pengajuan|insiden|evaluasi|saran_publik)\/\d{4}\/\d{2}\/[a-f0-9-]{8,64}\.(jpg|jpeg|png|webp)$/i;
 
@@ -261,6 +270,264 @@ async function handleGetPhoto(request, env, url) {
   return new Response(object.body, { status: 200, headers });
 }
 
+async function verifyAdminSession(request, env, companyIdRaw) {
+  const authHeader = request.headers.get('authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match ? match[1].trim() : '';
+  if (!token) {
+    return { ok: false, status: 401, message: 'Token autentikasi admin diperlukan.' };
+  }
+
+  const companyId = String(companyIdRaw || '').trim();
+  if (!UUID_RE.test(companyId)) {
+    return { ok: false, status: 400, message: 'Parameter company_id tidak valid.' };
+  }
+
+  const sbUrl = String((env && env.SUPABASE_URL) || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  const sbAnon = String((env && env.SUPABASE_ANON_KEY) || DEFAULT_SUPABASE_ANON_KEY).trim();
+  const baseHeaders = {
+    apikey: sbAnon,
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/json'
+  };
+
+  let accessData = null;
+  try {
+    const accResp = await fetch(`${sbUrl}/rest/v1/rpc/hr_admin_get_my_access`, {
+      method: 'POST',
+      headers: { ...baseHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_company_id: companyId })
+    });
+    if (accResp.status === 401) {
+      return { ok: false, status: 401, message: 'Sesi login admin sudah berakhir atau tidak valid.' };
+    }
+    if (!accResp.ok) {
+      return { ok: false, status: 403, message: 'Gagal memverifikasi hak akses admin pada Supabase.' };
+    }
+    accessData = await accResp.json();
+  } catch (err) {
+    return { ok: false, status: 502, message: 'Gagal menghubungi server autentikasi Supabase.' };
+  }
+
+  if (!accessData || accessData.ok !== true || accessData.is_active !== true) {
+    return {
+      ok: false,
+      status: 403,
+      message: (accessData && accessData.message) || 'Akses ditolak: akun bukan admin aktif perusahaan ini.'
+    };
+  }
+
+  let verifiedSlug = '';
+  try {
+    const compResp = await fetch(
+      `${sbUrl}/rest/v1/companies?id=eq.${encodeURIComponent(companyId)}&select=slug`,
+      { method: 'GET', headers: baseHeaders }
+    );
+    if (!compResp.ok) {
+      return { ok: false, status: 403, message: 'Gagal membaca identitas perusahaan dari Supabase.' };
+    }
+    const rows = await compResp.json();
+    const rawSlug = (Array.isArray(rows) && rows[0] && rows[0].slug) ? rows[0].slug : '';
+    verifiedSlug = sanitizeSlug(rawSlug);
+  } catch (err) {
+    return { ok: false, status: 502, message: 'Gagal memverifikasi tenant perusahaan di Supabase.' };
+  }
+
+  if (!verifiedSlug) {
+    return { ok: false, status: 403, message: 'Slug perusahaan tidak ditemukan atau tidak valid.' };
+  }
+
+  return {
+    ok: true,
+    company_id: companyId,
+    company_slug: verifiedSlug,
+    is_super_admin: accessData.is_super_admin === true,
+    email: accessData.email || '',
+    role: accessData.role || ''
+  };
+}
+
+async function handleStorageList(request, env) {
+  if (!env || !env.PHOTOS_BUCKET) {
+    return jsonResponse({ ok: false, message: 'Binding R2 PHOTOS_BUCKET belum terkonfigurasi.' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Payload JSON tidak valid.' }, 400);
+  }
+
+  const auth = await verifyAdminSession(request, env, body && body.company_id);
+  if (!auth.ok) {
+    return jsonResponse({ ok: false, message: auth.message }, auth.status);
+  }
+
+  const catRaw = String((body && body.category) || 'all').trim().toLowerCase();
+  if (catRaw !== 'all' && !ALLOWED_CATEGORIES.has(catRaw)) {
+    return jsonResponse({ ok: false, message: 'Filter kategori tidak valid.' }, 400);
+  }
+
+  const yearRaw = String((body && body.year) || '').trim();
+  const monthRawInput = String((body && body.month) || '').trim();
+  const monthRaw = monthRawInput ? monthRawInput.padStart(2, '0') : '';
+
+  if (yearRaw && !/^\d{4}$/.test(yearRaw)) {
+    return jsonResponse({ ok: false, message: 'Filter tahun harus berupa 4 digit (contoh: 2026).' }, 400);
+  }
+  if (monthRaw && !/^(0[1-9]|1[0-2])$/.test(monthRaw)) {
+    return jsonResponse({ ok: false, message: 'Filter bulan harus 01 sampai 12.' }, 400);
+  }
+
+  const categoriesToScan = catRaw === 'all' ? ALLOWED_CATEGORY_LIST : [catRaw];
+  const slugPrefix = `${auth.company_slug}/`;
+
+  const byCategory = {};
+  for (const c of ALLOWED_CATEGORY_LIST) {
+    byCategory[c] = { count: 0, bytes: 0 };
+  }
+
+  const files = [];
+  let totalFiles = 0;
+  let totalBytes = 0;
+  let reachedLimit = false;
+
+  try {
+    for (const cat of categoriesToScan) {
+      if (reachedLimit) break;
+      let prefix = `${slugPrefix}${cat}/`;
+      if (yearRaw && monthRaw) {
+        prefix = `${slugPrefix}${cat}/${yearRaw}/${monthRaw}/`;
+      } else if (yearRaw) {
+        prefix = `${slugPrefix}${cat}/${yearRaw}/`;
+      }
+
+      let cursor;
+      do {
+        const listOpts = { prefix, limit: 1000 };
+        if (cursor) listOpts.cursor = cursor;
+        const page = await env.PHOTOS_BUCKET.list(listOpts);
+        const objects = (page && Array.isArray(page.objects)) ? page.objects : [];
+
+        for (const obj of objects) {
+          const key = String((obj && obj.key) || '');
+          if (!key.startsWith(slugPrefix) || key.includes('..')) continue;
+
+          const parts = key.split('/');
+          const keyCat = parts[1] || cat;
+          const keyMonth = parts[3] || '';
+
+          if (monthRaw && !yearRaw && keyMonth !== monthRaw) continue;
+
+          const size = Number(obj.size) || 0;
+          totalFiles++;
+          totalBytes += size;
+          if (!byCategory[keyCat]) byCategory[keyCat] = { count: 0, bytes: 0 };
+          byCategory[keyCat].count++;
+          byCategory[keyCat].bytes += size;
+
+          files.push({
+            key,
+            size,
+            uploaded: obj.uploaded ? new Date(obj.uploaded).toISOString() : null
+          });
+
+          if (files.length >= MAX_LIST_OBJECTS) {
+            reachedLimit = true;
+            break;
+          }
+        }
+
+        cursor = (page && page.truncated && page.cursor && !reachedLimit) ? page.cursor : undefined;
+      } while (cursor);
+    }
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Gagal membaca daftar objek dari Cloudflare R2.' }, 500);
+  }
+
+  return jsonResponse({
+    ok: true,
+    company_slug: auth.company_slug,
+    total_files: totalFiles,
+    total_bytes: totalBytes,
+    truncated: reachedLimit,
+    by_category: byCategory,
+    files
+  }, 200);
+}
+
+async function handleStorageDelete(request, env) {
+  if (!env || !env.PHOTOS_BUCKET) {
+    return jsonResponse({ ok: false, message: 'Binding R2 PHOTOS_BUCKET belum terkonfigurasi.' }, 503);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Payload JSON tidak valid.' }, 400);
+  }
+
+  const auth = await verifyAdminSession(request, env, body && body.company_id);
+  if (!auth.ok) {
+    return jsonResponse({ ok: false, message: auth.message }, auth.status);
+  }
+
+  if (auth.is_super_admin !== true) {
+    return jsonResponse({
+      ok: false,
+      message: 'Akses ditolak: hanya Super Admin yang diizinkan menghapus arsip R2.'
+    }, 403);
+  }
+
+  const rawKeys = body && body.keys;
+  if (!Array.isArray(rawKeys) || rawKeys.length === 0) {
+    return jsonResponse({ ok: false, message: 'Daftar key arsip yang akan dihapus tidak boleh kosong.' }, 400);
+  }
+  if (rawKeys.length > MAX_LIST_OBJECTS) {
+    return jsonResponse({ ok: false, message: `Maksimal ${MAX_LIST_OBJECTS} file per permintaan hapus.` }, 400);
+  }
+
+  const slugPrefix = `${auth.company_slug}/`;
+  const uniqueKeys = [];
+  const seen = new Set();
+
+  for (const item of rawKeys) {
+    const k = String(item || '').trim();
+    if (!k || k.includes('..') || k.includes('\\') || k.includes('\0') || k.startsWith('/')) {
+      return jsonResponse({ ok: false, message: 'Terdapat key arsip tidak valid.' }, 400);
+    }
+    if (!k.startsWith(slugPrefix) || !isValidPhotoKey(k)) {
+      return jsonResponse({
+        ok: false,
+        message: 'Akses ditolak: terdapat key arsip di luar folder perusahaan Anda.'
+      }, 403);
+    }
+    if (!seen.has(k)) {
+      seen.add(k);
+      uniqueKeys.push(k);
+    }
+  }
+
+  let deletedCount = 0;
+  try {
+    for (let i = 0; i < uniqueKeys.length; i += DELETE_BATCH_SIZE) {
+      const batch = uniqueKeys.slice(i, i + DELETE_BATCH_SIZE);
+      await env.PHOTOS_BUCKET.delete(batch);
+      deletedCount += batch.length;
+    }
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Gagal menghapus sebagian atau seluruh arsip di Cloudflare R2.' }, 500);
+  }
+
+  return jsonResponse({
+    ok: true,
+    company_slug: auth.company_slug,
+    deleted_count: deletedCount
+  }, 200);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -292,6 +559,20 @@ export default {
     if (pathname === '/api/photo') {
       if (request.method === 'GET' || request.method === 'HEAD') {
         return handleGetPhoto(request, env, url);
+      }
+      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+    }
+
+    if (pathname === '/api/storage-list') {
+      if (request.method === 'POST') {
+        return handleStorageList(request, env);
+      }
+      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+    }
+
+    if (pathname === '/api/storage-delete') {
+      if (request.method === 'POST') {
+        return handleStorageDelete(request, env);
       }
       return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
     }
