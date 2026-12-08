@@ -664,11 +664,39 @@ function submitEmpRequest(e) {
 
   var webhook = empSession.data.settings ? empSession.data.settings.drive_webhook_url : '';
   var secret = empSession.data.settings ? empSession.data.settings.drive_secret : '';
-  if (fileInp.files && fileInp.files[0] && webhook && webhook.indexOf('script.google.com') !== -1) {
-    fileToCanvas(fileInp.files[0], function(canvas) {
-      var base64 = canvas.toDataURL('image/jpeg', 0.65);
-      uploadDrive(webhook, { secret: secret, lokasi: 'IZIN_SAKIT', tipe: 'MASUK', namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis, imageBase64: base64 }, 1, function(err, url) { sendRpc(err ? '' : url); });
-    });
+  var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
+  var provider = (typeof window.hrisGetActiveStorageProvider === 'function')
+    ? window.hrisGetActiveStorageProvider(activeFeatures, empSession.data.settings)
+    : 'google_apps_script';
+  var hasFile = !!(fileInp.files && fileInp.files[0]);
+
+  if (hasFile && (provider === 'cloudflare_r2' || hasGas)) {
+    if (typeof window.hrisUploadPhoto === 'function') {
+      window.hrisUploadPhoto({
+        file: fileInp.files[0],
+        category: 'pengajuan',
+        companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(tenantContext.slug) : tenantContext.slug,
+        provider: provider,
+        fallbackGas: hasGas ? {
+          webhook: webhook,
+          secret: secret,
+          lokasi: 'IZIN_SAKIT',
+          tipe: 'MASUK',
+          namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis
+        } : null
+      }).then(function(upRes) {
+        sendRpc((upRes && upRes.url) ? upRes.url : '');
+      }).catch(function() {
+        sendRpc('');
+      });
+    } else if (hasGas) {
+      fileToCanvas(fileInp.files[0], function(canvas) {
+        var base64 = canvas.toDataURL('image/jpeg', 0.65);
+        uploadDrive(webhook, { secret: secret, lokasi: 'IZIN_SAKIT', tipe: 'MASUK', namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis, imageBase64: base64 }, 1, function(err, url) { sendRpc(err ? '' : url); });
+      });
+    } else {
+      sendRpc('');
+    }
   } else sendRpc('');
 }
 
@@ -875,6 +903,10 @@ function onPhotoCaptured(e) {
         var attId = d.attendance_id;
         var webhook = empSession.data.settings ? empSession.data.settings.drive_webhook_url : '';
         var secret = empSession.data.settings ? empSession.data.settings.drive_secret : '';
+        var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
+        var provider = (typeof window.hrisGetActiveStorageProvider === 'function')
+          ? window.hrisGetActiveStorageProvider(activeFeatures, empSession.data.settings)
+          : 'google_apps_script';
         var labelSukses = (isDlNow ? 'Dinas Luar ' : 'Presensi ') + tipeNow;
 
         function finishFlow(noteSub) {
@@ -886,28 +918,52 @@ function onPhotoCaptured(e) {
           callEmpLogin(empSession.nik, empSession.pin, true);
         }
 
-        if (webhook && webhook.indexOf('script.google.com') !== -1 && attId) {
+        function attachPhotoUrl(url) {
+          sb.rpc('hris_emp_attach_photo', {
+            p_nik: empSession.nik, p_pin: empSession.pin,
+            p_att_id: attId, p_tipe: tipeNow, p_foto_url: url,
+            p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
+          }).then(function() {
+            finishFlow(labelSukses + ' dan foto bukti sudah tersimpan.');
+          });
+        }
+
+        if (attId && (provider === 'cloudflare_r2' || hasGas)) {
           showOverlay('loading', 'JANGAN TUTUP HALAMAN INI', 'Jam sudah tercatat! Mengirim foto bukti...');
           if (hasFeature('people_watermark_foto')) {
             drawWatermarkOnCanvas(canvas, empSession.data.employee.nama_lengkap, wmLoc, tipeNow);
           }
-          var base64 = canvas.toDataURL('image/jpeg', 0.65);
-          uploadDrive(webhook, {
-            secret: secret, lokasi: locName, tipe: tipeNow,
-            namaKaryawan: empSession.data.employee.nama_lengkap, imageBase64: base64
-          }, 1, function(err, url) {
-            if (!err && url) {
-              sb.rpc('hris_emp_attach_photo', {
-                p_nik: empSession.nik, p_pin: empSession.pin,
-                p_att_id: attId, p_tipe: tipeNow, p_foto_url: url,
-                p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
-              }).then(function() {
-                finishFlow(labelSukses + ' dan foto bukti sudah tersimpan.');
-              });
-            } else {
+          if (typeof window.hrisUploadPhoto === 'function') {
+            window.hrisUploadPhoto({
+              canvas: canvas,
+              category: 'presensi',
+              companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(tenantContext.slug) : tenantContext.slug,
+              provider: provider,
+              fallbackGas: hasGas ? {
+                webhook: webhook,
+                secret: secret,
+                lokasi: locName,
+                tipe: tipeNow,
+                namaKaryawan: empSession.data.employee.nama_lengkap
+              } : null
+            }).then(function(upRes) {
+              if (upRes && upRes.url) attachPhotoUrl(upRes.url);
+              else finishFlow(labelSukses + ' sudah tersimpan (foto tertunda karena sinyal).');
+            }).catch(function() {
               finishFlow(labelSukses + ' sudah tersimpan (foto tertunda karena sinyal).');
-            }
-          });
+            });
+          } else if (hasGas) {
+            var base64 = canvas.toDataURL('image/jpeg', 0.65);
+            uploadDrive(webhook, {
+              secret: secret, lokasi: locName, tipe: tipeNow,
+              namaKaryawan: empSession.data.employee.nama_lengkap, imageBase64: base64
+            }, 1, function(err, url) {
+              if (!err && url) attachPhotoUrl(url);
+              else finishFlow(labelSukses + ' sudah tersimpan (foto tertunda karena sinyal).');
+            });
+          } else {
+            finishFlow(labelSukses + ' sudah tersimpan di sistem.');
+          }
         } else {
           finishFlow(labelSukses + ' sudah tersimpan di sistem.');
         }

@@ -93,7 +93,9 @@
     auditModule: 'ALL',
     auditSearch: '',
     holidaysDraft: [],
-    webhookStatus: null // { ok: boolean, text: string }
+    storageProviderDraft: null, // 'cloudflare_r2' | 'google_apps_script'
+    r2Status: null,             // { ok: boolean, text: string }
+    webhookStatus: null         // { ok: boolean, text: string }
   };
 
   // ===== HELPER UMUM =====
@@ -951,10 +953,34 @@
   };
 
   // ----- TAB 4: INTEGRASI & PENYIMPANAN -----
+  function getSavedStorageProvider() {
+    var feat = (activeCompany && activeCompany.features) || {};
+    var integ = (activeCompany && activeCompany.integrations) || {};
+    if (typeof window.hrisGetActiveStorageProvider === 'function') {
+      return window.hrisGetActiveStorageProvider(feat, integ);
+    }
+    var p = String(feat.storage_provider || integ.storage_provider || 'google_apps_script').trim().toLowerCase();
+    return p === 'cloudflare_r2' ? 'cloudflare_r2' : 'google_apps_script';
+  }
+
   function renderTabInteg() {
     var integ = (activeCompany && activeCompany.integrations) || {};
     var drvUrl = String(integ.people_drive_webhook || '').trim();
     var drvSec = String(integ.people_drive_secret || '').trim();
+    var savedProv = getSavedStorageProvider();
+    var activeProv = setState.storageProviderDraft || savedProv;
+    var isR2 = activeProv === 'cloudflare_r2';
+    var isGas = activeProv === 'google_apps_script';
+    var isDirtyProv = activeProv !== savedProv;
+
+    var r2Badge = '';
+    if (setState.r2Status) {
+      var r2Cls = setState.r2Status.ok
+        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+        : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
+      r2Badge = '<div class="p-3 rounded-xl border text-xs font-bold ' + r2Cls + '">' + esc(setState.r2Status.text) + '</div>';
+    }
+
     var statusBadge = '';
     if (setState.webhookStatus) {
       var stCls = setState.webhookStatus.ok
@@ -963,28 +989,59 @@
       statusBadge = '<div class="p-3 rounded-xl border text-xs font-bold ' + stCls + '">' + esc(setState.webhookStatus.text) + '</div>';
     }
 
+    var cardActiveCls = 'border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/25 text-left';
+    var cardIdleCls = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:border-[#1D5BD6]/60 text-left';
+
     return '<div class="max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">' +
       '<div>' +
-        '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Provider Penyimpanan Foto Presensi</h3>' +
-        '<p class="text-xs text-slate-500 mt-0.5">Arsitektur siap migrasi ke object storage tanpa mengganggu operasional saat ini.</p>' +
+        '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Provider Penyimpanan Foto Presensi &amp; Bukti Operasional</h3>' +
+        '<p class="text-xs text-slate-500 mt-0.5">Pilih jalur utama penyimpanan foto. Klik kartu lalu tekan <b>Simpan Integrasi</b> agar langsung aktif di Portal Karyawan &amp; Evaluasi.</p>' +
         '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3">' +
-          '<div class="p-3 rounded-xl border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/25">' +
-            '<div class="flex items-center justify-between gap-1"><span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Google Apps Script</span><span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">Aktif</span></div>' +
-            '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Kurir webhook ke Google Drive perusahaan.</p>' +
-          '</div>' +
-          '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-75">' +
-            '<div class="flex items-center justify-between gap-1"><span class="text-xs font-bold text-slate-700 dark:text-slate-200">Cloudflare R2</span><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Siap Migrasi</span></div>' +
-            '<p class="text-[11px] text-slate-500 mt-1">Segera Hadir — zero egress storage.</p>' +
-          '</div>' +
-          '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-75">' +
+          '<button type="button" id="card-prov-r2" onclick="window._hrSettingsSelectProvider(\'cloudflare_r2\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isR2 ? cardActiveCls : cardIdleCls) + '">' +
+            '<div class="flex items-center justify-between gap-1">' +
+              '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Cloudflare R2</span>' +
+              (isR2
+                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'cloudflare_r2' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'cloudflare_r2' ? 'Aktif' : 'Dipilih') + '</span>'
+                : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300">Siap Pakai</span>') +
+            '</div>' +
+            '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Zero egress storage via Worker (<code>/api/upload-photo</code>). Cepat &amp; stabil.</p>' +
+          '</button>' +
+          '<button type="button" id="card-prov-gas" onclick="window._hrSettingsSelectProvider(\'google_apps_script\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isGas ? cardActiveCls : cardIdleCls) + '">' +
+            '<div class="flex items-center justify-between gap-1">' +
+              '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Google Apps Script</span>' +
+              (isGas
+                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'google_apps_script' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'google_apps_script' ? 'Aktif' : 'Dipilih') + '</span>'
+                : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Fallback</span>') +
+            '</div>' +
+            '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Kurir webhook ke Google Drive perusahaan (+ fallback otomatis non-publik).</p>' +
+          '</button>' +
+          '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-70 cursor-not-allowed">' +
             '<div class="flex items-center justify-between gap-1"><span class="text-xs font-bold text-slate-700 dark:text-slate-200">Google Drive Direct</span><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Segera Hadir</span></div>' +
             '<p class="text-[11px] text-slate-500 mt-1">OAuth direct upload tanpa webhook.</p>' +
           '</div>' +
         '</div>' +
+        (isDirtyProv
+          ? '<div class="mt-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Perubahan provider belum disimpan. Klik tombol <b>Simpan Integrasi</b> di bawah untuk menerapkan.</div>'
+          : '') +
+      '</div>' +
+
+      '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<div>' +
+            '<div class="text-xs font-extrabold text-[#0F2942] dark:text-white">Status Koneksi Cloudflare R2</div>' +
+            '<div class="text-[11px] text-slate-500">Memeriksa binding Worker <code>PHOTOS_BUCKET</code> melalui <code>GET /api/storage-health</code>.</div>' +
+          '</div>' +
+          '<button type="button" id="btn-test-r2" onclick="window._hrSettingsTestR2()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Tes Koneksi R2</button>' +
+        '</div>' +
+        r2Badge +
       '</div>' +
 
       '<form onsubmit="window._hrSettingsSaveInteg(event)" class="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<div>' +
+          '<div class="text-xs font-bold text-[#0F2942] dark:text-white mb-0.5">Konfigurasi Google Apps Script ' + (isR2 ? '<span class="font-semibold text-slate-500">(Cadangan / Fallback Non-Publik)</span>' : '<span class="font-semibold text-[#1D5BD6]">(Provider Utama)</span>') + '</div>' +
+          (isR2
+            ? '<p class="text-[11px] text-slate-500 mb-3">Opsional saat Cloudflare R2 aktif. Jika diisi, sistem otomatis mem-fallback upload foto presensi/pengajuan ke Google Drive apabila R2 sedang gangguan.</p>'
+            : '<p class="text-[11px] text-slate-500 mb-3">Digunakan sebagai kurir utama upload foto presensi dan pengajuan ke Google Drive perusahaan.</p>') +
           '<label class="' + LBL_CLS + '">Link Kurir Foto Google Drive (Webhook URL)</label>' +
           '<input id="set-drv-url" type="url" value="' + esc(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
         '</div>' +
@@ -1003,6 +1060,47 @@
       '</form>' +
     '</div>';
   }
+
+  window._hrSettingsSelectProvider = function(prov) {
+    if (prov !== 'cloudflare_r2' && prov !== 'google_apps_script') return;
+    setState.storageProviderDraft = prov;
+    renderSettingsPage();
+  };
+
+  window._hrSettingsTestR2 = function() {
+    var btn = document.getElementById('btn-test-r2');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menguji R2...'; }
+
+    var checkPromise = (typeof window.hrisCheckR2Health === 'function')
+      ? window.hrisCheckR2Health(8000)
+      : fetch('/api/storage-health', { method: 'GET', cache: 'no-store' }).then(function(r) { return r.json(); });
+
+    checkPromise.then(function(res) {
+      if (res && res.ok && res.r2_ready) {
+        setState.r2Status = {
+          ok: true,
+          text: '✓ Cloudflare R2 Aktif — binding PHOTOS_BUCKET terhubung & siap menerima unggahan foto.'
+        };
+      } else if (res && res.ok && !res.r2_ready) {
+        setState.r2Status = {
+          ok: false,
+          text: 'Gagal — Worker aktif tetapi binding PHOTOS_BUCKET belum terhubung di Cloudflare.'
+        };
+      } else {
+        setState.r2Status = {
+          ok: false,
+          text: 'Gagal — endpoint /api/storage-health tidak merespons (' + ((res && res.error) || 'Periksa deployment Worker') + ').'
+        };
+      }
+      renderSettingsPage();
+    }).catch(function() {
+      setState.r2Status = {
+        ok: false,
+        text: 'Gagal — tidak dapat menghubungi /api/storage-health. Pastikan Worker aktif.'
+      };
+      renderSettingsPage();
+    });
+  };
 
   window._hrSettingsToggleSecret = function() {
     var inp = document.getElementById('set-drv-sec');
@@ -1060,22 +1158,33 @@
   window._hrSettingsSaveInteg = function(ev) {
     ev.preventDefault();
     if (!activeCompany) return;
+    var provider = setState.storageProviderDraft || getSavedStorageProvider();
     var drvUrl = document.getElementById('set-drv-url').value.trim();
     var drvSec = document.getElementById('set-drv-sec').value.trim();
+    var newFeatures = Object.assign({}, activeCompany.features || {}, {
+      storage_provider: provider
+    });
     var newInteg = Object.assign({}, activeCompany.integrations || {}, {
-      storage_provider: 'google_apps_script',
+      storage_provider: provider,
       people_drive_webhook: drvUrl,
       people_drive_secret: drvSec
     });
-    sb.from('companies').update({ integrations: newInteg, updated_at: new Date().toISOString() }).eq('id', activeCompany.id).then(function(r) {
+    sb.from('companies').update({
+      features: newFeatures,
+      integrations: newInteg,
+      updated_at: new Date().toISOString()
+    }).eq('id', activeCompany.id).then(function(r) {
       if (r.error) { showToast(r.error.message, true); return; }
+      activeCompany.features = newFeatures;
       activeCompany.integrations = newInteg;
-      window.hrLogAudit('PENGATURAN', 'UPDATE_INTEGRATIONS', 'Webhook Penyimpanan Foto', {
-        storage_provider: 'google_apps_script',
+      if (typeof activeFeatures !== 'undefined') activeFeatures = newFeatures;
+      setState.storageProviderDraft = provider;
+      window.hrLogAudit('PENGATURAN', 'UPDATE_INTEGRATIONS', 'Penyimpanan Foto & Integrasi', {
+        storage_provider: provider,
         has_webhook_url: !!drvUrl,
         secret_configured: !!drvSec
       });
-      showToast('Pengaturan integrasi tersimpan');
+      showToast('Pengaturan penyimpanan & integrasi tersimpan (' + (provider === 'cloudflare_r2' ? 'Cloudflare R2' : 'Google Apps Script') + ')');
       renderSettingsPage();
     });
   };

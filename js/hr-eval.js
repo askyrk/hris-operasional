@@ -1592,6 +1592,19 @@
       return true;
     });
 
+    function renderEvidenceThumbHtml(photoUrl, label) {
+      var safeUrl = (typeof window.hrisResolvePhotoUrl === 'function')
+        ? window.hrisResolvePhotoUrl(photoUrl)
+        : (photoUrl && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(photoUrl).trim())) ? String(photoUrl).trim() : '');
+      if (!safeUrl) return '';
+      return '<div class="mt-1.5 inline-flex items-center gap-2">' +
+        '<a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">' +
+          '<img src="' + esc(safeUrl) + '" alt="Bukti" loading="lazy" class="w-6 h-6 rounded object-cover border border-slate-200 dark:border-slate-700" onerror="this.style.display=\'none\'" />' +
+          '<span>' + esc(label || 'Lihat Bukti Foto') + '</span>' +
+        '</a>' +
+      '</div>';
+    }
+
     var rowsHtml = filtered.map(function(inc) {
       var m = INCIDENT_META[inc.category] || INCIDENT_META.LAINNYA;
       var empName = (inc.hris_employees && inc.hris_employees.nama_lengkap) || (getEmpById(inc.employee_id) ? getEmpById(inc.employee_id).nama_lengkap : '-');
@@ -1600,7 +1613,7 @@
         '<td class="py-3 px-4 font-mono text-xs whitespace-nowrap">' + formatIndoDate(inc.incident_date) + '</td>' +
         '<td class="py-3 px-4"><div class="font-semibold">' + esc(empName) + '</div><div class="text-[11px] text-slate-400">Lokasi kejadian: ' + esc(locName) + '</div></td>' +
         '<td class="py-3 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ' + m.cls + '">' + esc(m.label) + '</span></td>' +
-        '<td class="py-3 px-4"><div class="font-semibold text-xs">' + esc(inc.title) + '</div><div class="text-xs text-slate-500 mt-0.5">' + esc(inc.description || '') + '</div></td>' +
+        '<td class="py-3 px-4"><div class="font-semibold text-xs">' + esc(inc.title) + '</div><div class="text-xs text-slate-500 mt-0.5">' + esc(inc.description || '') + '</div>' + renderEvidenceThumbHtml(inc.photo_url, 'Lihat Bukti') + '</td>' +
         '<td class="py-3 px-4 text-xs text-slate-500">' + esc(inc.reported_by || 'HR') + '</td>' +
         '<td class="py-3 px-4 text-right"><button onclick="window._hrEvalDeleteIncident(\'' + inc.id + '\')" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>' +
       '</tr>';
@@ -1609,7 +1622,7 @@
     return '<div class="space-y-4">' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">' +
         '<h3 class="text-sm font-bold mb-1">+ Catat Insiden / Apresiasi Real-Time</h3>' +
-        '<p class="text-xs text-slate-500 mb-4">Terkait langsung ke profil karyawan (aman saat rotasi lokasi) dan tampil otomatis di samping profil saat evaluasi.</p>' +
+        '<p class="text-xs text-slate-500 mb-4">Terkait langsung ke profil karyawan (aman saat rotasi lokasi) dan tampil otomatis di samping profil saat evaluasi &amp; rapor cetak.</p>' +
         '<form onsubmit="window._hrEvalAddIncident(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
           '<div><label class="' + LBL_CLS + '">Filter Lokasi</label><select id="inc-loc" onchange="window._hrEvalFilterIncidentEmps(this.value)" class="' + INP_CLS + '">' + incLocOpts + '</select></div>' +
           '<div><label class="' + LBL_CLS + '">Karyawan</label><select id="inc-emp" required class="' + INP_CLS + '">' + (empOpts || '<option value="">Tidak ada karyawan</option>') + '</select></div>' +
@@ -1624,7 +1637,8 @@
           '<div><label class="' + LBL_CLS + '">Pelapor / Sumber</label><input id="inc-rep" placeholder="Pejabat / Korlap / HR" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-1 lg:col-span-2"><label class="' + LBL_CLS + '">Judul Singkat</label><input id="inc-title" required placeholder="Contoh: Komplain area lobby kurang bersih / Pujian bantu tamu" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-1 lg:col-span-3"><label class="' + LBL_CLS + '">Kronologi / Keterangan</label><input id="inc-desc" placeholder="Detail singkat kejadian & tindak lanjut" class="' + INP_CLS + '" /></div>' +
-          '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
+          '<div class="sm:col-span-2 lg:col-span-3"><label class="' + LBL_CLS + '">Bukti Foto (Opsional, otomatis dikompres)</label><input id="inc-photo" type="file" accept="image/*" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border file:border-slate-200 dark:file:border-slate-700 file:text-xs file:font-semibold file:bg-[#F7F9FC] dark:file:bg-slate-800 file:text-[#0F2942] dark:file:text-slate-100" /></div>' +
+          '<div class="sm:col-span-2 lg:col-span-2 flex items-end justify-end pt-1"><button id="btn-inc-save" type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
         '</form>' +
       '</div>' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
@@ -1695,6 +1709,16 @@
       if (fb.reporter_name) metaBits.push('Pelapor: ' + esc(fb.reporter_name));
       if (fb.reporter_contact) metaBits.push('WA: <span class="font-mono">' + esc(fb.reporter_contact) + '</span>');
 
+      var fbSafePhoto = (typeof window.hrisResolvePhotoUrl === 'function')
+        ? window.hrisResolvePhotoUrl(fb.photo_url)
+        : (fb.photo_url && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(fb.photo_url).trim())) ? String(fb.photo_url).trim() : '');
+      var fbPhotoHtml = fbSafePhoto
+        ? '<div class="mt-1.5"><a href="' + esc(fbSafePhoto) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">' +
+            '<img src="' + esc(fbSafePhoto) + '" alt="Foto saran" loading="lazy" class="w-6 h-6 rounded object-cover border border-slate-200 dark:border-slate-700" onerror="this.style.display=\'none\'" />' +
+            '<span>Lihat Lampiran Foto</span>' +
+          '</a></div>'
+        : '';
+
       var actionsHtml = '';
       if (fb.status !== 'JADI_INSIDEN') {
         actionsHtml += '<button onclick="window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Jadikan Log Insiden</button>';
@@ -1718,6 +1742,7 @@
             ? '<div class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">' + esc(fb.comment) + '</div>'
             : '<div class="text-xs italic text-slate-400">(Tanpa komentar tertulis)</div>') +
           (metaBits.length ? '<div class="text-[11px] text-slate-500 mt-1">' + metaBits.join(' • ') + '</div>' : '') +
+          fbPhotoHtml +
         '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + st.cls + '">' + esc(st.label) + '</span></td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' + (actionsHtml || '<span class="text-xs text-slate-400">Terverifikasi</span>') + '</div></td>' +
@@ -1796,15 +1821,19 @@
     var defDate = getDateWIB(fb.created_at) || getTodayWIB();
     var defTitle = '[' + fb.service_area + '] Masukan QR Publik (Rating ' + fb.rating + '/5)';
     var defRep = fb.reporter_name ? ('QR Publik — ' + fb.reporter_name) : 'QR Publik (Anonim)';
+    var fbPhotoSafe = (typeof window.hrisResolvePhotoUrl === 'function')
+      ? window.hrisResolvePhotoUrl(fb.photo_url)
+      : (fb.photo_url || '');
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
         '<div><h3 class="text-base font-bold">Konversi Saran Publik ke Log Insiden</h3><p class="text-xs text-slate-500">Lokasi: <b>' + esc(locName) + '</b> • Area: ' + esc(fb.service_area) + ' • Rating: ' + fb.rating + '/5</p></div>' +
         '<button onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
       '</div>' +
-      '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1 mb-4">' +
+      '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5 mb-4">' +
         '<div class="text-slate-700 dark:text-slate-200">"' + esc(fb.comment) + '"</div>' +
         (fb.employee_name_hint ? '<div class="text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">Petunjuk nama petugas dari pelapor: ' + esc(fb.employee_name_hint) + '</div>' : '') +
+        (fbPhotoSafe ? '<div class="pt-1"><a href="' + esc(fbPhotoSafe) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 text-[11px] font-semibold text-[#1D5BD6] hover:underline"><img src="' + esc(fbPhotoSafe) + '" alt="Lampiran" class="w-10 h-10 rounded-lg object-cover border border-slate-200" /><span>Foto lampiran akan ikut disimpan ke Log Insiden</span></a></div>' : '') +
       '</div>' +
       '<form onsubmit="window._hrEvalSubmitFeedbackToIncident(event, \'' + fb.id + '\')" class="space-y-3.5">' +
         '<div><label class="' + LBL_CLS + '">Pilih Karyawan Terkait</label><select id="fb-inc-emp" required class="' + INP_CLS + '">' + (empOpts || '<option value="">Belum ada karyawan aktif</option>') + '</select></div>' +
@@ -1841,7 +1870,7 @@
 
     sb.auth.getUser().then(function(uRes) {
       var uid = (uRes.data && uRes.data.user) ? uRes.data.user.id : null;
-      return sb.from('os_incidents').insert([{
+      var baseRow = {
         company_id: activeCompany.id,
         employee_id: empId,
         location_id: fb.location_id,
@@ -1852,7 +1881,14 @@
         description: document.getElementById('fb-inc-desc').value.trim() || null,
         reported_by: document.getElementById('fb-inc-rep').value.trim() || 'QR Publik',
         created_by: uid
-      }]).select().single();
+      };
+      var rowWithPhoto = fb.photo_url ? Object.assign({}, baseRow, { photo_url: fb.photo_url }) : baseRow;
+      return sb.from('os_incidents').insert([rowWithPhoto]).select().single().then(function(incRes) {
+        if (fb.photo_url && incRes.error && String(incRes.error.message || '').toLowerCase().indexOf('photo_url') !== -1) {
+          return sb.from('os_incidents').insert([baseRow]).select().single();
+        }
+        return incRes;
+      });
     }).then(function(incRes) {
       if (incRes.error) throw incRes.error;
       return sb.from('os_public_feedback')
@@ -2870,6 +2906,19 @@
     if (!r) return;
     var e = r.emp;
 
+    function detailPhotoHtml(url, label) {
+      var safeUrl = (typeof window.hrisResolvePhotoUrl === 'function')
+        ? window.hrisResolvePhotoUrl(url)
+        : (url && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(url).trim())) ? String(url).trim() : '');
+      if (!safeUrl) return '';
+      return '<div class="mt-1.5">' +
+        '<a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">' +
+          '<img src="' + esc(safeUrl) + '" alt="Bukti" loading="lazy" class="w-6 h-6 rounded object-cover border border-slate-200 dark:border-slate-700" onerror="this.style.display=\'none\'" />' +
+          '<span>' + esc(label || 'Lihat Bukti Foto') + '</span>' +
+        '</a>' +
+      '</div>';
+    }
+
     var empIncidents = evalCache.incidents.filter(function(inc) { return inc.employee_id === empId; }).slice(0, 8);
     var incHtml = empIncidents.length
       ? empIncidents.map(function(inc) {
@@ -2882,6 +2931,7 @@
             '</div>' +
             '<div class="text-xs font-bold">' + esc(inc.title) + '</div>' +
             (inc.description ? '<div class="text-[11px] text-slate-500">' + esc(inc.description) + '</div>' : '') +
+            detailPhotoHtml(inc.photo_url, 'Lihat Bukti Kejadian') +
             '<div class="text-[10px] text-slate-400">Lokasi: ' + esc(locName) + ' • Oleh: ' + esc(inc.reported_by || 'HR') + '</div>' +
           '</div>';
         }).join('')
@@ -2894,6 +2944,7 @@
           '<div class="flex justify-between text-xs"><span class="font-bold">Korlap: ' + esc(ev.evaluator_name || '-') + '</span><span class="font-mono font-bold">' + Number(ev.avg_score).toFixed(2) + ' / 5.00</span></div>' +
           '<div class="text-[11px] font-mono text-slate-500 mt-1 leading-relaxed">' + formatScoresInline(ev) + '</div>' +
           (ev.notes ? '<div class="text-xs text-slate-700 dark:text-slate-300 mt-1.5 italic">"' + esc(ev.notes) + '"</div>' : '') +
+          detailPhotoHtml(ev.photo_url, 'Bukti Foto Korlap') +
         '</div>';
       });
     }
@@ -2902,6 +2953,7 @@
         '<div class="flex justify-between text-xs"><span class="font-bold">Pejabat: ' + esc(r.raw.pejabat.evaluator_name || '-') + '</span><span class="font-mono font-bold">' + Number(r.raw.pejabat.avg_score).toFixed(2) + ' / 5.00</span></div>' +
         '<div class="text-[11px] font-mono text-slate-500 mt-1 leading-relaxed">' + formatScoresInline(r.raw.pejabat) + '</div>' +
         (r.raw.pejabat.notes ? '<div class="text-xs text-slate-700 dark:text-slate-300 mt-1.5 italic">"' + esc(r.raw.pejabat.notes) + '"</div>' : '') +
+        detailPhotoHtml(r.raw.pejabat.photo_url, 'Bukti Foto Pejabat') +
       '</div>';
     }
     if (r.raw.memberFb.length > 0) {
@@ -3049,7 +3101,10 @@
         '.sub-note{font-size:8.3pt;color:#475569;font-weight:400;display:block;margin-top:2px;}' +
         '.footnote{font-size:8.5pt;color:#475569;margin:5px 0 0;}' +
         '.notes-list{margin:4px 0 0 18px;padding:0;font-size:9.3pt;}' +
-        '.notes-list li{margin-bottom:3px;}' +
+        '.notes-list li{margin-bottom:4px;}' +
+        '.ev-thumb-wrap{margin-top:5px;break-inside:avoid;page-break-inside:avoid;}' +
+        '.ev-thumb{max-width:140px;max-height:100px;object-fit:cover;border:1px solid #94A3B8;display:block;margin-top:3px;}' +
+        '.ev-thumb-cap{font-size:7.8pt;color:#475569;margin-top:2px;}' +
         '.empty-note{font-size:9.2pt;color:#475569;margin:4px 0;font-style:italic;}' +
         '.role-tag{font-size:8pt;font-weight:700;text-transform:uppercase;color:#0F172A;border:1px solid #334155;padding:1px 4px;margin-left:4px;}' +
         '.sig-wrap{margin-top:22px;break-inside:avoid;page-break-inside:avoid;}' +
@@ -3068,6 +3123,17 @@
     w.document.open();
     w.document.write(html);
     w.document.close();
+  }
+
+  function resolvePrintPhotoUrl(url) {
+    if (typeof window.hrisResolvePhotoUrl === 'function') {
+      return window.hrisResolvePhotoUrl(url, { absolute: true });
+    }
+    var u = String(url || '').trim();
+    if (!u) return '';
+    if (u.indexOf('/api/photo?') === 0) return window.location.origin + u;
+    if (/^https?:\/\//i.test(u)) return u;
+    return '';
   }
 
   window._hrEvalPrintIndividual = function(empId) {
@@ -3171,9 +3237,25 @@
 
     var notesList = [];
     r.raw.korlap.forEach(function(ev) {
-      if (ev.notes) notesList.push('<li><b>Korlap (' + esc(ev.evaluator_name || '-') + '):</b> ' + esc(ev.notes) + '</li>');
+      var kPhoto = resolvePrintPhotoUrl(ev.photo_url);
+      if (ev.notes || kPhoto) {
+        notesList.push(
+          '<li><b>Korlap (' + esc(ev.evaluator_name || '-') + '):</b> ' + esc(ev.notes || 'Lampiran bukti dokumentasi evaluasi') +
+          (kPhoto ? '<div class="ev-thumb-wrap"><img class="ev-thumb" src="' + esc(kPhoto) + '" alt="Bukti Korlap" /><div class="ev-thumb-cap">Dokumentasi penilaian Korlap</div></div>' : '') +
+          '</li>'
+        );
+      }
     });
-    if (r.raw.pejabat && r.raw.pejabat.notes) notesList.push('<li><b>Pejabat Lokasi (' + esc(r.raw.pejabat.evaluator_name || '-') + '):</b> ' + esc(r.raw.pejabat.notes) + '</li>');
+    if (r.raw.pejabat) {
+      var pPhoto = resolvePrintPhotoUrl(r.raw.pejabat.photo_url);
+      if (r.raw.pejabat.notes || pPhoto) {
+        notesList.push(
+          '<li><b>Pejabat Lokasi (' + esc(r.raw.pejabat.evaluator_name || '-') + '):</b> ' + esc(r.raw.pejabat.notes || 'Lampiran bukti dokumentasi evaluasi') +
+          (pPhoto ? '<div class="ev-thumb-wrap"><img class="ev-thumb" src="' + esc(pPhoto) + '" alt="Bukti Pejabat" /><div class="ev-thumb-cap">Dokumentasi penilaian Pejabat Lokasi</div></div>' : '') +
+          '</li>'
+        );
+      }
+    }
     if (r.raw.memberFb.length > 0) {
       var anonIdx = 0;
       r.raw.memberFb.forEach(function(ev) {
@@ -3189,7 +3271,11 @@
       ? '<table><thead><tr><th style="width:18%;">Tanggal</th><th style="width:24%;">Kategori</th><th>Uraian / Keterangan</th></tr></thead><tbody>' +
           empIncs.map(function(i) {
             var m = INCIDENT_META[i.category] || INCIDENT_META.LAINNYA;
-            return '<tr><td class="num">' + formatIndoDate(i.incident_date) + '</td><td>' + esc(m.label) + '</td><td><b>' + esc(i.title) + '</b>' + (i.description ? (' — ' + esc(i.description)) : '') + '</td></tr>';
+            var incPhoto = resolvePrintPhotoUrl(i.photo_url);
+            var thumbHtml = incPhoto
+              ? '<div class="ev-thumb-wrap"><img class="ev-thumb" src="' + esc(incPhoto) + '" alt="Bukti Insiden" /><div class="ev-thumb-cap">Bukti foto kejadian</div></div>'
+              : '';
+            return '<tr><td class="num">' + formatIndoDate(i.incident_date) + '</td><td>' + esc(m.label) + '</td><td><b>' + esc(i.title) + '</b>' + (i.description ? (' — ' + esc(i.description)) : '') + thumbHtml + '</td></tr>';
           }).join('') + '</tbody></table>'
       : '<p class="empty-note">Tidak terdapat catatan insiden maupun apresiasi pada periode ini.</p>';
 
@@ -3469,24 +3555,78 @@
     var emp = getEmpById(empId);
     var cat = document.getElementById('inc-cat').value;
     var sev = cat === 'APRESIASI' ? 'POSITIF' : (cat === 'SP' ? 'TINGGI' : 'SEDANG');
+    var photoInp = document.getElementById('inc-photo');
+    var photoFile = (photoInp && photoInp.files && photoInp.files[0]) ? photoInp.files[0] : null;
+    var btn = document.getElementById('btn-inc-save');
+    if (btn) { btn.disabled = true; btn.textContent = photoFile ? 'Mengunggah foto...' : 'Menyimpan...'; }
 
-    sb.auth.getUser().then(function(uRes) {
-      var uid = (uRes.data && uRes.data.user) ? uRes.data.user.id : null;
-      return sb.from('os_incidents').insert([{
-        company_id: activeCompany.id,
-        employee_id: empId,
-        location_id: emp ? emp.location_id : null,
-        incident_date: document.getElementById('inc-date').value || getTodayWIB(),
-        category: cat,
-        severity: sev,
-        title: document.getElementById('inc-title').value.trim(),
-        description: document.getElementById('inc-desc').value.trim() || null,
-        reported_by: document.getElementById('inc-rep').value.trim() || 'HR',
-        created_by: uid
-      }]);
+    var uploadPromise = Promise.resolve(null);
+    if (photoFile && typeof window.hrisUploadPhoto === 'function') {
+      var integ = (activeCompany && activeCompany.integrations) || {};
+      var feats = (activeCompany && activeCompany.features) || {};
+      var prov = (typeof window.hrisGetActiveStorageProvider === 'function')
+        ? window.hrisGetActiveStorageProvider(feats, integ)
+        : 'cloudflare_r2';
+      var webhook = String(integ.people_drive_webhook || '').trim();
+      var secret = String(integ.people_drive_secret || '').trim();
+      var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
+
+      uploadPromise = window.hrisUploadPhoto({
+        file: photoFile,
+        category: 'insiden',
+        companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(activeCompany && activeCompany.slug) : (activeCompany && activeCompany.slug),
+        provider: prov,
+        allowR2WhenNoGas: true,
+        fallbackGas: hasGas ? {
+          webhook: webhook,
+          secret: secret,
+          lokasi: 'LOG_INSIDEN',
+          tipe: cat,
+          namaKaryawan: (emp && emp.nama_lengkap) ? emp.nama_lengkap : 'Insiden'
+        } : null
+      }).then(function(upRes) {
+        return (upRes && upRes.url) ? upRes.url : null;
+      });
+    }
+
+    uploadPromise.then(function(photoUrl) {
+      if (btn) btn.textContent = 'Menyimpan...';
+      return sb.auth.getUser().then(function(uRes) {
+        var uid = (uRes.data && uRes.data.user) ? uRes.data.user.id : null;
+        var baseRow = {
+          company_id: activeCompany.id,
+          employee_id: empId,
+          location_id: emp ? emp.location_id : null,
+          incident_date: document.getElementById('inc-date').value || getTodayWIB(),
+          category: cat,
+          severity: sev,
+          title: document.getElementById('inc-title').value.trim(),
+          description: document.getElementById('inc-desc').value.trim() || null,
+          reported_by: document.getElementById('inc-rep').value.trim() || 'HR',
+          created_by: uid
+        };
+        var rowWithPhoto = photoUrl ? Object.assign({}, baseRow, { photo_url: photoUrl }) : baseRow;
+        return sb.from('os_incidents').insert([rowWithPhoto]).then(function(insRes) {
+          if (photoUrl && insRes.error && String(insRes.error.message || '').toLowerCase().indexOf('photo_url') !== -1) {
+            // Kompatibilitas bila kolom photo_url belum ditambahkan via sql/os_evidence_photos_r2.sql
+            return sb.from('os_incidents').insert([baseRow]).then(function(retryRes) {
+              if (!retryRes.error) retryRes._photoColMissing = true;
+              return retryRes;
+            });
+          }
+          return insRes;
+        });
+      });
     }).then(function(r) {
-      if (r.error) showToast('Gagal simpan: ' + r.error.message, true);
-      else { loadEvalData(true); showToast('Catatan insiden tersimpan'); }
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Catatan'; }
+      if (r.error) { showToast('Gagal simpan: ' + r.error.message, true); return; }
+      loadEvalData(true);
+      showToast(r._photoColMissing
+        ? 'Catatan tersimpan (jalankan sql/os_evidence_photos_r2.sql agar foto bukti tersimpan di DB)'
+        : 'Catatan insiden tersimpan');
+    }).catch(function(err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Catatan'; }
+      showToast('Gagal upload foto: ' + ((err && err.message) || 'Coba lagi'), true);
     });
   };
 
