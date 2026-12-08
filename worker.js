@@ -1,0 +1,309 @@
+// =============================================================================
+// HRIS PAMUJA (VEROPSA) — CLOUDFLARE WORKER + STATIC ASSETS + R2 STORAGE
+// File: worker.js (Zero build tools, pure Web Standards / Workers Runtime)
+//
+// Endpoints:
+//   GET  /api/storage-health  -> cek kesiapan binding R2 (env.PHOTOS_BUCKET)
+//   POST /api/upload-photo    -> validasi kategori, ukuran, magic bytes -> R2
+//   GET  /api/photo?key=...   -> validasi anti path-traversal -> stream dari R2
+//   *    (lainnya)            -> teruskan ke env.ASSETS.fetch(request)
+// =============================================================================
+
+const ALLOWED_CATEGORIES = new Set([
+  'presensi',
+  'pengajuan',
+  'insiden',
+  'evaluasi',
+  'saran_publik'
+]);
+
+const MAX_BYTES_GENERAL = 300 * 1024; // 300 KB untuk presensi, pengajuan, insiden, evaluasi
+const MAX_BYTES_PUBLIC = 200 * 1024;  // 200 KB khusus saran_publik
+
+const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SAFE_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,63}\/(presensi|pengajuan|insiden|evaluasi|saran_publik)\/\d{4}\/\d{2}\/[a-f0-9-]{8,64}\.(jpg|jpeg|png|webp)$/i;
+
+const PRIVATE_PATH_RE = /^\/(?:worker\.js|wrangler\.jsonc|\.assetsignore|sql(?:\/.*)?)$/i;
+
+function jsonResponse(body, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+      ...extraHeaders
+    }
+  });
+}
+
+function sanitizeSlug(raw) {
+  const s = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return SAFE_SLUG_RE.test(s) ? s : '';
+}
+
+function detectImageFormat(bytes) {
+  if (!bytes || bytes.byteLength < 12) return null;
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) {
+    return { ext: 'jpg', contentType: 'image/jpeg' };
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 &&
+    bytes[4] === 0x0D && bytes[5] === 0x0A && bytes[6] === 0x1A && bytes[7] === 0x0A
+  ) {
+    return { ext: 'png', contentType: 'image/png' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return { ext: 'webp', contentType: 'image/webp' };
+  }
+  return null;
+}
+
+function decodeBase64ToBytes(rawInput) {
+  const raw = String(rawInput || '').trim();
+  if (!raw) return null;
+  const commaIdx = raw.indexOf(',');
+  const b64 = (raw.startsWith('data:') && commaIdx !== -1) ? raw.slice(commaIdx + 1) : raw;
+  const clean = b64.replace(/\s+/g, '');
+  if (!clean) return null;
+  // Estimasi cepat sebelum decode agar tidak boros memori bila payload jauh melebihi batas
+  const estBytes = Math.ceil((clean.length * 3) / 4);
+  if (estBytes > MAX_BYTES_GENERAL + 64 * 1024) {
+    return { oversized: true, byteLength: estBytes };
+  }
+  const binary = atob(clean);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function getWibYearMonth() {
+  const wib = new Date(Date.now() + 7 * 3600 * 1000);
+  const yyyy = String(wib.getUTCFullYear());
+  const mm = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  return { yyyy, mm };
+}
+
+function isValidPhotoKey(key) {
+  if (!key || typeof key !== 'string') return false;
+  if (key.includes('..') || key.includes('\\') || key.includes('\0') || key.startsWith('/')) return false;
+  return SAFE_KEY_RE.test(key);
+}
+
+function guessContentTypeFromKey(key) {
+  const lower = String(key || '').toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+async function handleStorageHealth(env) {
+  const bucketBound = Boolean(env && env.PHOTOS_BUCKET);
+  return jsonResponse({
+    ok: true,
+    provider: 'cloudflare_r2',
+    bucket_bound: bucketBound,
+    r2_ready: bucketBound,
+    status: bucketBound ? 'ready' : 'not_configured',
+    timestamp: new Date().toISOString()
+  });
+}
+
+async function handleUploadPhoto(request, env) {
+  if (!env || !env.PHOTOS_BUCKET) {
+    return jsonResponse({ ok: false, message: 'Binding R2 PHOTOS_BUCKET belum terkonfigurasi.' }, 503);
+  }
+
+  const contentLength = parseInt(request.headers.get('content-length') || '0', 10);
+  // Batas kasar awal untuk request multipart/JSON (base64 + overhead ~1.4x)
+  if (contentLength > 600 * 1024) {
+    return jsonResponse({ ok: false, message: 'Ukuran payload melebihi batas maksimal upload foto.' }, 413);
+  }
+
+  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  let companySlugRaw = '';
+  let categoryRaw = '';
+  let bytes = null;
+
+  try {
+    if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      companySlugRaw = form.get('company_slug') || form.get('slug') || '';
+      categoryRaw = form.get('category') || '';
+      const file = form.get('file') || form.get('photo');
+      if (!file || typeof file.arrayBuffer !== 'function') {
+        return jsonResponse({ ok: false, message: 'File foto wajib disertakan pada field "file".' }, 400);
+      }
+      const ab = await file.arrayBuffer();
+      bytes = new Uint8Array(ab);
+    } else if (contentType.includes('application/json')) {
+      const data = await request.json();
+      companySlugRaw = data.company_slug || data.slug || '';
+      categoryRaw = data.category || '';
+      const decoded = decodeBase64ToBytes(data.imageBase64 || data.image_base64 || data.dataUrl || '');
+      if (decoded && decoded.oversized) {
+        return jsonResponse({ ok: false, message: 'Ukuran foto terlalu besar.' }, 413);
+      }
+      bytes = decoded;
+    } else {
+      return jsonResponse({ ok: false, message: 'Gunakan multipart/form-data atau application/json.' }, 415);
+    }
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Gagal membaca data foto yang dikirim.' }, 400);
+  }
+
+  const category = String(categoryRaw || '').trim().toLowerCase();
+  if (!ALLOWED_CATEGORIES.has(category)) {
+    return jsonResponse({
+      ok: false,
+      message: 'Kategori tidak valid. Gunakan: presensi, pengajuan, insiden, evaluasi, atau saran_publik.'
+    }, 400);
+  }
+
+  const companySlug = sanitizeSlug(companySlugRaw);
+  if (!companySlug) {
+    return jsonResponse({ ok: false, message: 'company_slug tidak valid atau kosong.' }, 400);
+  }
+
+  if (!bytes || bytes.byteLength === 0) {
+    return jsonResponse({ ok: false, message: 'Data foto kosong.' }, 400);
+  }
+
+  const maxBytes = category === 'saran_publik' ? MAX_BYTES_PUBLIC : MAX_BYTES_GENERAL;
+  if (bytes.byteLength > maxBytes) {
+    const maxKb = Math.round(maxBytes / 1024);
+    return jsonResponse({
+      ok: false,
+      message: `Ukuran foto (${Math.ceil(bytes.byteLength / 1024)} KB) melebihi batas maksimal ${maxKb} KB untuk kategori ${category}.`
+    }, 413);
+  }
+
+  const fmt = detectImageFormat(bytes);
+  if (!fmt) {
+    return jsonResponse({
+      ok: false,
+      message: 'Format file tidak didukung. Hanya gambar JPEG, PNG, atau WebP yang diperbolehkan.'
+    }, 415);
+  }
+
+  const { yyyy, mm } = getWibYearMonth();
+  const uuid = crypto.randomUUID();
+  const key = `${companySlug}/${category}/${yyyy}/${mm}/${uuid}.${fmt.ext}`;
+
+  try {
+    await env.PHOTOS_BUCKET.put(key, bytes, {
+      httpMetadata: {
+        contentType: fmt.contentType,
+        cacheControl: 'private, max-age=86400'
+      },
+      customMetadata: {
+        company_slug: companySlug,
+        category,
+        uploaded_at: new Date().toISOString()
+      }
+    });
+  } catch (err) {
+    return jsonResponse({ ok: false, message: 'Gagal menyimpan foto ke penyimpanan R2.' }, 500);
+  }
+
+  return jsonResponse({
+    ok: true,
+    key,
+    url: `/api/photo?key=${encodeURIComponent(key)}`,
+    size: bytes.byteLength,
+    content_type: fmt.contentType
+  }, 200);
+}
+
+async function handleGetPhoto(request, env, url) {
+  if (!env || !env.PHOTOS_BUCKET) {
+    return jsonResponse({ ok: false, message: 'Binding R2 PHOTOS_BUCKET belum terkonfigurasi.' }, 503);
+  }
+
+  const key = (url.searchParams.get('key') || '').trim();
+  if (!isValidPhotoKey(key)) {
+    return jsonResponse({ ok: false, message: 'Parameter key foto tidak valid.' }, 400);
+  }
+
+  const object = await env.PHOTOS_BUCKET.get(key);
+  if (!object) {
+    return jsonResponse({ ok: false, message: 'Foto tidak ditemukan.' }, 404);
+  }
+
+  const headers = new Headers();
+  const contentType = (object.httpMetadata && object.httpMetadata.contentType) || guessContentTypeFromKey(key);
+  headers.set('Content-Type', contentType);
+  headers.set('Cache-Control', 'private, max-age=86400');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Robots-Tag', 'noindex, nofollow');
+  if (object.httpEtag) {
+    headers.set('ETag', object.httpEtag);
+    const ifNoneMatch = request.headers.get('if-none-match');
+    if (ifNoneMatch && ifNoneMatch === object.httpEtag) {
+      return new Response(null, { status: 304, headers });
+    }
+  }
+
+  return new Response(object.body, { status: 200, headers });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    // Blokir akses publik langsung ke file konfigurasi/worker/SQL
+    if (PRIVATE_PATH_RE.test(pathname)) {
+      return new Response('Not Found', {
+        status: 404,
+        headers: { 'X-Robots-Tag': 'noindex, nofollow' }
+      });
+    }
+
+    // Routing API Cloudflare R2
+    if (pathname === '/api/storage-health') {
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        return handleStorageHealth(env);
+      }
+      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+    }
+
+    if (pathname === '/api/upload-photo') {
+      if (request.method === 'POST') {
+        return handleUploadPhoto(request, env);
+      }
+      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+    }
+
+    if (pathname === '/api/photo') {
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        return handleGetPhoto(request, env, url);
+      }
+      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+    }
+
+    if (pathname.startsWith('/api/')) {
+      return jsonResponse({ ok: false, message: 'Endpoint API tidak ditemukan.' }, 404);
+    }
+
+    // Semua request selain /api/* diteruskan ke Static Assets
+    if (env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
+      return env.ASSETS.fetch(request);
+    }
+    return new Response('Static assets binding (ASSETS) belum terkonfigurasi.', { status: 500 });
+  }
+};
