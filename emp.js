@@ -176,6 +176,14 @@ function openLoginHelpWa(e) {
 }
 
 // ===== FACE RECOGNITION LAZY LOADER (0.25 DETEKSI / 0.55 KECOCOKAN) =====
+function isSlowOrSaveDataNetwork() {
+  var conn = (typeof navigator !== 'undefined' && (navigator.connection || navigator.mozConnection || navigator.webkitConnection)) || null;
+  if (!conn) return false;
+  if (conn.saveData === true) return true;
+  var et = String(conn.effectiveType || '').toLowerCase();
+  return et === 'slow-2g' || et === '2g';
+}
+
 function ensureFaceModels() {
   if (faceApiPromise) return faceApiPromise;
   faceApiPromise = new Promise(function(resolve, reject) {
@@ -346,7 +354,7 @@ function callEmpLogin(nik, pin, silent) {
       maybeLoadKorlapEval(empSession);
     }, 120);
 
-    if (hasFeature('people_face_rec') && d.employee.face_rec_enabled !== false) {
+    if (hasFeature('people_face_rec') && d.employee.face_rec_enabled !== false && !isSlowOrSaveDataNetwork()) {
       scheduleBackgroundWork(function() { ensureFaceModels().catch(function() {}); }, 2200);
     }
   }).catch(function() {
@@ -762,30 +770,65 @@ function startPresensi(tipe, isDinasLuar) {
 }
 
 function fileToCanvas(file, cb) {
-  var r = new FileReader();
-  r.onload = function(e) {
+  var MAX_W = 640, MAX_H = 860;
+  function renderImgToCanvas(img) {
+    var w = img.width || MAX_W;
+    var h = img.height || MAX_H;
+    var scale = Math.min(1, MAX_W / w, MAX_H / h);
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * scale));
+    c.height = Math.max(1, Math.round(h * scale));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    cb(c);
+  }
+  function loadViaFileReader() {
+    var r = new FileReader();
+    r.onload = function(e) {
+      var img = new Image();
+      img.onload = function() { renderImgToCanvas(img); };
+      img.src = e.target.result;
+    };
+    r.readAsDataURL(file);
+  }
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    var objUrl = null;
+    try {
+      objUrl = URL.createObjectURL(file);
+    } catch (e) {
+      loadViaFileReader();
+      return;
+    }
     var img = new Image();
     img.onload = function() {
-      var scale = img.width > 640 ? (640 / img.width) : 1;
-      var c = document.createElement('canvas');
-      c.width = Math.round(img.width * scale);
-      c.height = Math.round(img.height * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      cb(c);
+      try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      renderImgToCanvas(img);
     };
-    img.src = e.target.result;
-  };
-  r.readAsDataURL(file);
+    img.onerror = function() {
+      try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      loadViaFileReader();
+    };
+    img.src = objUrl;
+  } else {
+    loadViaFileReader();
+  }
 }
 
 function uploadDrive(url, payload, attempt, done) {
-  fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
-    .then(function(r) { return r.json(); })
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 17000);
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload),
+    signal: ctrl ? ctrl.signal : undefined
+  })
+    .then(function(r) { clearTimeout(timer); return r.json(); })
     .then(function(res) {
       if (res && res.status === 'success') done(null, res.url);
       else if (attempt < 3) setTimeout(function() { uploadDrive(url, payload, attempt + 1, done); }, 2000);
       else done('Gagal upload foto');
     }).catch(function() {
+      clearTimeout(timer);
       if (attempt < 3) setTimeout(function() { uploadDrive(url, payload, attempt + 1, done); }, 2000);
       else done('Koneksi terganggu');
     });
@@ -848,7 +891,7 @@ function onPhotoCaptured(e) {
           if (hasFeature('people_watermark_foto')) {
             drawWatermarkOnCanvas(canvas, empSession.data.employee.nama_lengkap, wmLoc, tipeNow);
           }
-          var base64 = canvas.toDataURL('image/jpeg', 0.68);
+          var base64 = canvas.toDataURL('image/jpeg', 0.65);
           uploadDrive(webhook, {
             secret: secret, lokasi: locName, tipe: tipeNow,
             namaKaryawan: empSession.data.employee.nama_lengkap, imageBase64: base64
