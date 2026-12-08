@@ -1,0 +1,8 @@
+# Cegah file Worker, konfigurasi Wrangler, dan skrip SQL ikut terunggah sebagai aset statis publik
+worker.js
+wrangler.jsonc
+.assetsignore
+sql
+sql/**
+.git
+.git/**
