@@ -4,8 +4,59 @@ var activeFeatures = {};
 var faceApiPromise = null;
 var FACE_MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
 var clockStarted = false;
+var empPortalBooted = false;
 
-window.onload = function() {
+function scheduleBackgroundWork(fn, delayMs) {
+  var d = delayMs || 0;
+  if (typeof window.requestIdleCallback === 'function' && d === 0) {
+    window.requestIdleCallback(function() { try { fn(); } catch (e) {} }, { timeout: 600 });
+  } else {
+    setTimeout(function() { try { fn(); } catch (e) {} }, d);
+  }
+}
+
+function getTenantScopeKey() {
+  var slugParam = (new URLSearchParams(window.location.search).get('c') || '').trim().toLowerCase();
+  return slugParam || (window.location.hostname || '').toLowerCase();
+}
+
+function getEmpStorageKey() {
+  return 'hris_emp_cred_' + getTenantScopeKey();
+}
+
+function getBrandCacheKey() {
+  return 'hris_brand_cache_' + getTenantScopeKey();
+}
+
+function readCachedBranding() {
+  try {
+    var raw = localStorage.getItem(getBrandCacheKey());
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function saveCachedBranding(b) {
+  if (!b || typeof b !== 'object') return;
+  try {
+    var existing = readCachedBranding() || {};
+    var next = {
+      company_name: b.company_name || existing.company_name || '',
+      primary_color: b.primary_color || existing.primary_color || '',
+      logo_url: b.logo_url !== undefined ? b.logo_url : (existing.logo_url || ''),
+      admin_wa: b.admin_wa !== undefined ? b.admin_wa : (existing.admin_wa || ''),
+      slug: b.slug || existing.slug || ''
+    };
+    localStorage.setItem(getBrandCacheKey(), JSON.stringify(next));
+  } catch (e) {}
+}
+
+function clearSavedSessionFlash() {
+  document.documentElement.classList.remove('has-saved-session', 'emp-ready');
+}
+
+function initEmpPortal() {
+  if (empPortalBooted) return;
+  empPortalBooted = true;
   // Redirect otomatis jika ada bookmark lama ke #admin
   if (window.location.hash === '#admin') {
     window.location.replace('/admin.html' + window.location.search);
@@ -13,13 +64,29 @@ window.onload = function() {
   }
   detectTenant();
   var today = getTodayWIB();
-  document.getElementById('req-tgl').value = today;
-  document.getElementById('req-tgl-end').value = today;
+  var reqTgl = document.getElementById('req-tgl');
+  var reqTglEnd = document.getElementById('req-tgl-end');
+  if (reqTgl) reqTgl.value = today;
+  if (reqTglEnd) reqTglEnd.value = today;
   var adminLink = document.getElementById('link-to-hr');
   if (adminLink && window.location.search) adminLink.href = '/admin.html' + window.location.search;
-  loadBranding();
-  checkExistingEmpSession();
-};
+
+  // Stale-While-Revalidate: terapkan branding cache seketika (0ms wait) sebelum network selesai
+  var cachedBrand = readCachedBranding();
+  if (cachedBrand) applyBranding(cachedBrand);
+
+  // Jalankan validasi sesi & refresh branding secara paralel tanpa saling memblokir
+  Promise.all([
+    loadBranding(),
+    checkExistingEmpSession()
+  ]).catch(function() {});
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initEmpPortal);
+} else {
+  initEmpPortal();
+}
 
 function hasFeature(key) { return !!(activeFeatures && activeFeatures[key] === true); }
 function toggleBox(id) { document.getElementById(id).classList.toggle('hidden'); }
@@ -49,50 +116,56 @@ function applyBranding(b) {
   }
   var compName = b.company_name || 'PORTAL PRESENSI';
   document.title = 'Presensi — ' + compName;
-  document.getElementById('login-company').textContent = compName;
-  document.getElementById('emp-company').textContent = compName;
+  ['login-company', 'emp-company', 'splash-company'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = compName;
+  });
 
   var logoUrl = (b.logo_url || '').trim();
-  ['login-logo', 'emp-logo'].forEach(function(id) {
+  ['login-logo', 'emp-logo', 'splash-logo'].forEach(function(id) {
     var img = document.getElementById(id);
+    if (!img) return;
     if (logoUrl) { img.src = logoUrl; img.classList.remove('hidden'); }
     else { img.classList.add('hidden'); }
   });
 
   if (b.admin_wa !== undefined) {
     publicAdminWa = formatWaNumber(b.admin_wa);
-    document.getElementById('login-help-wa').classList.toggle('hidden', publicAdminWa.length < 9);
+    var helpWa = document.getElementById('login-help-wa');
+    if (helpWa) helpWa.classList.toggle('hidden', publicAdminWa.length < 9);
   }
 }
 
 function loadBranding() {
-  sb.rpc('hris_get_public_branding', {
+  return sb.rpc('hris_get_public_branding', {
     p_slug: tenantContext.slug,
     p_domain: tenantContext.domain
   }).then(function(r) {
     if (r.data && r.data.ok) {
       if (!tenantContext.slug && r.data.slug) tenantContext.slug = r.data.slug;
+      saveCachedBranding(r.data);
       applyBranding(r.data);
       if (r.data.status !== 'ACTIVE') {
+        clearSavedSessionFlash();
         showLoginErr('Portal perusahaan ini sedang dinonaktifkan.');
       }
     }
-  });
-}
-
-function getEmpStorageKey() {
-  var slugParam = (new URLSearchParams(window.location.search).get('c') || '').trim().toLowerCase();
-  return 'hris_emp_cred_' + (slugParam || window.location.hostname.toLowerCase());
+  }).catch(function() {});
 }
 
 function checkExistingEmpSession() {
-  var saved = localStorage.getItem(getEmpStorageKey()) || localStorage.getItem('hris_emp_cred');
+  var saved = null;
+  try {
+    saved = localStorage.getItem(getEmpStorageKey()) || localStorage.getItem('hris_emp_cred');
+  } catch (e) {}
   if (saved) {
     try {
       var c = JSON.parse(saved);
-      if (c && c.nik && c.pin) callEmpLogin(c.nik, c.pin, true);
+      if (c && c.nik && c.pin) return callEmpLogin(c.nik, c.pin, true);
     } catch (e) {}
   }
+  clearSavedSessionFlash();
+  return Promise.resolve();
 }
 
 function openLoginHelpWa(e) {
@@ -192,24 +265,50 @@ function handleEmpLogin(e) {
 
 function callEmpLogin(nik, pin, silent) {
   var btn = document.getElementById('btn-emp-login');
-  if (!silent) { btn.disabled = true; btn.textContent = 'Memeriksa...'; }
-  sb.rpc('hris_emp_login', {
+  if (!silent && btn) { btn.disabled = true; btn.textContent = 'Memeriksa...'; }
+  return sb.rpc('hris_emp_login', {
     p_nik: nik, p_pin: pin,
     p_company_slug: tenantContext.slug,
     p_domain: tenantContext.domain
   }).then(function(res) {
-    if (!silent) { btn.disabled = false; btn.textContent = 'MASUK'; }
+    if (!silent && btn) { btn.disabled = false; btn.textContent = 'MASUK'; }
     var d = res.data;
-    if (res.error || !d || !d.ok) {
-      if (!silent) showLoginErr(d && d.message ? d.message : 'NIK atau PIN salah.');
+    if (res.error) {
+      if (silent) {
+        clearSavedSessionFlash();
+        var nikInp = document.getElementById('emp-nik');
+        if (nikInp && !nikInp.value) nikInp.value = nik;
+        showLoginErr('Koneksi bermasalah saat memulihkan sesi. Periksa sinyal lalu tekan MASUK.');
+      } else {
+        showLoginErr('Gagal terhubung ke server. Periksa koneksi internet Anda.');
+      }
+      return;
+    }
+    if (!d || !d.ok) {
+      if (silent) {
+        try {
+          localStorage.removeItem(getEmpStorageKey());
+          localStorage.removeItem('hris_emp_cred');
+        } catch (e) {}
+        clearSavedSessionFlash();
+        showLoginErr((d && d.message) ? d.message : 'Sesi berakhir. Silakan masuk kembali dengan NIK dan PIN Anda.');
+      } else {
+        showLoginErr(d && d.message ? d.message : 'NIK atau PIN salah.');
+      }
       return;
     }
     if (d.company && d.company.slug) tenantContext.slug = d.company.slug;
     activeFeatures = d.features || {};
-    localStorage.setItem(getEmpStorageKey(), JSON.stringify({ nik: nik, pin: pin }));
+    try { localStorage.setItem(getEmpStorageKey(), JSON.stringify({ nik: nik, pin: pin })); } catch (e) {}
     empSession = { data: d, nik: nik, pin: pin };
-    applyBranding(d.settings);
+    if (d.settings) {
+      saveCachedBranding(d.settings);
+      applyBranding(d.settings);
+    }
 
+    // 1. PRIORITAS UTAMA: segera tampilkan layar presensi inti (Jam, Nama, Lokasi, Status Shift, GPS, Tombol Presensi)
+    document.documentElement.classList.add('emp-ready');
+    document.documentElement.classList.remove('has-saved-session');
     document.getElementById('view-login').classList.add('hidden');
     document.getElementById('view-emp').classList.remove('hidden');
     document.getElementById('emp-name').textContent = d.employee.nama_lengkap;
@@ -233,16 +332,33 @@ function callEmpLogin(nik, pin, silent) {
     var wa = formatWaNumber(d.settings && d.settings.admin_wa);
     document.getElementById('btn-wa-admin').classList.toggle('hidden', wa.length < 9);
 
-    if (hasFeature('people_face_rec') && d.employee.face_rec_enabled !== false) {
-      setTimeout(function() { ensureFaceModels().catch(function() {}); }, 1500);
-    }
-
     updateEmpButtons();
-    renderEmpHistory(d.recent_attendance || []);
-    if (hasFeature('people_pengajuan')) renderEmpReqHistory(d.recent_requests || []);
     startClock();
     startLiveGPS();
-    maybeLoadKorlapEval(empSession);
+
+    // 2. LATAR BELAKANG (NON-BLOCKING): riwayat presensi, pengajuan, modul Evaluasi V2, & warm-up face-api
+    scheduleBackgroundWork(function() {
+      renderEmpHistory(d.recent_attendance || []);
+      if (hasFeature('people_pengajuan')) renderEmpReqHistory(d.recent_requests || []);
+    }, 0);
+
+    scheduleBackgroundWork(function() {
+      maybeLoadKorlapEval(empSession);
+    }, 120);
+
+    if (hasFeature('people_face_rec') && d.employee.face_rec_enabled !== false) {
+      scheduleBackgroundWork(function() { ensureFaceModels().catch(function() {}); }, 2200);
+    }
+  }).catch(function() {
+    if (!silent && btn) { btn.disabled = false; btn.textContent = 'MASUK'; }
+    if (silent) {
+      clearSavedSessionFlash();
+      var nikInp = document.getElementById('emp-nik');
+      if (nikInp && !nikInp.value) nikInp.value = nik;
+      showLoginErr('Koneksi terganggu saat memulihkan sesi. Periksa sinyal lalu tekan MASUK.');
+    } else {
+      showLoginErr('Koneksi terganggu. Mohon periksa jaringan internet Anda.');
+    }
   });
 }
 
@@ -256,6 +372,7 @@ function loadKorlapEvalScript(session, opts) {
   korlapEvalLoaded = true;
   var s = document.createElement('script');
   s.src = '/js/emp-eval.js';
+  s.defer = true;
   s.onload = function() {
     if (typeof window.initEmpEval === 'function') window.initEmpEval(session, opts);
   };
@@ -280,7 +397,7 @@ function maybeLoadKorlapEval(session) {
       if (d && d.ok && d.has_korlap && d.periods && d.periods.length > 0) {
         loadKorlapEvalScript(session, { memberData: d });
       }
-    });
+    }).catch(function() {});
     return;
   }
   Promise.all([
@@ -298,7 +415,7 @@ function maybeLoadKorlapEval(session) {
         memberData: hasFb ? md : null
       });
     }
-  });
+  }).catch(function() {});
 }
 
 function openWaAdmin() {
@@ -759,7 +876,10 @@ function onPhotoCaptured(e) {
 function logoutEmp() {
   if (!confirm('Yakin keluar akun? Nanti Anda harus memasukkan NIK KTP & PIN lagi untuk masuk.')) return;
   if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
-  localStorage.removeItem(getEmpStorageKey());
-  localStorage.removeItem('hris_emp_cred');
+  try {
+    localStorage.removeItem(getEmpStorageKey());
+    localStorage.removeItem('hris_emp_cred');
+  } catch (e) {}
+  clearSavedSessionFlash();
   location.reload();
 }
