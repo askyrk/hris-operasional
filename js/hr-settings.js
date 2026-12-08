@@ -83,6 +83,50 @@
   window.HR_ACTIONS = ALL_ACTIONS;
   window.HR_ROLE_PRESETS = ROLE_PRESETS;
 
+  function getDefaultWibYearMonth() {
+    try {
+      var d = (typeof getTodayWIB === 'function')
+        ? getTodayWIB()
+        : new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      return { year: d.slice(0, 4), month: d.slice(5, 7) };
+    } catch (e) {
+      var now = new Date();
+      return {
+        year: String(now.getFullYear()),
+        month: String(now.getMonth() + 1).padStart(2, '0')
+      };
+    }
+  }
+  var defaultYm = getDefaultWibYearMonth();
+
+  var ARCHIVE_MONTHS = [
+    { val: '', label: 'Semua Bulan' },
+    { val: '01', label: 'Januari' },
+    { val: '02', label: 'Februari' },
+    { val: '03', label: 'Maret' },
+    { val: '04', label: 'April' },
+    { val: '05', label: 'Mei' },
+    { val: '06', label: 'Juni' },
+    { val: '07', label: 'Juli' },
+    { val: '08', label: 'Agustus' },
+    { val: '09', label: 'September' },
+    { val: '10', label: 'Oktober' },
+    { val: '11', label: 'November' },
+    { val: '12', label: 'Desember' }
+  ];
+
+  var ARCHIVE_CATEGORIES = [
+    { val: 'all', label: 'Semua Kategori' },
+    { val: 'presensi', label: 'Presensi' },
+    { val: 'pengajuan', label: 'Pengajuan' },
+    { val: 'insiden', label: 'Insiden' },
+    { val: 'evaluasi', label: 'Evaluasi' },
+    { val: 'saran_publik', label: 'Saran Publik' }
+  ];
+
+  var jsZipLoaderPromise = null;
+  var activeZipControllers = [];
+
   var setState = {
     activeTab: 'profil',
     admins: [],
@@ -95,7 +139,23 @@
     holidaysDraft: [],
     storageProviderDraft: null, // 'cloudflare_r2' | 'google_apps_script'
     r2Status: null,             // { ok: boolean, text: string }
-    webhookStatus: null         // { ok: boolean, text: string }
+    webhookStatus: null,        // { ok: boolean, text: string }
+    archive: {
+      month: defaultYm.month,
+      year: defaultYm.year,
+      category: 'all',
+      loading: false,
+      error: '',
+      result: null,
+      resultFilter: null,
+      zipping: false,
+      zipCancelRequested: false,
+      zipDone: 0,
+      zipTotal: 0,
+      zipFailed: 0,
+      zipPhase: '',
+      deleting: false
+    }
   };
 
   // ===== HELPER UMUM =====
@@ -992,74 +1052,608 @@
     var cardActiveCls = 'border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/25 text-left';
     var cardIdleCls = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:border-[#1D5BD6]/60 text-left';
 
-    return '<div class="max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">' +
-      '<div>' +
-        '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Provider Penyimpanan Foto Presensi &amp; Bukti Operasional</h3>' +
-        '<p class="text-xs text-slate-500 mt-0.5">Pilih jalur utama penyimpanan foto. Klik kartu lalu tekan <b>Simpan Integrasi</b> agar langsung aktif di Portal Karyawan &amp; Evaluasi.</p>' +
-        '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3">' +
-          '<button type="button" id="card-prov-r2" onclick="window._hrSettingsSelectProvider(\'cloudflare_r2\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isR2 ? cardActiveCls : cardIdleCls) + '">' +
-            '<div class="flex items-center justify-between gap-1">' +
-              '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Cloudflare R2</span>' +
-              (isR2
-                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'cloudflare_r2' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'cloudflare_r2' ? 'Aktif' : 'Dipilih') + '</span>'
-                : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300">Siap Pakai</span>') +
+    return '<div class="max-w-3xl space-y-5">' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">' +
+        '<div>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Provider Penyimpanan Foto Presensi &amp; Bukti Operasional</h3>' +
+          '<p class="text-xs text-slate-500 mt-0.5">Pilih jalur utama penyimpanan foto. Klik kartu lalu tekan <b>Simpan Integrasi</b> agar langsung aktif di Portal Karyawan &amp; Evaluasi.</p>' +
+          '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3">' +
+            '<button type="button" id="card-prov-r2" onclick="window._hrSettingsSelectProvider(\'cloudflare_r2\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isR2 ? cardActiveCls : cardIdleCls) + '">' +
+              '<div class="flex items-center justify-between gap-1">' +
+                '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Cloudflare R2</span>' +
+                (isR2
+                  ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'cloudflare_r2' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'cloudflare_r2' ? 'Aktif' : 'Dipilih') + '</span>'
+                  : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300">Siap Pakai</span>') +
+              '</div>' +
+              '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Zero egress storage via Worker (<code>/api/upload-photo</code>). Cepat &amp; stabil.</p>' +
+            '</button>' +
+            '<button type="button" id="card-prov-gas" onclick="window._hrSettingsSelectProvider(\'google_apps_script\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isGas ? cardActiveCls : cardIdleCls) + '">' +
+              '<div class="flex items-center justify-between gap-1">' +
+                '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Google Apps Script</span>' +
+                (isGas
+                  ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'google_apps_script' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'google_apps_script' ? 'Aktif' : 'Dipilih') + '</span>'
+                  : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Fallback</span>') +
+              '</div>' +
+              '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Kurir webhook ke Google Drive perusahaan (+ fallback otomatis non-publik).</p>' +
+            '</button>' +
+            '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-70 cursor-not-allowed">' +
+              '<div class="flex items-center justify-between gap-1"><span class="text-xs font-bold text-slate-700 dark:text-slate-200">Google Drive Direct</span><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Segera Hadir</span></div>' +
+              '<p class="text-[11px] text-slate-500 mt-1">OAuth direct upload tanpa webhook.</p>' +
             '</div>' +
-            '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Zero egress storage via Worker (<code>/api/upload-photo</code>). Cepat &amp; stabil.</p>' +
-          '</button>' +
-          '<button type="button" id="card-prov-gas" onclick="window._hrSettingsSelectProvider(\'google_apps_script\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isGas ? cardActiveCls : cardIdleCls) + '">' +
-            '<div class="flex items-center justify-between gap-1">' +
-              '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Google Apps Script</span>' +
-              (isGas
-                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'google_apps_script' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'google_apps_script' ? 'Aktif' : 'Dipilih') + '</span>'
-                : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Fallback</span>') +
-            '</div>' +
-            '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Kurir webhook ke Google Drive perusahaan (+ fallback otomatis non-publik).</p>' +
-          '</button>' +
-          '<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 opacity-70 cursor-not-allowed">' +
-            '<div class="flex items-center justify-between gap-1"><span class="text-xs font-bold text-slate-700 dark:text-slate-200">Google Drive Direct</span><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Segera Hadir</span></div>' +
-            '<p class="text-[11px] text-slate-500 mt-1">OAuth direct upload tanpa webhook.</p>' +
           '</div>' +
+          (isDirtyProv
+            ? '<div class="mt-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Perubahan provider belum disimpan. Klik tombol <b>Simpan Integrasi</b> di bawah untuk menerapkan.</div>'
+            : '') +
         '</div>' +
-        (isDirtyProv
-          ? '<div class="mt-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Perubahan provider belum disimpan. Klik tombol <b>Simpan Integrasi</b> di bawah untuk menerapkan.</div>'
-          : '') +
-      '</div>' +
 
-      '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">' +
-        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div>' +
+              '<div class="text-xs font-extrabold text-[#0F2942] dark:text-white">Status Koneksi Cloudflare R2</div>' +
+              '<div class="text-[11px] text-slate-500">Memeriksa binding Worker <code>PHOTOS_BUCKET</code> melalui <code>GET /api/storage-health</code>.</div>' +
+            '</div>' +
+            '<button type="button" id="btn-test-r2" onclick="window._hrSettingsTestR2()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Tes Koneksi R2</button>' +
+          '</div>' +
+          r2Badge +
+        '</div>' +
+
+        '<form onsubmit="window._hrSettingsSaveInteg(event)" class="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">' +
           '<div>' +
-            '<div class="text-xs font-extrabold text-[#0F2942] dark:text-white">Status Koneksi Cloudflare R2</div>' +
-            '<div class="text-[11px] text-slate-500">Memeriksa binding Worker <code>PHOTOS_BUCKET</code> melalui <code>GET /api/storage-health</code>.</div>' +
+            '<div class="text-xs font-bold text-[#0F2942] dark:text-white mb-0.5">Konfigurasi Google Apps Script ' + (isR2 ? '<span class="font-semibold text-slate-500">(Cadangan / Fallback Non-Publik)</span>' : '<span class="font-semibold text-[#1D5BD6]">(Provider Utama)</span>') + '</div>' +
+            (isR2
+              ? '<p class="text-[11px] text-slate-500 mb-3">Opsional saat Cloudflare R2 aktif. Jika diisi, sistem otomatis mem-fallback upload foto presensi/pengajuan ke Google Drive apabila R2 sedang gangguan.</p>'
+              : '<p class="text-[11px] text-slate-500 mb-3">Digunakan sebagai kurir utama upload foto presensi dan pengajuan ke Google Drive perusahaan.</p>') +
+            '<label class="' + LBL_CLS + '">Link Kurir Foto Google Drive (Webhook URL)</label>' +
+            '<input id="set-drv-url" type="url" value="' + esc(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
           '</div>' +
-          '<button type="button" id="btn-test-r2" onclick="window._hrSettingsTestR2()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Tes Koneksi R2</button>' +
-        '</div>' +
-        r2Badge +
+          '<div>' +
+            '<label class="' + LBL_CLS + '">Kunci Rahasia Kurir Foto (Drive Secret)</label>' +
+            '<div class="flex items-center gap-2">' +
+              '<input id="set-drv-sec" type="password" value="' + esc(drvSec) + '" autocomplete="new-password" placeholder="Kunci rahasia Apps Script klien ini" class="' + INP_CLS + ' font-mono text-xs flex-1" />' +
+              '<button type="button" id="btn-toggle-drv-sec" onclick="window._hrSettingsToggleSecret()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap">Lihat</button>' +
+            '</div>' +
+          '</div>' +
+          statusBadge +
+          '<div class="flex flex-wrap items-center justify-between gap-2 pt-2">' +
+            '<button type="button" id="btn-test-webhook" onclick="window._hrSettingsTestWebhook()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">Tes Koneksi Webhook</button>' +
+            '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">Simpan Integrasi</button>' +
+          '</div>' +
+        '</form>' +
       '</div>' +
-
-      '<form onsubmit="window._hrSettingsSaveInteg(event)" class="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">' +
-        '<div>' +
-          '<div class="text-xs font-bold text-[#0F2942] dark:text-white mb-0.5">Konfigurasi Google Apps Script ' + (isR2 ? '<span class="font-semibold text-slate-500">(Cadangan / Fallback Non-Publik)</span>' : '<span class="font-semibold text-[#1D5BD6]">(Provider Utama)</span>') + '</div>' +
-          (isR2
-            ? '<p class="text-[11px] text-slate-500 mb-3">Opsional saat Cloudflare R2 aktif. Jika diisi, sistem otomatis mem-fallback upload foto presensi/pengajuan ke Google Drive apabila R2 sedang gangguan.</p>'
-            : '<p class="text-[11px] text-slate-500 mb-3">Digunakan sebagai kurir utama upload foto presensi dan pengajuan ke Google Drive perusahaan.</p>') +
-          '<label class="' + LBL_CLS + '">Link Kurir Foto Google Drive (Webhook URL)</label>' +
-          '<input id="set-drv-url" type="url" value="' + esc(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
-        '</div>' +
-        '<div>' +
-          '<label class="' + LBL_CLS + '">Kunci Rahasia Kurir Foto (Drive Secret)</label>' +
-          '<div class="flex items-center gap-2">' +
-            '<input id="set-drv-sec" type="password" value="' + esc(drvSec) + '" autocomplete="new-password" placeholder="Kunci rahasia Apps Script klien ini" class="' + INP_CLS + ' font-mono text-xs flex-1" />' +
-            '<button type="button" id="btn-toggle-drv-sec" onclick="window._hrSettingsToggleSecret()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap">Lihat</button>' +
-          '</div>' +
-        '</div>' +
-        statusBadge +
-        '<div class="flex flex-wrap items-center justify-between gap-2 pt-2">' +
-          '<button type="button" id="btn-test-webhook" onclick="window._hrSettingsTestWebhook()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">Tes Koneksi Webhook</button>' +
-          '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">Simpan Integrasi</button>' +
-        '</div>' +
-      '</form>' +
+      renderArchiveManagerCard() +
     '</div>';
   }
+
+  // ----- SUB-PANEL TAB 4: MANAJEMEN ARSIP & BACKUP FOTO (CLOUDFLARE R2) -----
+  function formatArchiveBytes(bytes) {
+    var b = Number(bytes) || 0;
+    if (b <= 0) return '0 MB';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + ' MB';
+    return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  }
+
+  function getArchiveCatLabel(catKey) {
+    for (var i = 0; i < ARCHIVE_CATEGORIES.length; i++) {
+      if (ARCHIVE_CATEGORIES[i].val === catKey) return ARCHIVE_CATEGORIES[i].label;
+    }
+    return catKey || 'Lainnya';
+  }
+
+  function getArchivePeriodLabel(year, month) {
+    var mLabel = 'Semua Bulan';
+    for (var i = 0; i < ARCHIVE_MONTHS.length; i++) {
+      if (ARCHIVE_MONTHS[i].val === month) { mLabel = ARCHIVE_MONTHS[i].label; break; }
+    }
+    if (year && month) return mLabel + ' ' + year;
+    if (year) return 'Semua Bulan ' + year;
+    if (month) return mLabel + ' (Semua Tahun)';
+    return 'Seluruh Periode';
+  }
+
+  function renderArchiveManagerCard() {
+    var ar = setState.archive;
+    var curYearNum = parseInt(defaultYm.year, 10) || new Date().getFullYear();
+    var yearOpts = '<option value="" ' + (ar.year === '' ? 'selected' : '') + '>Semua Tahun</option>';
+    for (var y = curYearNum + 1; y >= curYearNum - 3; y--) {
+      var ys = String(y);
+      yearOpts += '<option value="' + ys + '" ' + (ar.year === ys ? 'selected' : '') + '>' + ys + '</option>';
+    }
+
+    var monthOpts = ARCHIVE_MONTHS.map(function(m) {
+      return '<option value="' + m.val + '" ' + (ar.month === m.val ? 'selected' : '') + '>' + esc(m.label) + '</option>';
+    }).join('');
+
+    var catOpts = ARCHIVE_CATEGORIES.map(function(c) {
+      return '<option value="' + c.val + '" ' + (ar.category === c.val ? 'selected' : '') + '>' + esc(c.label) + '</option>';
+    }).join('');
+
+    var isSuperAdmin = !!(window.HR_ACCESS && window.HR_ACCESS.is_super_admin === true);
+    var res = ar.result;
+    var totalFiles = res ? (Number(res.total_files) || 0) : 0;
+    var totalBytes = res ? (Number(res.total_bytes) || 0) : 0;
+    var busy = ar.loading || ar.zipping || ar.deleting;
+
+    var summaryHtml = '';
+    if (ar.error) {
+      summaryHtml = '<div class="p-3 rounded-xl border bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30 text-xs font-bold">' + esc(ar.error) + '</div>';
+    } else if (res) {
+      var byCat = res.by_category || {};
+      var catKeys = ['presensi', 'pengajuan', 'insiden', 'evaluasi', 'saran_publik'];
+      var chipsHtml = catKeys.map(function(ck) {
+        var info = byCat[ck] || { count: 0, bytes: 0 };
+        var cnt = Number(info.count) || 0;
+        var chipCls = cnt > 0
+          ? 'bg-blue-50 text-[#0F2942] dark:bg-blue-500/15 dark:text-blue-200 border-blue-200 dark:border-blue-500/30'
+          : 'bg-slate-50 text-slate-400 dark:bg-slate-800/60 dark:text-slate-500 border-slate-200 dark:border-slate-700';
+        return '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold tabular-nums ' + chipCls + '">' +
+          '<span>' + esc(getArchiveCatLabel(ck)) + ':</span>' +
+          '<b class="font-mono">' + cnt.toLocaleString('id-ID') + '</b>' +
+          (cnt > 0 ? '<span class="text-[10px] opacity-75">(' + esc(formatArchiveBytes(info.bytes)) + ')</span>' : '') +
+        '</span>';
+      }).join('');
+
+      summaryHtml =
+        '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
+          '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
+            '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Jumlah File</div>' +
+            '<div class="text-xl font-extrabold font-mono tabular-nums text-[#0F2942] dark:text-white mt-1">' + totalFiles.toLocaleString('id-ID') + ' <span class="text-xs font-sans font-semibold text-slate-500">foto</span></div>' +
+            (res.truncated ? '<div class="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">Maks 10.000 file/cek — persempit filter</div>' : '') +
+          '</div>' +
+          '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
+            '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Ukuran</div>' +
+            '<div class="text-xl font-extrabold font-mono tabular-nums text-[#1D5BD6] dark:text-blue-400 mt-1">' + esc(formatArchiveBytes(totalBytes)) + '</div>' +
+            '<div class="text-[10px] text-slate-500 mt-0.5 font-mono truncate">Folder: ' + esc(res.company_slug || '-') + '/</div>' +
+          '</div>' +
+          '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
+            '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Rincian per Kategori</div>' +
+            '<div class="flex flex-wrap gap-1.5 mt-1.5">' + chipsHtml + '</div>' +
+          '</div>' +
+        '</div>';
+    } else {
+      summaryHtml = '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 text-center">Pilih filter Bulan, Tahun, dan Kategori lalu klik <b>Cek Arsip</b> untuk melihat jumlah file &amp; total ukuran kuota Cloudflare R2.</div>';
+    }
+
+    var zipPct = ar.zipTotal > 0 ? Math.min(100, Math.round((ar.zipDone / ar.zipTotal) * 100)) : 0;
+    var zipLabel = ar.zipPhase === 'loading_lib'
+      ? 'Memuat modul kompresi JSZip...'
+      : (ar.zipPhase === 'packing'
+          ? 'Menyusun file .ZIP (' + ar.zipDone + ' foto)...'
+          : ('Mengunduh ' + ar.zipDone + ' / ' + ar.zipTotal + ' foto...' + (ar.zipFailed > 0 ? (' (' + ar.zipFailed + ' dilewati)') : '')));
+
+    var progressHtml = ar.zipping
+      ? '<div id="r2-zip-progress-box" class="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-2">' +
+          '<div class="flex items-center justify-between gap-2 text-xs">' +
+            '<span id="r2-zip-status-txt" class="font-bold text-[#0F2942] dark:text-blue-100 tabular-nums">' + esc(zipLabel) + '</span>' +
+            '<div class="flex items-center gap-2 shrink-0">' +
+              '<span id="r2-zip-pct-txt" class="font-mono font-extrabold tabular-nums text-[#1D5BD6] dark:text-blue-300">' + zipPct + '%</span>' +
+              '<button type="button" onclick="window._hrSettingsCancelZip()" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/40 hover:bg-rose-50">Batal</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">' +
+            '<div id="r2-zip-bar" class="h-full bg-[#1D5BD6] transition-all duration-150" style="width:' + zipPct + '%"></div>' +
+          '</div>' +
+        '</div>'
+      : '';
+
+    var canDownload = totalFiles > 0 && !busy;
+    var canDelete = isSuperAdmin && totalFiles > 0 && !busy;
+
+    return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">' +
+      '<div>' +
+        '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Manajemen Arsip &amp; Backup Foto (Cloudflare R2)</h3>' +
+        '<p class="text-xs text-slate-500 mt-0.5">Cek pemakaian kuota foto tenant Anda, unduh arsip rapi dalam format <code>.ZIP</code> per bulan/kategori, dan bersihkan arsip lama setelah di-backup.</p>' +
+      '</div>' +
+
+      '<div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Bulan</label>' +
+          '<select id="r2-ar-month" onchange="window._hrSettingsSetArchiveFilter(\'month\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + monthOpts + '</select>' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Tahun</label>' +
+          '<select id="r2-ar-year" onchange="window._hrSettingsSetArchiveFilter(\'year\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + yearOpts + '</select>' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Kategori</label>' +
+          '<select id="r2-ar-cat" onchange="window._hrSettingsSetArchiveFilter(\'category\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + catOpts + '</select>' +
+        '</div>' +
+        '<div>' +
+          '<button type="button" id="btn-r2-check" onclick="window._hrSettingsCheckArchive()" ' + (busy ? 'disabled' : '') + ' class="w-full px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#1D5BD6] disabled:opacity-50 text-white transition-colors">' +
+            (ar.loading ? 'Memeriksa...' : 'Cek Arsip') +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+
+      summaryHtml +
+      progressHtml +
+
+      '<div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" id="btn-r2-zip" onclick="window._hrSettingsDownloadZip()" ' + (canDownload ? '' : 'disabled') + ' class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 text-white shadow-sm transition-colors">' +
+          'Download Arsip (.ZIP)' + (totalFiles > 0 ? (' (' + totalFiles.toLocaleString('id-ID') + ')') : '') +
+        '</button>' +
+        (isSuperAdmin
+          ? '<button type="button" id="btn-r2-delete" onclick="window._hrSettingsOpenDeleteArchiveModal()" ' + (canDelete ? '' : 'disabled') + ' class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-600 dark:hover:text-white border border-rose-200 dark:border-rose-500/40 disabled:opacity-45 disabled:pointer-events-none transition-colors">' +
+              'Bersihkan Arsip Terpilih' +
+            '</button>'
+          : '<span class="text-[11px] text-slate-400">Hapus arsip hanya tersedia untuk Super Admin.</span>') +
+      '</div>' +
+    '</div>';
+  }
+
+  function getAdminAccessToken() {
+    if (typeof sb === 'undefined' || !sb || !sb.auth || typeof sb.auth.getSession !== 'function') {
+      return Promise.reject(new Error('Sesi Supabase tidak tersedia.'));
+    }
+    return sb.auth.getSession().then(function(res) {
+      var token = (res && res.data && res.data.session && res.data.session.access_token) ? res.data.session.access_token : '';
+      if (!token) throw new Error('Sesi login admin sudah berakhir. Silakan login ulang.');
+      return token;
+    });
+  }
+
+  function loadJsZipLazy() {
+    if (typeof window.JSZip !== 'undefined') return Promise.resolve(window.JSZip);
+    if (jsZipLoaderPromise) return jsZipLoaderPromise;
+    jsZipLoaderPromise = new Promise(function(resolve, reject) {
+      var script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
+      script.async = true;
+      script.onload = function() {
+        if (typeof window.JSZip !== 'undefined') resolve(window.JSZip);
+        else { jsZipLoaderPromise = null; reject(new Error('Library JSZip tidak ditemukan setelah dimuat.')); }
+      };
+      script.onerror = function() {
+        jsZipLoaderPromise = null;
+        reject(new Error('Gagal mengunduh library JSZip dari CDN. Periksa koneksi internet Anda.'));
+      };
+      document.head.appendChild(script);
+    });
+    return jsZipLoaderPromise;
+  }
+
+  function updateArchiveZipProgressUI() {
+    var ar = setState.archive;
+    var pct = ar.zipTotal > 0 ? Math.min(100, Math.round((ar.zipDone / ar.zipTotal) * 100)) : 0;
+    var statusEl = document.getElementById('r2-zip-status-txt');
+    var pctEl = document.getElementById('r2-zip-pct-txt');
+    var barEl = document.getElementById('r2-zip-bar');
+    if (statusEl) {
+      statusEl.textContent = ar.zipPhase === 'loading_lib'
+        ? 'Memuat modul kompresi JSZip...'
+        : (ar.zipPhase === 'packing'
+            ? 'Menyusun file .ZIP (' + ar.zipDone + ' foto)...'
+            : ('Mengunduh ' + ar.zipDone + ' / ' + ar.zipTotal + ' foto...' + (ar.zipFailed > 0 ? (' (' + ar.zipFailed + ' dilewati)') : '')));
+    }
+    if (pctEl) pctEl.textContent = pct + '%';
+    if (barEl) barEl.style.width = pct + '%';
+  }
+
+  window._hrSettingsSetArchiveFilter = function(field, val) {
+    if (!setState.archive) return;
+    if (field === 'month' || field === 'year' || field === 'category') {
+      setState.archive[field] = val;
+      // Kosongkan hasil lama agar tidak terjadi salah hapus terhadap filter yang berbeda
+      setState.archive.result = null;
+      setState.archive.resultFilter = null;
+      setState.archive.error = '';
+      renderSettingsPage();
+    }
+  };
+
+  window._hrSettingsCheckArchive = function() {
+    if (!activeCompany || !activeCompany.id) return;
+    var ar = setState.archive;
+    if (ar.loading || ar.zipping || ar.deleting) return;
+
+    ar.loading = true;
+    ar.error = '';
+    var reqFilter = {
+      company_id: activeCompany.id,
+      category: ar.category || 'all',
+      year: ar.year || '',
+      month: ar.month || ''
+    };
+    renderSettingsPage();
+
+    getAdminAccessToken().then(function(token) {
+      return fetch('/api/storage-list', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token
+        },
+        body: JSON.stringify(reqFilter)
+      }).then(function(resp) {
+        return resp.json().catch(function() { return {}; }).then(function(body) {
+          if (!resp.ok || !body || !body.ok) {
+            throw new Error((body && body.message) || ('Gagal memeriksa arsip (HTTP ' + resp.status + ').'));
+          }
+          return body;
+        });
+      });
+    }).then(function(data) {
+      ar.loading = false;
+      ar.result = data;
+      ar.resultFilter = reqFilter;
+      ar.error = '';
+      renderSettingsPage();
+    }).catch(function(err) {
+      ar.loading = false;
+      ar.result = null;
+      ar.resultFilter = null;
+      ar.error = (err && err.message) ? err.message : 'Gagal menghubungi endpoint /api/storage-list.';
+      renderSettingsPage();
+    });
+  };
+
+  window._hrSettingsCancelZip = function() {
+    var ar = setState.archive;
+    if (!ar.zipping) return;
+    ar.zipCancelRequested = true;
+    activeZipControllers.forEach(function(c) {
+      try { c.abort(); } catch (e) {}
+    });
+    activeZipControllers = [];
+  };
+
+  window._hrSettingsDownloadZip = function() {
+    var ar = setState.archive;
+    var res = ar.result;
+    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category };
+    if (!res || !Array.isArray(res.files) || res.files.length === 0) return;
+    if (ar.zipping || ar.loading || ar.deleting) return;
+
+    if (res.total_files > 1500) {
+      var okLarge = confirm(
+        'Terdapat ' + res.total_files.toLocaleString('id-ID') + ' foto (' + formatArchiveBytes(res.total_bytes) + ').\n\n' +
+        'Mengunduh lebih dari 1.500 foto sekaligus lewat browser bisa terasa berat. Disarankan memfilter per kategori atau bulan terlebih dahulu (atau gunakan aplikasi S3 seperti Cyberduck/WinSCP untuk backup massal).\n\n' +
+        'Tetap lanjutkan download .ZIP sekarang?'
+      );
+      if (!okLarge) return;
+    }
+
+    ar.zipping = true;
+    ar.zipCancelRequested = false;
+    ar.zipDone = 0;
+    ar.zipTotal = res.files.length;
+    ar.zipFailed = 0;
+    ar.zipPhase = 'loading_lib';
+    activeZipControllers = [];
+    renderSettingsPage();
+
+    loadJsZipLazy().then(function(JSZipCtor) {
+      if (ar.zipCancelRequested) throw new Error('CANCELLED');
+      ar.zipPhase = 'fetching';
+      updateArchiveZipProgressUI();
+
+      var zip = new JSZipCtor();
+      var files = res.files;
+      var cursorIdx = 0;
+      var concurrency = Math.min(6, files.length);
+
+      function workerNext() {
+        if (ar.zipCancelRequested) return Promise.resolve();
+        var idx = cursorIdx++;
+        if (idx >= files.length) return Promise.resolve();
+
+        var item = files[idx];
+        var key = String(item.key || '');
+        var parts = key.split('/');
+        var cat = parts[1] || 'lainnya';
+        var yyyy = parts[2] || '0000';
+        var mm = parts[3] || '00';
+        var filename = parts.slice(4).join('_') || ('foto_' + (idx + 1) + '.jpg');
+        var zipPath = cat + '/' + yyyy + '-' + mm + '/' + filename;
+
+        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        if (ctrl) activeZipControllers.push(ctrl);
+
+        return fetch('/api/photo?key=' + encodeURIComponent(key), {
+          method: 'GET',
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function(resp) {
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          return resp.arrayBuffer();
+        }).then(function(buf) {
+          if (!ar.zipCancelRequested) {
+            zip.file(zipPath, buf);
+          }
+        }).catch(function() {
+          if (!ar.zipCancelRequested) ar.zipFailed++;
+        }).then(function() {
+          if (ctrl) {
+            var pos = activeZipControllers.indexOf(ctrl);
+            if (pos !== -1) activeZipControllers.splice(pos, 1);
+          }
+          if (!ar.zipCancelRequested) {
+            ar.zipDone++;
+            updateArchiveZipProgressUI();
+            return workerNext();
+          }
+        });
+      }
+
+      var pool = [];
+      for (var w = 0; w < concurrency; w++) {
+        pool.push(workerNext());
+      }
+      return Promise.all(pool).then(function() {
+        if (ar.zipCancelRequested) throw new Error('CANCELLED');
+        ar.zipPhase = 'packing';
+        updateArchiveZipProgressUI();
+        return zip.generateAsync({ type: 'blob', compression: 'STORE' });
+      });
+    }).then(function(blob) {
+      if (ar.zipCancelRequested) throw new Error('CANCELLED');
+      var slug = res.company_slug || (activeCompany && activeCompany.slug) || 'tenant';
+      var periodTag = (rf.year && rf.month)
+        ? (rf.year + '-' + rf.month)
+        : (rf.year ? (rf.year + '-ALL') : (rf.month ? ('ALL-' + rf.month) : 'ALL'));
+      var catTag = rf.category || 'all';
+      var zipName = 'Arsip_R2_' + slug + '_' + periodTag + '_' + catTag + '.zip';
+
+      var objUrl = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = objUrl;
+      a.download = zipName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function() {
+        try { document.body.removeChild(a); } catch (e) {}
+        try { URL.revokeObjectURL(objUrl); } catch (e) {}
+      }, 5000);
+
+      var okCount = Math.max(0, ar.zipDone - ar.zipFailed);
+      var failCount = ar.zipFailed;
+      ar.zipping = false;
+      ar.zipPhase = '';
+      activeZipControllers = [];
+      renderSettingsPage();
+
+      if (typeof window.hrLogAudit === 'function') {
+        window.hrLogAudit('PENGATURAN', 'DOWNLOAD_R2_ARCHIVE', zipName, {
+          company_slug: slug,
+          category: catTag,
+          year: rf.year || 'ALL',
+          month: rf.month || 'ALL',
+          downloaded_files: okCount,
+          failed_files: failCount,
+          total_bytes: res.total_bytes || 0
+        });
+      }
+      showToast('Arsip .ZIP siap diunduh (' + okCount.toLocaleString('id-ID') + ' foto' + (failCount > 0 ? (', ' + failCount + ' dilewati') : '') + ')');
+    }).catch(function(err) {
+      var cancelled = ar.zipCancelRequested || (err && err.message === 'CANCELLED');
+      ar.zipping = false;
+      ar.zipCancelRequested = false;
+      ar.zipPhase = '';
+      activeZipControllers = [];
+      renderSettingsPage();
+      if (cancelled) {
+        showToast('Unduhan arsip .ZIP dibatalkan');
+      } else {
+        showToast((err && err.message) ? err.message : 'Gagal menyusun file arsip .ZIP.', true);
+      }
+    });
+  };
+
+  window._hrSettingsOpenDeleteArchiveModal = function() {
+    if (!window.HR_ACCESS || window.HR_ACCESS.is_super_admin !== true) {
+      showToast('Akses ditolak: hanya Super Admin yang dapat menghapus arsip.', true);
+      return;
+    }
+    var ar = setState.archive;
+    var res = ar.result;
+    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category };
+    if (!res || !Array.isArray(res.files) || res.files.length === 0) return;
+
+    var periodTxt = getArchivePeriodLabel(rf.year, rf.month);
+    var catTxt = getArchiveCatLabel(rf.category || 'all');
+
+    openModal(
+      '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+        '<div>' +
+          '<h3 class="text-base font-extrabold text-rose-700 dark:text-rose-400">Konfirmasi Hapus Arsip Cloudflare R2</h3>' +
+          '<p class="text-xs text-slate-500 mt-0.5">Tindakan ini menghapus file foto secara permanen dari bucket R2.</p>' +
+        '</div>' +
+        '<button type="button" onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
+      '</div>' +
+      '<div class="space-y-4">' +
+        '<div class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/40 text-xs text-rose-800 dark:text-rose-200 leading-relaxed space-y-1">' +
+          '<div class="font-extrabold">PERINGATAN PENTING — PASTIKAN BACKUP .ZIP SUDAH DIUNDUH!</div>' +
+          '<div>Pastikan Anda telah mengunduh dan memeriksa isi file <b>.ZIP</b> arsip di komputer/penyimpanan lokal sebelum menghapus. File foto yang dihapus dari Cloudflare R2 <b>tidak dapat dikembalikan</b>.</div>' +
+        '</div>' +
+        '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Folder Tenant:</span><b class="font-mono text-[#0F2942] dark:text-white">' + esc(res.company_slug || '-') + '/</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Arsip:</span><b class="text-[#0F2942] dark:text-white">' + esc(periodTxt) + '</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Kategori:</span><b class="text-[#0F2942] dark:text-white">' + esc(catTxt) + '</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Jumlah File Dihapus:</span><b class="font-mono tabular-nums text-rose-700 dark:text-rose-400">' + Number(res.total_files || 0).toLocaleString('id-ID') + ' foto (' + esc(formatArchiveBytes(res.total_bytes || 0)) + ')</b></div>' +
+        '</div>' +
+        '<form onsubmit="window._hrSettingsConfirmDeleteArchive(event)" class="space-y-3">' +
+          '<div>' +
+            '<label for="r2-del-confirm-input" class="' + LBL_CLS + '">Ketik kata <code class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">HAPUS</code> untuk mengonfirmasi:</label>' +
+            '<input id="r2-del-confirm-input" type="text" autocomplete="off" placeholder="Ketik HAPUS" oninput="window._hrSettingsOnDeleteInput(this.value)" class="' + INP_CLS + ' font-mono uppercase tracking-wider" />' +
+          '</div>' +
+          '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+            '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
+            '<button type="submit" id="btn-r2-del-confirm" disabled class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 text-white transition-colors">Hapus Permanen</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>'
+    );
+  };
+
+  window._hrSettingsOnDeleteInput = function(val) {
+    var btn = document.getElementById('btn-r2-del-confirm');
+    if (btn) btn.disabled = (String(val || '').trim().toUpperCase() !== 'HAPUS');
+  };
+
+  window._hrSettingsConfirmDeleteArchive = function(ev) {
+    ev.preventDefault();
+    if (!window.HR_ACCESS || window.HR_ACCESS.is_super_admin !== true) {
+      showToast('Akses ditolak: hanya Super Admin yang dapat menghapus arsip.', true);
+      return;
+    }
+    var inp = document.getElementById('r2-del-confirm-input');
+    if (!inp || String(inp.value || '').trim().toUpperCase() !== 'HAPUS') {
+      showToast('Ketik HAPUS dengan benar untuk melanjutkan.', true);
+      return;
+    }
+
+    var ar = setState.archive;
+    var res = ar.result;
+    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category };
+    if (!activeCompany || !res || !Array.isArray(res.files) || res.files.length === 0) return;
+
+    var keys = res.files.map(function(f) { return f.key; });
+    var btn = document.getElementById('btn-r2-del-confirm');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menghapus...'; }
+    ar.deleting = true;
+
+    getAdminAccessToken().then(function(token) {
+      return fetch('/api/storage-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token
+        },
+        body: JSON.stringify({
+          company_id: activeCompany.id,
+          keys: keys
+        })
+      }).then(function(resp) {
+        return resp.json().catch(function() { return {}; }).then(function(body) {
+          if (!resp.ok || !body || !body.ok) {
+            throw new Error((body && body.message) || ('Gagal menghapus arsip (HTTP ' + resp.status + ').'));
+          }
+          return body;
+        });
+      });
+    }).then(function(delRes) {
+      ar.deleting = false;
+      closeModal();
+      var delCnt = Number(delRes.deleted_count) || keys.length;
+      if (typeof window.hrLogAudit === 'function') {
+        window.hrLogAudit('PENGATURAN', 'DELETE_R2_ARCHIVE', 'Pembersihan Arsip R2 (' + getArchivePeriodLabel(rf.year, rf.month) + ')', {
+          company_slug: delRes.company_slug || res.company_slug || '',
+          category: rf.category || 'all',
+          year: rf.year || 'ALL',
+          month: rf.month || 'ALL',
+          deleted_count: delCnt,
+          freed_bytes: res.total_bytes || 0
+        });
+      }
+      showToast('Berhasil menghapus ' + delCnt.toLocaleString('id-ID') + ' file arsip dari Cloudflare R2');
+      ar.result = null;
+      ar.resultFilter = null;
+      window._hrSettingsCheckArchive();
+    }).catch(function(err) {
+      ar.deleting = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Hapus Permanen'; }
+      showToast((err && err.message) ? err.message : 'Gagal menghapus arsip R2.', true);
+    });
+  };
 
   window._hrSettingsSelectProvider = function(prov) {
     if (prov !== 'cloudflare_r2' && prov !== 'google_apps_script') return;
