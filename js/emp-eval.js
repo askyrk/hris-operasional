@@ -440,7 +440,7 @@
         renderKorlapPanel();
       }
       return d;
-    });
+    }).catch(function() { return null; });
   }
 
   function fetchMemberTasks(prefetched) {
@@ -469,7 +469,7 @@
         renderMemberFeedbackCard();
       }
       return d;
-    });
+    }).catch(function() { return null; });
   }
 
   // ===== HANDLER GLOBAL =====
