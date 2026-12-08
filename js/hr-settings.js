@@ -124,6 +124,12 @@
     { val: 'saran_publik', label: 'Saran Publik' }
   ];
 
+  var ARCHIVE_LAYOUTS = [
+    { val: 'lokasi_kategori', label: 'Per Lokasi → Kategori' },
+    { val: 'lokasi_tanggal',  label: 'Per Lokasi → Tanggal' },
+    { val: 'kategori_lokasi', label: 'Per Kategori → Lokasi' }
+  ];
+
   var jsZipLoaderPromise = null;
   var activeZipControllers = [];
 
@@ -144,8 +150,12 @@
       month: defaultYm.month,
       year: defaultYm.year,
       category: 'all',
+      locationId: '',
+      layout: 'lokasi_kategori',
       loading: false,
       error: '',
+      rawResult: null,
+      metadataMap: null,
       result: null,
       resultFilter: null,
       zipping: false,
@@ -1151,6 +1161,490 @@
     return 'Seluruh Periode';
   }
 
+  function getAllowedArchiveLocations() {
+    var locs = (typeof hrCache !== 'undefined' && hrCache && Array.isArray(hrCache.locations)) ? hrCache.locations : [];
+    var allowedIds = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
+    if (Array.isArray(allowedIds) && allowedIds.length > 0) {
+      return locs.filter(function(l) { return allowedIds.indexOf(l.id) !== -1; });
+    }
+    return locs;
+  }
+
+  function getArchiveLocationName(locId) {
+    if (!locId) return 'Semua Lokasi';
+    var locs = getAllowedArchiveLocations();
+    for (var i = 0; i < locs.length; i++) {
+      if (locs[i].id === locId) return locs[i].nama_lokasi || 'Lokasi';
+    }
+    var allLocs = (typeof hrCache !== 'undefined' && hrCache && Array.isArray(hrCache.locations)) ? hrCache.locations : [];
+    for (var j = 0; j < allLocs.length; j++) {
+      if (allLocs[j].id === locId) return allLocs[j].nama_lokasi || 'Lokasi';
+    }
+    return 'Lokasi Terpilih';
+  }
+
+  function sanitizePathSegment(str, maxLen) {
+    var limit = maxLen || 60;
+    var s = String(str == null ? '' : str)
+      .trim()
+      .replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^[_\.]+|[_\.]+$/g, '');
+    if (s.length > limit) {
+      s = s.slice(0, limit).replace(/[_\.]+$/g, '');
+    }
+    return s || 'Tanpa_Nama';
+  }
+  window._hrSettingsSanitizePathSegment = sanitizePathSegment;
+
+  function extractR2KeyFromUrl(url) {
+    var raw = String(url || '').trim();
+    if (!raw || raw.indexOf('/api/photo') === -1) return '';
+    var m = raw.match(/[?&]key=([^&#]+)/i);
+    if (!m || !m[1]) return '';
+    try {
+      return decodeURIComponent(m[1].replace(/\+/g, '%20')).trim();
+    } catch (e) {
+      return m[1].trim();
+    }
+  }
+  window._hrSettingsExtractR2Key = extractR2KeyFromUrl;
+
+  function formatTimeCompactWIB(iso) {
+    if (!iso) return '';
+    try {
+      var hhmm = (typeof getHHMMWIB === 'function')
+        ? getHHMMWIB(iso)
+        : new Date(new Date(iso).getTime() + 7 * 3600 * 1000).toISOString().slice(11, 16);
+      return String(hhmm || '').replace(/:/g, '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function formatDateSafeWIB(isoOrYmd) {
+    if (!isoOrYmd) return '';
+    var s = String(isoOrYmd).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    try {
+      return (typeof getDateWIB === 'function')
+        ? getDateWIB(s)
+        : new Date(new Date(s).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+    } catch (e) {
+      return s.slice(0, 10);
+    }
+  }
+
+  function formatRequestJenisLabel(jenis) {
+    var j = String(jenis || '').trim().toUpperCase();
+    var map = {
+      SAKIT: 'Sakit',
+      IZIN: 'Izin',
+      CUTI: 'Cuti',
+      DINAS_LUAR: 'DL',
+      DL: 'DL',
+      LUPA_MASUK: 'Lupa_Masuk',
+      LUPA_PULANG: 'Lupa_Pulang'
+    };
+    return map[j] || (j ? j.charAt(0) + j.slice(1).toLowerCase() : 'Pengajuan');
+  }
+
+  function shiftYmd(ymd, deltaDays) {
+    if (typeof addDaysStr === 'function') return addDaysStr(ymd, deltaDays);
+    var p = ymd.split('-');
+    return new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10) + deltaDays)).toISOString().slice(0, 10);
+  }
+
+  function computeMetadataDateBounds(year, month) {
+    if (!year) return null;
+    var y = parseInt(year, 10);
+    if (isNaN(y)) return null;
+    var startYmd, endYmd;
+    if (month) {
+      var m = parseInt(month, 10);
+      var lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      startYmd = year + '-' + String(m).padStart(2, '0') + '-01';
+      endYmd = year + '-' + String(m).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
+    } else {
+      startYmd = year + '-01-01';
+      endYmd = year + '-12-31';
+    }
+    // Padding ±7 hari untuk shift lewat tengah malam / pengajuan lintas batas bulan
+    var padStart = shiftYmd(startYmd, -7);
+    var padEnd = shiftYmd(endYmd, 7);
+    return {
+      startDate: padStart,
+      endDate: padEnd,
+      startIso: padStart + 'T00:00:00+07:00',
+      endIso: padEnd + 'T23:59:59+07:00'
+    };
+  }
+
+  function safeSupabaseRows(promise) {
+    return Promise.resolve(promise).then(function(r) {
+      return (r && !r.error && Array.isArray(r.data)) ? r.data : [];
+    }).catch(function() {
+      return [];
+    });
+  }
+
+  function buildR2PhotoMetadataMap(companyId, year, month) {
+    var metaMap = new Map();
+    if (!companyId || typeof sb === 'undefined' || !sb || typeof sb.from !== 'function') {
+      return Promise.resolve(metaMap);
+    }
+
+    var bounds = computeMetadataDateBounds(year, month);
+
+    var qLocs = sb.from('hris_locations').select('id, nama_lokasi, kota').eq('company_id', companyId);
+    var qEmps = sb.from('hris_employees').select('id, nama_lengkap, location_id').eq('company_id', companyId);
+
+    var qAtt = sb.from('hris_attendance')
+      .select('employee_id, location_id, tanggal, jam_masuk, jam_pulang, foto_masuk_url, foto_pulang_url')
+      .eq('company_id', companyId)
+      .or('foto_masuk_url.not.is.null,foto_pulang_url.not.is.null');
+    if (bounds) qAtt = qAtt.gte('tanggal', bounds.startDate).lte('tanggal', bounds.endDate);
+
+    var qReq = sb.from('hris_requests').select('*').eq('company_id', companyId);
+    if (bounds) qReq = qReq.gte('tanggal', bounds.startDate).lte('tanggal', bounds.endDate);
+
+    var qInc = sb.from('os_incidents').select('*').eq('company_id', companyId);
+    if (bounds) qInc = qInc.gte('incident_date', bounds.startDate).lte('incident_date', bounds.endDate);
+
+    var qEval = sb.from('os_evaluations').select('*').eq('company_id', companyId);
+    if (bounds) qEval = qEval.gte('created_at', bounds.startIso).lte('created_at', bounds.endIso);
+
+    var qFb = sb.from('os_public_feedback').select('*').eq('company_id', companyId);
+    if (bounds) qFb = qFb.gte('created_at', bounds.startIso).lte('created_at', bounds.endIso);
+
+    return Promise.all([
+      safeSupabaseRows(qLocs),
+      safeSupabaseRows(qEmps),
+      safeSupabaseRows(qAtt),
+      safeSupabaseRows(qReq),
+      safeSupabaseRows(qInc),
+      safeSupabaseRows(qEval),
+      safeSupabaseRows(qFb)
+    ]).then(function(results) {
+      var locs = results[0];
+      var emps = results[1];
+      var atts = results[2];
+      var reqs = results[3];
+      var incs = results[4];
+      var evals = results[5];
+      var fbs = results[6];
+
+      var locMap = {};
+      if ((!locs || !locs.length) && typeof hrCache !== 'undefined' && hrCache && Array.isArray(hrCache.locations)) {
+        locs = hrCache.locations;
+      }
+      (locs || []).forEach(function(l) {
+        if (l && l.id) locMap[l.id] = l.nama_lokasi || 'Lokasi';
+      });
+
+      var empMap = {};
+      (emps || []).forEach(function(e) {
+        if (e && e.id) empMap[e.id] = { nama: e.nama_lengkap || 'Karyawan', location_id: e.location_id || '' };
+      });
+
+      function putMeta(url, info) {
+        var key = extractR2KeyFromUrl(url);
+        if (!key) return;
+        metaMap.set(key, info);
+      }
+
+      // 1. Presensi (hris_attendance)
+      atts.forEach(function(row) {
+        var emp = empMap[row.employee_id] || {};
+        var locId = row.location_id || emp.location_id || '';
+        var locName = locMap[locId] || 'Tanpa_Lokasi';
+        var empName = emp.nama || 'Karyawan';
+        var fotoIn = row.foto_masuk_url || row.foto_masuk || '';
+        var fotoOut = row.foto_pulang_url || row.foto_pulang || '';
+        var tIn = row.jam_masuk || row.waktu_masuk || '';
+        var tOut = row.jam_pulang || row.waktu_pulang || '';
+        var dateIn = row.tanggal || formatDateSafeWIB(tIn);
+        var dateOut = row.tanggal || formatDateSafeWIB(tOut);
+
+        if (fotoIn) {
+          var hhIn = formatTimeCompactWIB(tIn);
+          putMeta(fotoIn, {
+            location_id: locId,
+            location_name: locName,
+            employee_name: empName,
+            date_str: dateIn,
+            label: hhIn ? ('MASUK_' + hhIn) : 'MASUK',
+            category_label: 'Presensi'
+          });
+        }
+        if (fotoOut) {
+          var hhOut = formatTimeCompactWIB(tOut);
+          putMeta(fotoOut, {
+            location_id: locId,
+            location_name: locName,
+            employee_name: empName,
+            date_str: dateOut,
+            label: hhOut ? ('PULANG_' + hhOut) : 'PULANG',
+            category_label: 'Presensi'
+          });
+        }
+      });
+
+      // 2. Pengajuan (hris_requests)
+      reqs.forEach(function(row) {
+        var foto = row.foto_bukti_url || row.foto_url || '';
+        if (!foto) return;
+        var emp = empMap[row.employee_id] || {};
+        var locId = row.location_id || emp.location_id || '';
+        putMeta(foto, {
+          location_id: locId,
+          location_name: locMap[locId] || 'Tanpa_Lokasi',
+          employee_name: emp.nama || 'Karyawan',
+          date_str: row.tanggal || row.tanggal_mulai || formatDateSafeWIB(row.created_at),
+          label: formatRequestJenisLabel(row.jenis),
+          category_label: 'Pengajuan'
+        });
+      });
+
+      // 3. Log Insiden (os_incidents)
+      incs.forEach(function(row) {
+        var emp = empMap[row.employee_id] || {};
+        var locId = row.location_id || emp.location_id || '';
+        var locName = locMap[locId] || 'Tanpa_Lokasi';
+        var empName = emp.nama || 'Karyawan';
+        var catCode = String(row.category || 'INSIDEN').trim();
+        var dStr = row.incident_date || formatDateSafeWIB(row.created_at);
+        if (row.photo_url) {
+          putMeta(row.photo_url, {
+            location_id: locId,
+            location_name: locName,
+            employee_name: empName,
+            date_str: dStr,
+            label: catCode + '_bukti',
+            category_label: 'Insiden'
+          });
+        }
+        if (row.resolution_photo_url) {
+          putMeta(row.resolution_photo_url, {
+            location_id: locId,
+            location_name: locName,
+            employee_name: empName,
+            date_str: dStr,
+            label: catCode + '_tindaklanjut',
+            category_label: 'Insiden'
+          });
+        }
+      });
+
+      // 4. Evaluasi Korlap & Pejabat (os_evaluations)
+      evals.forEach(function(row) {
+        if (!row.photo_url) return;
+        var emp = empMap[row.employee_id] || {};
+        var locId = row.location_id || emp.location_id || '';
+        var evType = String(row.evaluator_type || '').toUpperCase();
+        var lbl = evType === 'PEJABAT' ? 'Eval_Pejabat' : 'Eval_Korlap';
+        putMeta(row.photo_url, {
+          location_id: locId,
+          location_name: locMap[locId] || 'Tanpa_Lokasi',
+          employee_name: emp.nama || 'Karyawan',
+          date_str: formatDateSafeWIB(row.submitted_at || row.created_at),
+          label: lbl,
+          category_label: 'Evaluasi'
+        });
+      });
+
+      // 5. Saran Publik (os_public_feedback)
+      fbs.forEach(function(row) {
+        if (!row.photo_url) return;
+        var locId = row.location_id || '';
+        var area = String(row.service_area || 'Layanan').trim();
+        var rating = Number(row.rating) || 0;
+        putMeta(row.photo_url, {
+          location_id: locId,
+          location_name: locMap[locId] || 'Tanpa_Lokasi',
+          employee_name: String(row.employee_name_hint || '').trim() || area,
+          date_str: formatDateSafeWIB(row.created_at),
+          label: area + '_Bintang' + rating,
+          category_label: 'Saran_Publik'
+        });
+      });
+
+      return metaMap;
+    });
+  }
+  window._hrSettingsBuildR2PhotoMetadataMap = buildR2PhotoMetadataMap;
+
+  function applyArchiveLocationFilter(rawData, metadataMap, locationId) {
+    if (!rawData) return null;
+    var allFiles = Array.isArray(rawData.files) ? rawData.files : [];
+    var allowedIds = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
+    var hasScopeRestriction = Array.isArray(allowedIds) && allowedIds.length > 0;
+    var filterLocId = String(locationId || '').trim();
+
+    var byCat = {
+      presensi: { count: 0, bytes: 0 },
+      pengajuan: { count: 0, bytes: 0 },
+      insiden: { count: 0, bytes: 0 },
+      evaluasi: { count: 0, bytes: 0 },
+      saran_publik: { count: 0, bytes: 0 }
+    };
+    var filteredFiles = [];
+    var totalBytes = 0;
+    var matchedCount = 0;
+    var unmatchedCount = 0;
+
+    allFiles.forEach(function(f) {
+      var key = String((f && f.key) || '');
+      var meta = (metadataMap && typeof metadataMap.get === 'function') ? metadataMap.get(key) : null;
+
+      if (filterLocId) {
+        if (!meta || meta.location_id !== filterLocId) return;
+      } else if (hasScopeRestriction) {
+        if (!meta || allowedIds.indexOf(meta.location_id) === -1) return;
+      }
+
+      if (meta) matchedCount++;
+      else unmatchedCount++;
+
+      var parts = key.split('/');
+      var cat = parts[1] || 'presensi';
+      var sz = Number(f.size) || 0;
+      totalBytes += sz;
+      if (!byCat[cat]) byCat[cat] = { count: 0, bytes: 0 };
+      byCat[cat].count++;
+      byCat[cat].bytes += sz;
+      filteredFiles.push(f);
+    });
+
+    return {
+      ok: true,
+      company_slug: rawData.company_slug || '',
+      total_files: filteredFiles.length,
+      total_bytes: totalBytes,
+      truncated: !!rawData.truncated,
+      by_category: byCat,
+      files: filteredFiles,
+      matched_count: matchedCount,
+      unmatched_count: unmatchedCount,
+      location_id: filterLocId,
+      location_name: getArchiveLocationName(filterLocId)
+    };
+  }
+
+  function buildArchiveZipPlan(files, metadataMap, layout) {
+    var mode = (layout === 'lokasi_tanggal' || layout === 'kategori_lokasi') ? layout : 'lokasi_kategori';
+    var usedPaths = {}; // lowercase path -> true (anti-tabrakan Windows case-insensitive)
+
+    function ensureUniquePath(candidatePath) {
+      var low = candidatePath.toLowerCase();
+      if (!usedPaths[low]) {
+        usedPaths[low] = true;
+        return candidatePath;
+      }
+      var dotIdx = candidatePath.lastIndexOf('.');
+      var slashIdx = candidatePath.lastIndexOf('/');
+      var stem = (dotIdx > slashIdx) ? candidatePath.slice(0, dotIdx) : candidatePath;
+      var ext = (dotIdx > slashIdx) ? candidatePath.slice(dotIdx) : '';
+      var seq = 2;
+      while (usedPaths[(stem + '_' + seq + ext).toLowerCase()]) {
+        seq++;
+      }
+      var finalPath = stem + '_' + seq + ext;
+      usedPaths[finalPath.toLowerCase()] = true;
+      return finalPath;
+    }
+
+    return (files || []).map(function(item, idx) {
+      var key = String((item && item.key) || '');
+      var parts = key.split('/');
+      var keyCat = parts[1] || 'lainnya';
+      var keyYyyy = parts[2] || '0000';
+      var keyMm = parts[3] || '00';
+      var origFile = parts.slice(4).join('_') || ('foto_' + (idx + 1) + '.jpg');
+      var extMatch = origFile.match(/\.(jpe?g|png|webp)$/i);
+      var ext = extMatch ? extMatch[0].toLowerCase() : '.jpg';
+
+      var meta = (metadataMap && typeof metadataMap.get === 'function') ? metadataMap.get(key) : null;
+      var rawPath = '';
+      var indexRow = null;
+
+      if (meta) {
+        var datePart = /^\d{4}-\d{2}-\d{2}$/.test(String(meta.date_str || ''))
+          ? String(meta.date_str)
+          : (keyYyyy + '-' + keyMm + '-00');
+        var personPart = sanitizePathSegment(meta.employee_name || 'Tanpa_Nama', 40);
+        var labelPart = sanitizePathSegment(meta.label || meta.category_label || 'Foto', 35);
+        var locDir = sanitizePathSegment(meta.location_name || 'Tanpa_Lokasi', 50);
+        var catDir = sanitizePathSegment(meta.category_label || getArchiveCatLabel(keyCat), 30);
+        var baseFile = datePart + '_' + personPart + '_' + labelPart + ext;
+
+        if (mode === 'lokasi_tanggal') {
+          rawPath = locDir + '/' + datePart + '/' + catDir + '_' + baseFile;
+        } else if (mode === 'kategori_lokasi') {
+          rawPath = catDir + '/' + locDir + '/' + baseFile;
+        } else {
+          rawPath = locDir + '/' + catDir + '/' + baseFile;
+        }
+
+        indexRow = {
+          lokasi: meta.location_name || 'Tanpa Lokasi',
+          kategori: meta.category_label || getArchiveCatLabel(keyCat),
+          tanggal: datePart,
+          personel: meta.employee_name || '-',
+          keterangan: meta.label || '-',
+          path: '',
+          r2_key: key
+        };
+      } else {
+        var origStem = origFile.replace(/\.(jpe?g|png|webp)$/i, '');
+        var safeOrig = sanitizePathSegment(origStem, 60) + ext;
+        rawPath = 'Lainnya_Tanpa_Referensi/' + sanitizePathSegment(keyCat, 30) + '/' + safeOrig;
+        indexRow = {
+          lokasi: 'Tanpa Referensi',
+          kategori: getArchiveCatLabel(keyCat),
+          tanggal: keyYyyy + '-' + keyMm,
+          personel: '-',
+          keterangan: 'File R2 tanpa referensi database',
+          path: '',
+          r2_key: key
+        };
+      }
+
+      var uniquePath = ensureUniquePath(rawPath);
+      indexRow.path = uniquePath;
+      return {
+        item: item,
+        key: key,
+        zipPath: uniquePath,
+        indexRow: indexRow
+      };
+    });
+  }
+  window._hrSettingsBuildArchiveZipPlan = buildArchiveZipPlan;
+
+  function buildArchiveIndexCsv(rows) {
+    function csvCell(v) {
+      return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    }
+    var sorted = (rows || []).slice().sort(function(a, b) {
+      return String(a.path || '').localeCompare(String(b.path || ''));
+    });
+    var lines = ['Lokasi,Kategori,Tanggal,Personel,Keterangan,Path_File_ZIP,R2_Key'];
+    sorted.forEach(function(r) {
+      lines.push([
+        csvCell(r.lokasi),
+        csvCell(r.kategori),
+        csvCell(r.tanggal),
+        csvCell(r.personel),
+        csvCell(r.keterangan),
+        csvCell(r.path),
+        csvCell(r.r2_key)
+      ].join(','));
+    });
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
   function renderArchiveManagerCard() {
     var ar = setState.archive;
     var curYearNum = parseInt(defaultYm.year, 10) || new Date().getFullYear();
@@ -1166,6 +1660,17 @@
 
     var catOpts = ARCHIVE_CATEGORIES.map(function(c) {
       return '<option value="' + c.val + '" ' + (ar.category === c.val ? 'selected' : '') + '>' + esc(c.label) + '</option>';
+    }).join('');
+
+    var allowedLocs = getAllowedArchiveLocations();
+    var locOpts = '<option value="" ' + (ar.locationId === '' ? 'selected' : '') + '>Semua Lokasi</option>' +
+      allowedLocs.map(function(l) {
+        var lbl = l.nama_lokasi + (l.kota ? (' (' + l.kota + ')') : '');
+        return '<option value="' + esc(l.id) + '" ' + (ar.locationId === l.id ? 'selected' : '') + '>' + esc(lbl) + '</option>';
+      }).join('');
+
+    var layoutOpts = ARCHIVE_LAYOUTS.map(function(ly) {
+      return '<option value="' + ly.val + '" ' + (ar.layout === ly.val ? 'selected' : '') + '>' + esc(ly.label) + '</option>';
     }).join('');
 
     var isSuperAdmin = !!(window.HR_ACCESS && window.HR_ACCESS.is_super_admin === true);
@@ -1193,11 +1698,16 @@
         '</span>';
       }).join('');
 
+      var metaFoot = res.location_id
+        ? ('Lokasi: ' + esc(res.location_name || '-'))
+        : ('Terpetakan DB: ' + Number(res.matched_count || 0).toLocaleString('id-ID') + (res.unmatched_count > 0 ? (' • Tanpa referensi: ' + Number(res.unmatched_count).toLocaleString('id-ID')) : ''));
+
       summaryHtml =
         '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
           '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
             '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Jumlah File</div>' +
             '<div class="text-xl font-extrabold font-mono tabular-nums text-[#0F2942] dark:text-white mt-1">' + totalFiles.toLocaleString('id-ID') + ' <span class="text-xs font-sans font-semibold text-slate-500">foto</span></div>' +
+            '<div class="text-[10px] text-slate-500 mt-0.5 truncate">' + metaFoot + '</div>' +
             (res.truncated ? '<div class="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">Maks 10.000 file/cek — persempit filter</div>' : '') +
           '</div>' +
           '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
@@ -1211,14 +1721,14 @@
           '</div>' +
         '</div>';
     } else {
-      summaryHtml = '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 text-center">Pilih filter Bulan, Tahun, dan Kategori lalu klik <b>Cek Arsip</b> untuk melihat jumlah file &amp; total ukuran kuota Cloudflare R2.</div>';
+      summaryHtml = '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/40 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 text-center">Pilih filter Bulan, Tahun, Kategori, dan Lokasi lalu klik <b>Cek Arsip</b> untuk melihat jumlah file, pemetaan lokasi, dan kuota Cloudflare R2.</div>';
     }
 
     var zipPct = ar.zipTotal > 0 ? Math.min(100, Math.round((ar.zipDone / ar.zipTotal) * 100)) : 0;
     var zipLabel = ar.zipPhase === 'loading_lib'
       ? 'Memuat modul kompresi JSZip...'
       : (ar.zipPhase === 'packing'
-          ? 'Menyusun file .ZIP (' + ar.zipDone + ' foto)...'
+          ? 'Menyusun file .ZIP & 00_INDEX_ARSIP.csv (' + ar.zipDone + ' foto)...'
           : ('Mengunduh ' + ar.zipDone + ' / ' + ar.zipTotal + ' foto...' + (ar.zipFailed > 0 ? (' (' + ar.zipFailed + ' dilewati)') : '')));
 
     var progressHtml = ar.zipping
@@ -1242,10 +1752,10 @@
     return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">' +
       '<div>' +
         '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Manajemen Arsip &amp; Backup Foto (Cloudflare R2)</h3>' +
-        '<p class="text-xs text-slate-500 mt-0.5">Cek pemakaian kuota foto tenant Anda, unduh arsip rapi dalam format <code>.ZIP</code> per bulan/kategori, dan bersihkan arsip lama setelah di-backup.</p>' +
+        '<p class="text-xs text-slate-500 mt-0.5">Cek kuota foto tenant, susun subfolder rapi per lokasi/tanggal lengkap dengan <code>00_INDEX_ARSIP.csv</code> di dalam <code>.ZIP</code>, dan bersihkan arsip lama setelah di-backup.</p>' +
       '</div>' +
 
-      '<div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 items-end">' +
         '<div>' +
           '<label class="' + LBL_CLS + '">Bulan</label>' +
           '<select id="r2-ar-month" onchange="window._hrSettingsSetArchiveFilter(\'month\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + monthOpts + '</select>' +
@@ -1257,6 +1767,14 @@
         '<div>' +
           '<label class="' + LBL_CLS + '">Kategori</label>' +
           '<select id="r2-ar-cat" onchange="window._hrSettingsSetArchiveFilter(\'category\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + catOpts + '</select>' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Filter Lokasi</label>' +
+          '<select id="r2-ar-loc" onchange="window._hrSettingsSetArchiveFilter(\'locationId\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + locOpts + '</select>' +
+        '</div>' +
+        '<div>' +
+          '<label class="' + LBL_CLS + '">Susunan Folder ZIP</label>' +
+          '<select id="r2-ar-layout" onchange="window._hrSettingsSetArchiveFilter(\'layout\', this.value)" ' + (busy ? 'disabled' : '') + ' class="' + INP_CLS + '">' + layoutOpts + '</select>' +
         '</div>' +
         '<div>' +
           '<button type="button" id="btn-r2-check" onclick="window._hrSettingsCheckArchive()" ' + (busy ? 'disabled' : '') + ' class="w-full px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#1D5BD6] disabled:opacity-50 text-white transition-colors">' +
@@ -1322,7 +1840,7 @@
       statusEl.textContent = ar.zipPhase === 'loading_lib'
         ? 'Memuat modul kompresi JSZip...'
         : (ar.zipPhase === 'packing'
-            ? 'Menyusun file .ZIP (' + ar.zipDone + ' foto)...'
+            ? 'Menyusun file .ZIP & 00_INDEX_ARSIP.csv (' + ar.zipDone + ' foto)...'
             : ('Mengunduh ' + ar.zipDone + ' / ' + ar.zipTotal + ' foto...' + (ar.zipFailed > 0 ? (' (' + ar.zipFailed + ' dilewati)') : '')));
     }
     if (pctEl) pctEl.textContent = pct + '%';
@@ -1331,9 +1849,27 @@
 
   window._hrSettingsSetArchiveFilter = function(field, val) {
     if (!setState.archive) return;
+    if (field === 'layout') {
+      setState.archive.layout = val || 'lokasi_kategori';
+      renderSettingsPage();
+      return;
+    }
+    if (field === 'locationId') {
+      setState.archive.locationId = val || '';
+      if (setState.archive.rawResult) {
+        setState.archive.result = applyArchiveLocationFilter(setState.archive.rawResult, setState.archive.metadataMap, setState.archive.locationId);
+        if (setState.archive.resultFilter) {
+          setState.archive.resultFilter = Object.assign({}, setState.archive.resultFilter, { location_id: setState.archive.locationId });
+        }
+      }
+      renderSettingsPage();
+      return;
+    }
     if (field === 'month' || field === 'year' || field === 'category') {
       setState.archive[field] = val;
       // Kosongkan hasil lama agar tidak terjadi salah hapus terhadap filter yang berbeda
+      setState.archive.rawResult = null;
+      setState.archive.metadataMap = null;
       setState.archive.result = null;
       setState.archive.resultFilter = null;
       setState.archive.error = '';
@@ -1352,18 +1888,24 @@
       company_id: activeCompany.id,
       category: ar.category || 'all',
       year: ar.year || '',
-      month: ar.month || ''
+      month: ar.month || '',
+      location_id: ar.locationId || ''
     };
     renderSettingsPage();
 
-    getAdminAccessToken().then(function(token) {
+    var r2ListPromise = getAdminAccessToken().then(function(token) {
       return fetch('/api/storage-list', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer ' + token
         },
-        body: JSON.stringify(reqFilter)
+        body: JSON.stringify({
+          company_id: reqFilter.company_id,
+          category: reqFilter.category,
+          year: reqFilter.year,
+          month: reqFilter.month
+        })
       }).then(function(resp) {
         return resp.json().catch(function() { return {}; }).then(function(body) {
           if (!resp.ok || !body || !body.ok) {
@@ -1372,14 +1914,24 @@
           return body;
         });
       });
-    }).then(function(data) {
+    });
+
+    var metaPromise = buildR2PhotoMetadataMap(activeCompany.id, reqFilter.year, reqFilter.month);
+
+    Promise.all([r2ListPromise, metaPromise]).then(function(pair) {
+      var rawData = pair[0];
+      var metaMap = pair[1];
       ar.loading = false;
-      ar.result = data;
+      ar.rawResult = rawData;
+      ar.metadataMap = metaMap;
+      ar.result = applyArchiveLocationFilter(rawData, metaMap, ar.locationId);
       ar.resultFilter = reqFilter;
       ar.error = '';
       renderSettingsPage();
     }).catch(function(err) {
       ar.loading = false;
+      ar.rawResult = null;
+      ar.metadataMap = null;
       ar.result = null;
       ar.resultFilter = null;
       ar.error = (err && err.message) ? err.message : 'Gagal menghubungi endpoint /api/storage-list.';
@@ -1400,23 +1952,26 @@
   window._hrSettingsDownloadZip = function() {
     var ar = setState.archive;
     var res = ar.result;
-    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category };
+    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category, location_id: ar.locationId };
     if (!res || !Array.isArray(res.files) || res.files.length === 0) return;
     if (ar.zipping || ar.loading || ar.deleting) return;
 
     if (res.total_files > 1500) {
       var okLarge = confirm(
         'Terdapat ' + res.total_files.toLocaleString('id-ID') + ' foto (' + formatArchiveBytes(res.total_bytes) + ').\n\n' +
-        'Mengunduh lebih dari 1.500 foto sekaligus lewat browser bisa terasa berat. Disarankan memfilter per kategori atau bulan terlebih dahulu (atau gunakan aplikasi S3 seperti Cyberduck/WinSCP untuk backup massal).\n\n' +
+        'Mengunduh lebih dari 1.500 foto sekaligus lewat browser bisa terasa berat. Disarankan memfilter per lokasi, kategori, atau bulan terlebih dahulu (atau gunakan aplikasi S3 seperti Cyberduck/WinSCP untuk backup massal).\n\n' +
         'Tetap lanjutkan download .ZIP sekarang?'
       );
       if (!okLarge) return;
     }
 
+    var plan = buildArchiveZipPlan(res.files, ar.metadataMap, ar.layout);
+    var downloadedIndexRows = [];
+
     ar.zipping = true;
     ar.zipCancelRequested = false;
     ar.zipDone = 0;
-    ar.zipTotal = res.files.length;
+    ar.zipTotal = plan.length;
     ar.zipFailed = 0;
     ar.zipPhase = 'loading_lib';
     activeZipControllers = [];
@@ -1428,28 +1983,19 @@
       updateArchiveZipProgressUI();
 
       var zip = new JSZipCtor();
-      var files = res.files;
       var cursorIdx = 0;
-      var concurrency = Math.min(6, files.length);
+      var concurrency = Math.min(6, plan.length);
 
       function workerNext() {
         if (ar.zipCancelRequested) return Promise.resolve();
         var idx = cursorIdx++;
-        if (idx >= files.length) return Promise.resolve();
+        if (idx >= plan.length) return Promise.resolve();
 
-        var item = files[idx];
-        var key = String(item.key || '');
-        var parts = key.split('/');
-        var cat = parts[1] || 'lainnya';
-        var yyyy = parts[2] || '0000';
-        var mm = parts[3] || '00';
-        var filename = parts.slice(4).join('_') || ('foto_' + (idx + 1) + '.jpg');
-        var zipPath = cat + '/' + yyyy + '-' + mm + '/' + filename;
-
+        var entry = plan[idx];
         var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
         if (ctrl) activeZipControllers.push(ctrl);
 
-        return fetch('/api/photo?key=' + encodeURIComponent(key), {
+        return fetch('/api/photo?key=' + encodeURIComponent(entry.key), {
           method: 'GET',
           signal: ctrl ? ctrl.signal : undefined
         }).then(function(resp) {
@@ -1457,7 +2003,8 @@
           return resp.arrayBuffer();
         }).then(function(buf) {
           if (!ar.zipCancelRequested) {
-            zip.file(zipPath, buf);
+            zip.file(entry.zipPath, buf);
+            downloadedIndexRows.push(entry.indexRow);
           }
         }).catch(function() {
           if (!ar.zipCancelRequested) ar.zipFailed++;
@@ -1482,16 +2029,21 @@
         if (ar.zipCancelRequested) throw new Error('CANCELLED');
         ar.zipPhase = 'packing';
         updateArchiveZipProgressUI();
+        // Sertakan 00_INDEX_ARSIP.csv di root ZIP agar mudah dicari di Excel / Google Sheets
+        zip.file('00_INDEX_ARSIP.csv', buildArchiveIndexCsv(downloadedIndexRows));
         return zip.generateAsync({ type: 'blob', compression: 'STORE' });
       });
     }).then(function(blob) {
       if (ar.zipCancelRequested) throw new Error('CANCELLED');
-      var slug = res.company_slug || (activeCompany && activeCompany.slug) || 'tenant';
+      var slug = sanitizePathSegment(res.company_slug || (activeCompany && activeCompany.slug) || 'tenant', 40);
       var periodTag = (rf.year && rf.month)
         ? (rf.year + '-' + rf.month)
         : (rf.year ? (rf.year + '-ALL') : (rf.month ? ('ALL-' + rf.month) : 'ALL'));
+      var locTag = res.location_id ? sanitizePathSegment(res.location_name || 'Lokasi', 40) : 'Semua';
       var catTag = rf.category || 'all';
-      var zipName = 'Arsip_R2_' + slug + '_' + periodTag + '_' + catTag + '.zip';
+      var zipName = (catTag && catTag !== 'all')
+        ? ('Arsip_R2_' + slug + '_' + periodTag + '_' + locTag + '_' + catTag + '.zip')
+        : ('Arsip_R2_' + slug + '_' + periodTag + '_' + locTag + '.zip');
 
       var objUrl = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -1514,6 +2066,8 @@
       if (typeof window.hrLogAudit === 'function') {
         window.hrLogAudit('PENGATURAN', 'DOWNLOAD_R2_ARCHIVE', zipName, {
           company_slug: slug,
+          location: res.location_name || 'Semua Lokasi',
+          layout: ar.layout || 'lokasi_kategori',
           category: catTag,
           year: rf.year || 'ALL',
           month: rf.month || 'ALL',
@@ -1522,7 +2076,7 @@
           total_bytes: res.total_bytes || 0
         });
       }
-      showToast('Arsip .ZIP siap diunduh (' + okCount.toLocaleString('id-ID') + ' foto' + (failCount > 0 ? (', ' + failCount + ' dilewati') : '') + ')');
+      showToast('Arsip .ZIP siap diunduh (' + okCount.toLocaleString('id-ID') + ' foto + 00_INDEX_ARSIP.csv' + (failCount > 0 ? (', ' + failCount + ' dilewati') : '') + ')');
     }).catch(function(err) {
       var cancelled = ar.zipCancelRequested || (err && err.message === 'CANCELLED');
       ar.zipping = false;
@@ -1545,11 +2099,12 @@
     }
     var ar = setState.archive;
     var res = ar.result;
-    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category };
+    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category, location_id: ar.locationId };
     if (!res || !Array.isArray(res.files) || res.files.length === 0) return;
 
     var periodTxt = getArchivePeriodLabel(rf.year, rf.month);
     var catTxt = getArchiveCatLabel(rf.category || 'all');
+    var locTxt = res.location_id ? (res.location_name || 'Lokasi Terpilih') : 'Semua Lokasi';
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
@@ -1566,6 +2121,7 @@
         '</div>' +
         '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">' +
           '<div class="flex justify-between gap-2"><span class="text-slate-500">Folder Tenant:</span><b class="font-mono text-[#0F2942] dark:text-white">' + esc(res.company_slug || '-') + '/</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Lokasi:</span><b class="text-[#0F2942] dark:text-white">' + esc(locTxt) + '</b></div>' +
           '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Arsip:</span><b class="text-[#0F2942] dark:text-white">' + esc(periodTxt) + '</b></div>' +
           '<div class="flex justify-between gap-2"><span class="text-slate-500">Kategori:</span><b class="text-[#0F2942] dark:text-white">' + esc(catTxt) + '</b></div>' +
           '<div class="flex justify-between gap-2"><span class="text-slate-500">Jumlah File Dihapus:</span><b class="font-mono tabular-nums text-rose-700 dark:text-rose-400">' + Number(res.total_files || 0).toLocaleString('id-ID') + ' foto (' + esc(formatArchiveBytes(res.total_bytes || 0)) + ')</b></div>' +
@@ -1603,7 +2159,7 @@
 
     var ar = setState.archive;
     var res = ar.result;
-    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category };
+    var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category, location_id: ar.locationId };
     if (!activeCompany || !res || !Array.isArray(res.files) || res.files.length === 0) return;
 
     var keys = res.files.map(function(f) { return f.key; });
@@ -1637,6 +2193,7 @@
       if (typeof window.hrLogAudit === 'function') {
         window.hrLogAudit('PENGATURAN', 'DELETE_R2_ARCHIVE', 'Pembersihan Arsip R2 (' + getArchivePeriodLabel(rf.year, rf.month) + ')', {
           company_slug: delRes.company_slug || res.company_slug || '',
+          location: res.location_name || 'Semua Lokasi',
           category: rf.category || 'all',
           year: rf.year || 'ALL',
           month: rf.month || 'ALL',
@@ -1645,6 +2202,8 @@
         });
       }
       showToast('Berhasil menghapus ' + delCnt.toLocaleString('id-ID') + ' file arsip dari Cloudflare R2');
+      ar.rawResult = null;
+      ar.metadataMap = null;
       ar.result = null;
       ar.resultFilter = null;
       window._hrSettingsCheckArchive();
