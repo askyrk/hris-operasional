@@ -22,8 +22,10 @@
   var state = {
     locCode: '',
     locInfo: null,
+    companySlug: '',
     area: '',
     rating: 0,
+    photoFile: null,
     cooldownTimer: null
   };
 
@@ -104,7 +106,7 @@
         banner.classList.add('hidden');
         banner.textContent = '';
       }
-      if (btn && btn.textContent !== 'MENGIRIM MASUKAN...') {
+      if (btn && btn.textContent !== 'MENGIRIM MASUKAN...' && btn.textContent !== 'MENGUNGGAH FOTO...') {
         btn.disabled = false;
         btn.textContent = 'KIRIM MASUKAN LAYANAN';
       }
@@ -187,9 +189,34 @@
     showAlert('');
   };
 
+  window.onPublicPhotoChange = function(inp) {
+    var file = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+    state.photoFile = file;
+    var metaEl = document.getElementById('sr-photo-meta');
+    var nameEl = document.getElementById('sr-photo-name');
+    if (file) {
+      if (nameEl) nameEl.textContent = '📎 ' + file.name;
+      if (metaEl) metaEl.classList.remove('hidden');
+    } else {
+      if (nameEl) nameEl.textContent = '';
+      if (metaEl) metaEl.classList.add('hidden');
+    }
+  };
+
+  window.clearPublicPhoto = function() {
+    state.photoFile = null;
+    var inp = document.getElementById('sr-photo');
+    if (inp) inp.value = '';
+    var metaEl = document.getElementById('sr-photo-meta');
+    var nameEl = document.getElementById('sr-photo-name');
+    if (nameEl) nameEl.textContent = '';
+    if (metaEl) metaEl.classList.add('hidden');
+  };
+
   window.resetPublicFeedbackForm = function() {
     state.area = '';
     state.rating = 0;
+    window.clearPublicPhoto();
     var form = document.getElementById('sr-form');
     if (form) form.reset();
     renderAreaButtons();
@@ -200,6 +227,13 @@
     refreshCooldownUI();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  function isRpcSignatureMismatch(err) {
+    if (!err) return false;
+    var code = String(err.code || '').toUpperCase();
+    var msg = String(err.message || '').toLowerCase();
+    return code === 'PGRST202' || msg.indexOf('p_photo_url') !== -1 || msg.indexOf('could not find the function') !== -1;
+  }
 
   window.submitPublicFeedback = function(ev) {
     ev.preventDefault();
@@ -234,18 +268,49 @@
 
     var btn = document.getElementById('sr-btn-submit');
     btn.disabled = true;
-    btn.textContent = 'MENGIRIM MASUKAN...';
 
-    sb.rpc('os_public_submit_feedback', {
-      p_location_code: state.locCode,
-      p_service_area: state.area,
-      p_rating: state.rating,
-      p_comment: comment,
-      p_employee_name_hint: document.getElementById('sr-emp-hint').value.trim() || null,
-      p_reporter_name: document.getElementById('sr-rep-name').value.trim() || null,
-      p_reporter_contact: document.getElementById('sr-rep-wa').value.trim() || null,
-      p_company_slug: tenantContext.slug,
-      p_domain: tenantContext.domain
+    var uploadPromise;
+    if (state.photoFile && typeof window.hrisUploadPhoto === 'function') {
+      btn.textContent = 'MENGUNGGAH FOTO...';
+      var slugUse = (typeof window.hrisResolveCompanySlug === 'function')
+        ? window.hrisResolveCompanySlug(state.companySlug || tenantContext.slug)
+        : (state.companySlug || tenantContext.slug || 'default');
+      // Saran publik WAJIB ke Cloudflare R2 (maks 200 KB), TANPA fallback Apps Script
+      uploadPromise = window.hrisUploadPhoto({
+        file: state.photoFile,
+        category: 'saran_publik',
+        companySlug: slugUse,
+        provider: 'cloudflare_r2',
+        maxBytes: 200 * 1024
+      }).then(function(r) {
+        return (r && r.url) ? r.url : null;
+      });
+    } else {
+      uploadPromise = Promise.resolve(null);
+    }
+
+    uploadPromise.then(function(photoUrl) {
+      btn.textContent = 'MENGIRIM MASUKAN...';
+      var basePayload = {
+        p_location_code: state.locCode,
+        p_service_area: state.area,
+        p_rating: state.rating,
+        p_comment: comment,
+        p_employee_name_hint: document.getElementById('sr-emp-hint').value.trim() || null,
+        p_reporter_name: document.getElementById('sr-rep-name').value.trim() || null,
+        p_reporter_contact: document.getElementById('sr-rep-wa').value.trim() || null,
+        p_company_slug: tenantContext.slug,
+        p_domain: tenantContext.domain
+      };
+
+      var fullPayload = photoUrl ? Object.assign({}, basePayload, { p_photo_url: photoUrl }) : basePayload;
+      return sb.rpc('os_public_submit_feedback', fullPayload).then(function(res) {
+        if (photoUrl && res.error && isRpcSignatureMismatch(res.error)) {
+          // Kompatibilitas bila migrasi SQL p_photo_url belum dijalankan
+          return sb.rpc('os_public_submit_feedback', basePayload);
+        }
+        return res;
+      });
     }).then(function(res) {
       btn.disabled = false;
       btn.textContent = 'KIRIM MASUKAN LAYANAN';
@@ -254,13 +319,15 @@
         return;
       }
       setCooldownNow();
+      window.clearPublicPhoto();
       document.getElementById('sr-form').classList.add('hidden');
       document.getElementById('sr-success').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    }).catch(function() {
+    }).catch(function(err) {
       btn.disabled = false;
       btn.textContent = 'KIRIM MASUKAN LAYANAN';
-      showAlert('Koneksi bermasalah. Mohon periksa jaringan internet Anda dan coba lagi.');
+      var msg = (err && err.message) ? err.message : 'Koneksi bermasalah. Mohon periksa jaringan internet Anda dan coba lagi.';
+      showAlert(msg);
     });
   };
 
@@ -292,6 +359,7 @@
       var comp = res.data.company || {};
       var loc = res.data.location || {};
       state.locInfo = loc;
+      state.companySlug = comp.slug || tenantContext.slug || '';
 
       var compName = comp.company_name || 'Layanan Operasional';
       var locText = loc.nama_lokasi + (loc.kota ? (' — ' + loc.kota) : '');

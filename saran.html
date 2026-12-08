@@ -122,7 +122,18 @@
         </div>
 
         <div class="pt-2 border-t border-slate-100 space-y-3">
-          <p class="text-xs font-bold text-slate-600 uppercase tracking-wide">Informasi Tambahan (Opsional)</p>
+          <div>
+            <label for="sr-photo" class="block text-xs font-bold text-[#0F2942] mb-1">Lampiran Foto Kondisi (Opsional, maks 200 KB)</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="sr-photo" type="file" accept="image/*" onchange="onPublicPhotoChange(this)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border file:border-slate-300 file:text-xs file:font-bold file:bg-white file:text-[#0F2942] hover:file:bg-slate-50" />
+            </div>
+            <div id="sr-photo-meta" class="hidden mt-1.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F7F9FC] border border-slate-200 text-xs">
+              <span id="sr-photo-name" class="text-slate-700 font-medium truncate"></span>
+              <button type="button" onclick="clearPublicPhoto()" class="text-rose-600 font-bold hover:underline shrink-0">Hapus</button>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1">Foto otomatis dikompres sebelum dikirim. Tidak wajib diisi.</p>
+          </div>
+          <p class="text-xs font-bold text-slate-600 uppercase tracking-wide pt-1">Informasi Tambahan (Opsional)</p>
           <div>
             <label for="sr-emp-hint" class="block text-xs font-bold text-[#0F2942] mb-1">Nama Petugas (jika mengetahui)</label>
             <input id="sr-emp-hint" type="text" maxlength="120" placeholder="Misal: Pak Andi (Security Pintu Depan)" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
@@ -161,6 +172,7 @@
   </main>
 
   <script src="/config.js"></script>
+  <script src="/js/storage-helper.js"></script>
   <script src="/js/saran.js"></script>
 </body>
 </html>

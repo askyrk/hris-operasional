@@ -186,16 +186,41 @@
   }
 
   window.setPejabatScore = function(empId, indCode, val) {
-    if (!evalState[empId]) evalState[empId] = { scores: {}, notes: '' };
+    if (!evalState[empId]) evalState[empId] = { scores: {}, notes: '', photoFile: null };
     evalState[empId].scores[indCode] = val;
     showFormAlert('');
     updateEmpCardUI(empId);
   };
 
   window.setPejabatNote = function(empId, val) {
-    if (!evalState[empId]) evalState[empId] = { scores: {}, notes: '' };
+    if (!evalState[empId]) evalState[empId] = { scores: {}, notes: '', photoFile: null };
     evalState[empId].notes = val;
     updateEmpCardUI(empId);
+  };
+
+  window.setPejabatPhoto = function(empId, inp) {
+    if (!evalState[empId]) evalState[empId] = { scores: {}, notes: '', photoFile: null };
+    var file = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+    evalState[empId].photoFile = file;
+    var metaEl = document.getElementById('photo-meta-' + empId);
+    var nameEl = document.getElementById('photo-name-' + empId);
+    if (file) {
+      if (nameEl) nameEl.textContent = '📎 ' + file.name;
+      if (metaEl) metaEl.classList.remove('hidden');
+    } else {
+      if (nameEl) nameEl.textContent = '';
+      if (metaEl) metaEl.classList.add('hidden');
+    }
+  };
+
+  window.clearPejabatPhoto = function(empId) {
+    if (evalState[empId]) evalState[empId].photoFile = null;
+    var inp = document.getElementById('photo-inp-' + empId);
+    if (inp) inp.value = '';
+    var metaEl = document.getElementById('photo-meta-' + empId);
+    var nameEl = document.getElementById('photo-name-' + empId);
+    if (nameEl) nameEl.textContent = '';
+    if (metaEl) metaEl.classList.add('hidden');
   };
 
   function renderForm(data) {
@@ -240,7 +265,7 @@
     } else {
       var html = '';
       emps.forEach(function(e, idx) {
-        evalState[e.id] = { scores: {}, notes: '' };
+        evalState[e.id] = { scores: {}, notes: '', photoFile: null };
         var criteria = getCriteriaForEmp(e);
         var korlapTag = e.is_korlap
           ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>'
@@ -282,6 +307,14 @@
             '</div>' +
             '<textarea id="note-inp-' + e.id + '" rows="2" oninput="setPejabatNote(\'' + e.id + '\', this.value)" placeholder="Tuliskan catatan singkat kinerja atau apresiasi..." class="w-full px-3.5 py-2.5 text-base rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#1D5BD6]"></textarea>' +
           '</div>' +
+          '<div class="pt-2 border-t border-slate-100 dark:border-slate-800">' +
+            '<label for="photo-inp-' + e.id + '" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">Bukti Foto Lapangan (Opsional)</label>' +
+            '<input id="photo-inp-' + e.id + '" type="file" accept="image/*" onchange="setPejabatPhoto(\'' + e.id + '\', this)" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border file:border-slate-300 dark:file:border-slate-600 file:text-xs file:font-bold file:bg-[#F7F9FC] dark:file:bg-slate-800 file:text-[#0F2942] dark:file:text-slate-100 hover:file:bg-slate-100" />' +
+            '<div id="photo-meta-' + e.id + '" class="hidden mt-1.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">' +
+              '<span id="photo-name-' + e.id + '" class="truncate text-slate-700 dark:text-slate-200 font-medium"></span>' +
+              '<button type="button" onclick="clearPejabatPhoto(\'' + e.id + '\')" class="text-rose-600 dark:text-rose-400 font-bold hover:underline shrink-0">Hapus</button>' +
+            '</div>' +
+          '</div>' +
         '</article>';
       });
       container.innerHTML = html;
@@ -307,10 +340,11 @@
     }
 
     var items = [];
+    var photoUploads = [];
     for (var i = 0; i < evalPayload.employees.length; i++) {
       var emp = evalPayload.employees[i];
       var criteria = getCriteriaForEmp(emp);
-      var st = evalState[emp.id] || { scores: {}, notes: '' };
+      var st = evalState[emp.id] || { scores: {}, notes: '', photoFile: null };
       var allScored = criteria.every(function(ind) {
         var v = st.scores[ind.code];
         return v >= 1 && v <= 5;
@@ -329,11 +363,15 @@
       }
       var cleanScores = {};
       criteria.forEach(function(ind) { cleanScores[ind.code] = st.scores[ind.code]; });
-      items.push({
+      var itemObj = {
         employee_id: emp.id,
         scores: cleanScores,
         notes: String(st.notes || '').trim()
-      });
+      };
+      items.push(itemObj);
+      if (st.photoFile && typeof window.hrisUploadPhoto === 'function') {
+        photoUploads.push({ item: itemObj, file: st.photoFile });
+      }
     }
 
     if (!confirm('Kirim penilaian untuk ' + items.length + ' personel sekarang?\nSetelah dikirim, tautan ini otomatis ditutup dan tidak dapat diubah lagi.')) {
@@ -342,13 +380,39 @@
 
     var btn = document.getElementById('ev-btn-submit');
     btn.disabled = true;
-    btn.textContent = 'Mengirim...';
 
-    sb.rpc('os_pejabat_submit_eval', {
-      p_token: evalToken,
-      p_pejabat_name: pname,
-      p_pejabat_jabatan: pjab,
-      p_items: items
+    var compSlug = (evalPayload.company && evalPayload.company.slug) || '';
+    var resolvedSlug = (typeof window.hrisResolveCompanySlug === 'function')
+      ? window.hrisResolveCompanySlug(compSlug)
+      : (compSlug || 'default');
+
+    var chain = Promise.resolve();
+    if (photoUploads.length > 0) {
+      photoUploads.forEach(function(entry, idx) {
+        chain = chain.then(function() {
+          btn.textContent = 'Mengunggah foto ' + (idx + 1) + '/' + photoUploads.length + '...';
+          return window.hrisUploadPhoto({
+            file: entry.file,
+            category: 'evaluasi',
+            companySlug: resolvedSlug,
+            provider: 'cloudflare_r2'
+          }).then(function(upRes) {
+            if (upRes && upRes.url) entry.item.photo_url = upRes.url;
+          }).catch(function() {
+            // Foto opsional — jangan blokir pengiriman penilaian bila foto gagal
+          });
+        });
+      });
+    }
+
+    chain.then(function() {
+      btn.textContent = 'Mengirim...';
+      return sb.rpc('os_pejabat_submit_eval', {
+        p_token: evalToken,
+        p_pejabat_name: pname,
+        p_pejabat_jabatan: pjab,
+        p_items: items
+      });
     }).then(function(res) {
       btn.disabled = false;
       btn.textContent = 'Kirim Penilaian';

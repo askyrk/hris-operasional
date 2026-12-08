@@ -389,6 +389,20 @@
             '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan masukan atau alasan singkat...">' + esc(m.notes || '') + '</textarea>' +
             (reqNote ? '<div class="ke-note-warn">Wajib mengisi minimal 3 karakter untuk skor 1 atau 2.</div>' : '') +
           '</div>' +
+          (!isAnon
+            ? '<div style="margin-top:14px;padding:12px;border-radius:12px;background:#F7F9FC;border:1px solid #CBD5E1;">' +
+                '<label for="ke-photo-input" style="display:block;font-size:13px;font-weight:700;color:#0F2942;margin-bottom:6px;">Bukti Foto / Dokumentasi (Opsional)</label>' +
+                '<input id="ke-photo-input" type="file" accept="image/*" onchange="window._keSelectPhoto(this)" style="width:100%;font-size:13px;color:#334155;" />' +
+                (m.photoFileName
+                  ? '<div style="margin-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#0F2942;">' +
+                      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📎 ' + esc(m.photoFileName) + '</span>' +
+                      '<button type="button" onclick="window._keClearPhoto()" style="background:none;color:#E11D48;font-weight:700;font-size:12px;padding:2px 6px;">Hapus</button>' +
+                    '</div>'
+                  : (m.photoUrl
+                      ? '<div style="margin-top:6px;font-size:12px;color:#0D9488;font-weight:700;">✓ Foto bukti tersimpan · <a href="' + esc(m.photoUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#1D5BD6;text-decoration:underline;">Lihat Foto</a></div>'
+                      : '<div style="margin-top:4px;font-size:11px;color:#64748B;">Foto otomatis dikompres sebelum dikirim. Tidak wajib diisi.</div>')) +
+              '</div>'
+            : '') +
           '<div style="display:flex;gap:10px;margin-top:18px;">' +
             '<button type="button" onclick="window._keCloseForm()" style="flex:1;min-height:52px;padding:12px;border-radius:12px;background:#F1F5F9;color:#0F2942;font-weight:700;font-size:15px;">Batal</button>' +
             '<button type="button" id="ke-btn-save" onclick="window._keSubmitForm()" style="flex:2;min-height:52px;padding:12px;border-radius:12px;background:#1D5BD6;color:#FFFFFF;font-weight:800;font-size:15px;">' + (isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN') + '</button>' +
@@ -532,7 +546,10 @@
       targetSub: (member.jabatan || 'Tenaga OS') + ' • ' + (member.location_name || '-'),
       criteria: criteria,
       scores: existing && existing.scores ? Object.assign({}, existing.scores) : {},
-      notes: existing ? (existing.notes || '') : ''
+      notes: existing ? (existing.notes || '') : '',
+      photoUrl: existing ? (existing.photo_url || '') : '',
+      photoFile: null,
+      photoFileName: ''
     };
     renderFormModal();
   };
@@ -581,6 +598,28 @@
     }
   };
 
+  window._keSelectPhoto = function(inp) {
+    if (!state.modal) return;
+    var file = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+    state.modal.photoFile = file;
+    state.modal.photoFileName = file ? file.name : '';
+    renderFormModal();
+  };
+
+  window._keClearPhoto = function() {
+    if (!state.modal) return;
+    state.modal.photoFile = null;
+    state.modal.photoFileName = '';
+    renderFormModal();
+  };
+
+  function isEvalPhotoSignatureMismatch(err) {
+    if (!err) return false;
+    var code = String(err.code || '').toUpperCase();
+    var msg = String(err.message || '').toLowerCase();
+    return code === 'PGRST202' || msg.indexOf('p_photo_url') !== -1 || msg.indexOf('could not find the function') !== -1;
+  }
+
   window._keSubmitForm = function() {
     var m = state.modal;
     if (!m) return;
@@ -613,33 +652,77 @@
     m.criteria.forEach(function(ind) { cleanScores[ind.code] = m.scores[ind.code]; });
 
     var btn = document.getElementById('ke-btn-save');
-    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
-
     var isAnon = m.mode === 'OS_TO_KORLAP';
-    var rpcName = isAnon ? 'os_member_submit_korlap_eval' : 'os_korlap_submit_eval';
-    var rpcParams = isAnon
-      ? {
-          p_nik: state.session.nik,
-          p_pin: state.session.pin,
-          p_period_id: m.periodId,
-          p_korlap_id: m.targetId,
-          p_scores: cleanScores,
-          p_notes: notesTrim,
-          p_company_slug: tenantContext.slug,
-          p_domain: tenantContext.domain
-        }
-      : {
-          p_nik: state.session.nik,
-          p_pin: state.session.pin,
-          p_period_id: m.periodId,
-          p_employee_id: m.targetId,
-          p_scores: cleanScores,
-          p_notes: notesTrim,
-          p_company_slug: tenantContext.slug,
-          p_domain: tenantContext.domain
-        };
+    if (btn) { btn.disabled = true; btn.textContent = (!isAnon && m.photoFile) ? 'Mengunggah foto...' : 'Menyimpan...'; }
 
-    sb.rpc(rpcName, rpcParams).then(function(res) {
+    var uploadPromise = Promise.resolve(m.photoUrl || null);
+    if (!isAnon && m.photoFile && typeof window.hrisUploadPhoto === 'function') {
+      var sessSettings = (state.session && state.session.data && state.session.data.settings) || {};
+      var feats = (typeof activeFeatures !== 'undefined') ? activeFeatures : {};
+      var prov = (typeof window.hrisGetActiveStorageProvider === 'function')
+        ? window.hrisGetActiveStorageProvider(feats, sessSettings)
+        : 'cloudflare_r2';
+      var webhook = sessSettings.drive_webhook_url || '';
+      var secret = sessSettings.drive_secret || '';
+      var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
+
+      uploadPromise = window.hrisUploadPhoto({
+        file: m.photoFile,
+        category: 'evaluasi',
+        companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(tenantContext.slug) : tenantContext.slug,
+        provider: prov,
+        allowR2WhenNoGas: true,
+        fallbackGas: hasGas ? {
+          webhook: webhook,
+          secret: secret,
+          lokasi: 'EVALUASI_KORLAP',
+          tipe: 'EVALUASI',
+          namaKaryawan: m.targetName || 'Anggota'
+        } : null
+      }).then(function(r) {
+        return (r && r.url) ? r.url : (m.photoUrl || null);
+      }).catch(function() {
+        // Foto opsional — jangan blokir penyimpanan skor penilaian
+        return m.photoUrl || null;
+      });
+    }
+
+    uploadPromise.then(function(finalPhotoUrl) {
+      if (btn) btn.textContent = 'Menyimpan...';
+      var rpcName = isAnon ? 'os_member_submit_korlap_eval' : 'os_korlap_submit_eval';
+      var baseParams = isAnon
+        ? {
+            p_nik: state.session.nik,
+            p_pin: state.session.pin,
+            p_period_id: m.periodId,
+            p_korlap_id: m.targetId,
+            p_scores: cleanScores,
+            p_notes: notesTrim,
+            p_company_slug: tenantContext.slug,
+            p_domain: tenantContext.domain
+          }
+        : {
+            p_nik: state.session.nik,
+            p_pin: state.session.pin,
+            p_period_id: m.periodId,
+            p_employee_id: m.targetId,
+            p_scores: cleanScores,
+            p_notes: notesTrim,
+            p_company_slug: tenantContext.slug,
+            p_domain: tenantContext.domain
+          };
+
+      var fullParams = (!isAnon && finalPhotoUrl)
+        ? Object.assign({}, baseParams, { p_photo_url: finalPhotoUrl })
+        : baseParams;
+
+      return sb.rpc(rpcName, fullParams).then(function(res) {
+        if (!isAnon && finalPhotoUrl && res.error && isEvalPhotoSignatureMismatch(res.error)) {
+          return sb.rpc(rpcName, baseParams);
+        }
+        return res;
+      });
+    }).then(function(res) {
       if (btn) { btn.disabled = false; btn.textContent = isAnon ? 'KIRIM MASUKAN ANONIM' : 'SIMPAN PENILAIAN'; }
       var d = res.data;
       if (res.error || !d || !d.ok) {
