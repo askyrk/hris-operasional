@@ -52,21 +52,18 @@
 </head>
 <body class="min-h-screen antialiased">
   <header class="bg-[#0F2942] text-white border-b-2 border-[#1D5BD6]">
-    <div class="max-w-lg mx-auto px-4 py-4 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <div id="sr-logo-box" class="w-11 h-11 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 overflow-hidden font-extrabold text-sm">
+    <div class="max-w-lg mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div id="sr-logo-box" class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 overflow-hidden font-extrabold text-xs">
           QS
         </div>
-        <div class="min-w-0">
-          <div id="sr-comp-name" class="text-sm sm:text-base font-extrabold tracking-tight truncate">Penilaian Layanan</div>
-          <div id="sr-loc-sub" class="text-xs text-slate-300 truncate">Memuat lokasi layanan...</div>
-        </div>
+        <div id="sr-comp-name" class="text-[13px] sm:text-sm font-extrabold leading-snug tracking-tight break-words">Penilaian Layanan</div>
       </div>
       <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#0D9488] text-white shrink-0">Kotak Saran</span>
     </div>
   </header>
 
-  <main class="max-w-lg mx-auto px-4 py-5 pb-10">
+  <main class="max-w-lg mx-auto px-4 py-4 pb-10">
     <!-- LOADING -->
     <div id="sr-loading" class="bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm">
       <div class="text-base font-bold text-[#0F2942]">Memuat formulir layanan...</div>
@@ -81,15 +78,11 @@
     </div>
 
     <!-- FORM FEEDBACK -->
-    <form id="sr-form" onsubmit="submitPublicFeedback(event)" class="hidden space-y-4">
+    <form id="sr-form" onsubmit="submitPublicFeedback(event)" class="hidden space-y-3.5">
       <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-[#0D9488] border border-teal-200">MASUKAN LAYANAN • &lt; 20 DETIK</span>
-            <h1 id="sr-loc-title" class="text-lg font-extrabold text-[#0F2942] mt-1.5">Lokasi Layanan</h1>
-            <p class="text-xs sm:text-sm text-slate-600 mt-0.5">Bantu kami meningkatkan kualitas kebersihan, keamanan, dan pelayanan di lokasi ini.</p>
-          </div>
-        </div>
+        <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-[#0D9488] border border-teal-200">MASUKAN LAYANAN • &lt; 20 DETIK</span>
+        <h1 id="sr-loc-title" class="text-lg font-extrabold text-[#0F2942] mt-1.5 leading-snug">Lokasi Layanan</h1>
+        <p class="text-xs sm:text-sm text-slate-600 mt-0.5">Bantu kami meningkatkan kualitas kebersihan, keamanan, dan pelayanan di lokasi ini.</p>
       </section>
 
       <div id="sr-alert" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-sm font-bold"></div>
@@ -100,7 +93,7 @@
           <label class="block text-sm font-extrabold text-[#0F2942]">1. Area Layanan <span class="text-rose-600">*</span></label>
           <p class="text-xs text-slate-500 mt-0.5">Pilih bidang layanan yang ingin Anda nilai atau laporkan.</p>
         </div>
-        <div id="sr-area-grid" class="grid grid-cols-2 gap-2.5"></div>
+        <div id="sr-area-grid" class="grid grid-cols-2 auto-rows-fr gap-2.5"></div>
       </section>
 
       <!-- 2. TINGKAT KEPUASAN -->
@@ -116,36 +109,62 @@
       <!-- 3. SARAN / KOMPLAIN / APRESIASI -->
       <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3.5">
         <div>
-          <label for="sr-comment" class="block text-sm font-extrabold text-[#0F2942]">3. Saran, Komplain, atau Apresiasi <span id="sr-comment-req" class="hidden text-rose-600">*</span><span id="sr-comment-opt" class="text-xs font-semibold text-slate-500">(Opsional)</span></label>
-          <p id="sr-comment-hint" class="text-xs text-slate-500 mt-0.5 mb-2">Opsional untuk penilaian 3–5. Wajib diisi (minimal 5 karakter) bila penilaian 1–2.</p>
-          <textarea id="sr-comment" rows="3" maxlength="1500" placeholder="Contoh: Toilet lantai 2 sangat bersih / Mohon area lobi lebih sering dicek..." class="w-full px-3.5 py-3 text-base rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]"></textarea>
+          <label for="sr-comment" class="flex flex-wrap items-center gap-1.5 text-sm font-extrabold text-[#0F2942]">
+            <span>3. Saran, Komplain, atau Apresiasi</span>
+            <span id="sr-comment-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">(Opsional)</span>
+          </label>
+          <p id="sr-comment-hint" class="text-xs text-slate-500 mt-1 mb-2">Boleh langsung kirim atau tulis apresiasi/saran singkat untuk penilaian 3–5.</p>
+          <textarea id="sr-comment" rows="3" maxlength="1500" placeholder="Contoh: Toilet lantai 2 sangat bersih / Mohon area lobi lebih sering dicek..." class="w-full px-3.5 py-2.5 text-base rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]"></textarea>
         </div>
 
-        <div class="pt-2 border-t border-slate-100 space-y-3">
-          <div>
-            <label for="sr-photo" class="block text-xs font-bold text-[#0F2942] mb-1">Lampiran Foto Kondisi (Opsional, maks 200 KB)</label>
-            <div class="flex flex-wrap items-center gap-2">
-              <input id="sr-photo" type="file" accept="image/*" onchange="onPublicPhotoChange(this)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border file:border-slate-300 file:text-xs file:font-bold file:bg-white file:text-[#0F2942] hover:file:bg-slate-50" />
+        <!-- LAMPIRAN FOTO CUSTOM -->
+        <div class="pt-3 border-t border-slate-100 space-y-2">
+          <label class="block text-xs font-bold text-[#0F2942]">Lampiran Foto Kondisi <span class="font-semibold text-slate-500">(Opsional)</span></label>
+          <input id="sr-photo" type="file" accept="image/*" onchange="onPublicPhotoChange(this)" class="hidden" />
+
+          <button type="button" id="sr-photo-trigger" onclick="triggerPublicPhotoPick()" class="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#F7F9FC] hover:bg-blue-50/70 border border-dashed border-slate-300 hover:border-[#1D5BD6] text-[#0F2942] text-sm font-bold flex items-center justify-center gap-2 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-[#1D5BD6] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 8.25A2.25 2.25 0 015.25 6h2.086a1.5 1.5 0 001.06-.44l.914-.914A1.5 1.5 0 0110.37 4.2h3.26a1.5 1.5 0 011.06.44l.914.914a1.5 1.5 0 001.06.44h2.086A2.25 2.25 0 0121 8.25v9.5A2.25 2.25 0 0118.75 20H5.25A2.25 2.25 0 013 17.75v-9.5z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Ambil / Pilih Foto</span>
+          </button>
+
+          <div id="sr-photo-preview-box" class="hidden p-2.5 rounded-xl bg-[#F7F9FC] border border-slate-200 flex items-center gap-3">
+            <img id="sr-photo-thumb" alt="Pratinjau foto" class="w-14 h-14 rounded-lg object-cover border border-slate-200 bg-white shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div id="sr-photo-name" class="text-xs font-bold text-[#0F2942] truncate"></div>
+              <div class="flex items-center gap-3 mt-1.5">
+                <button type="button" onclick="triggerPublicPhotoPick()" class="text-xs font-bold text-[#1D5BD6] hover:underline">Ganti</button>
+                <button type="button" onclick="clearPublicPhoto()" class="text-xs font-bold text-rose-600 hover:underline">Hapus</button>
+              </div>
             </div>
-            <div id="sr-photo-meta" class="hidden mt-1.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F7F9FC] border border-slate-200 text-xs">
-              <span id="sr-photo-name" class="text-slate-700 font-medium truncate"></span>
-              <button type="button" onclick="clearPublicPhoto()" class="text-rose-600 font-bold hover:underline shrink-0">Hapus</button>
-            </div>
-            <p class="text-[11px] text-slate-500 mt-1">Foto otomatis dikompres sebelum dikirim. Tidak wajib diisi.</p>
           </div>
-          <p class="text-xs font-bold text-slate-600 uppercase tracking-wide pt-1">Informasi Tambahan (Opsional)</p>
-          <div>
-            <label for="sr-emp-hint" class="block text-xs font-bold text-[#0F2942] mb-1">Nama Petugas (jika mengetahui)</label>
-            <input id="sr-emp-hint" type="text" maxlength="120" placeholder="Misal: Pak Andi (Security Pintu Depan)" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+          <p class="text-[11px] text-slate-500">Foto dari kamera HP otomatis dikompres ringan sebelum dikirim.</p>
+        </div>
+
+        <!-- ACCORDION INFORMASI TAMBAHAN (TERTUTUP DEFAULT) -->
+        <div class="pt-3 border-t border-slate-100">
+          <button type="button" id="sr-extra-toggle" onclick="togglePublicExtraInfo()" aria-expanded="false" aria-controls="sr-extra-panel" class="w-full py-2 px-3 rounded-xl bg-[#F7F9FC] hover:bg-slate-100 border border-slate-200 text-xs font-bold text-[#0F2942] flex items-center justify-between gap-2 transition-colors">
+            <span id="sr-extra-toggle-text">+ Tambah info petugas / kontak (Opsional)</span>
+            <span id="sr-extra-toggle-icon" class="text-slate-500 font-extrabold text-sm leading-none">▾</span>
+          </button>
+
+          <div id="sr-extra-panel" class="hidden mt-3 space-y-3">
             <div>
-              <label for="sr-rep-name" class="block text-xs font-bold text-[#0F2942] mb-1">Nama Anda (Opsional)</label>
-              <input id="sr-rep-name" type="text" maxlength="120" placeholder="Opsional / Anonim" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
+              <label for="sr-emp-hint" class="block text-xs font-bold text-[#0F2942] mb-1">Nama Petugas</label>
+              <input id="sr-emp-hint" type="text" maxlength="120" placeholder="Misal: Pak Andi (Security Pintu Depan)" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
             </div>
-            <div>
-              <label for="sr-rep-wa" class="block text-xs font-bold text-[#0F2942] mb-1">No. WhatsApp (Opsional)</label>
-              <input id="sr-rep-wa" type="tel" maxlength="40" placeholder="Jika ingin dihubungi balik" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="sr-rep-name" class="block text-xs font-bold text-[#0F2942] mb-1">Nama Anda</label>
+                <input id="sr-rep-name" type="text" maxlength="120" placeholder="Boleh dikosongkan / Anonim" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
+              </div>
+              <div>
+                <label for="sr-rep-wa" class="block text-xs font-bold text-[#0F2942] mb-1">No. WhatsApp</label>
+                <input id="sr-rep-wa" type="tel" maxlength="40" placeholder="Jika ingin dihubungi balik" class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] border border-slate-300 text-[#0F2942] focus:outline-none focus:border-[#1D5BD6]" />
+              </div>
             </div>
           </div>
         </div>

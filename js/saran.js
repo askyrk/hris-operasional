@@ -3,7 +3,7 @@
   var SERVICE_AREAS = [
     { key: 'Kebersihan', label: 'Kebersihan' },
     { key: 'Keamanan', label: 'Keamanan' },
-    { key: 'Pelayanan / Front Office', label: 'Pelayanan / Front Office' },
+    { key: 'Pelayanan / Front Office', label: 'Front Office' },
     { key: 'Driver / Umum', label: 'Driver / Umum' },
     { key: 'Lainnya', label: 'Lainnya' }
   ];
@@ -26,6 +26,8 @@
     area: '',
     rating: 0,
     photoFile: null,
+    photoPreviewUrl: '',
+    extraOpen: false,
     cooldownTimer: null
   };
 
@@ -115,20 +117,26 @@
 
   function updateCommentRequirement() {
     var mustFill = (state.rating === 1 || state.rating === 2);
-    var reqEl = document.getElementById('sr-comment-req');
-    var optEl = document.getElementById('sr-comment-opt');
+    var badgeEl = document.getElementById('sr-comment-badge');
     var hintEl = document.getElementById('sr-comment-hint');
     var ta = document.getElementById('sr-comment');
-    if (reqEl) reqEl.classList.toggle('hidden', !mustFill);
-    if (optEl) optEl.classList.toggle('hidden', mustFill);
+    if (badgeEl) {
+      if (mustFill) {
+        badgeEl.textContent = '(Wajib diisi)';
+        badgeEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-600 border border-red-200';
+      } else {
+        badgeEl.textContent = '(Opsional)';
+        badgeEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600';
+      }
+    }
     if (ta) ta.required = mustFill;
     if (hintEl) {
       if (mustFill) {
         hintEl.textContent = 'Mohon jelaskan kendala/keluhan Anda (minimal 5 karakter) agar segera kami tindaklanjuti.';
-        hintEl.className = 'text-xs font-semibold text-rose-700 mt-0.5 mb-2';
+        hintEl.className = 'text-xs font-semibold text-red-600 mt-1 mb-2';
       } else {
-        hintEl.textContent = 'Opsional untuk penilaian 3–5. Boleh langsung kirim atau tulis apresiasi/saran singkat.';
-        hintEl.className = 'text-xs text-slate-500 mt-0.5 mb-2';
+        hintEl.textContent = 'Boleh langsung kirim atau tulis apresiasi/saran singkat untuk penilaian 3–5.';
+        hintEl.className = 'text-xs text-slate-500 mt-1 mb-2';
       }
     }
   }
@@ -152,9 +160,9 @@
     grid.innerHTML = SERVICE_AREAS.map(function(a, idx) {
       var active = state.area === a.key;
       var spanCls = (idx === SERVICE_AREAS.length - 1 && SERVICE_AREAS.length % 2 === 1) ? ' col-span-2' : '';
-      return '<button type="button" onclick="selectPublicArea(\'' + esc(a.key) + '\')" class="area-btn' + (active ? ' active' : '') + spanCls + ' rounded-xl px-3.5 py-3 text-sm font-bold text-left flex items-center justify-between gap-2">' +
+      return '<button type="button" onclick="selectPublicArea(\'' + esc(a.key) + '\')" class="area-btn' + (active ? ' active' : '') + spanCls + ' h-full flex items-center justify-center gap-1.5 text-center rounded-xl px-3 py-2.5 text-sm font-bold leading-tight whitespace-nowrap">' +
         '<span>' + esc(a.label) + '</span>' +
-        (active ? '<span class="text-[#1D5BD6] font-extrabold">✓</span>' : '') +
+        (active ? '<span class="text-[#1D5BD6] font-extrabold shrink-0">✓</span>' : '') +
       '</button>';
     }).join('');
   }
@@ -177,6 +185,26 @@
     updateCommentRequirement();
   }
 
+  function setExtraInfoOpen(open) {
+    state.extraOpen = !!open;
+    var panel = document.getElementById('sr-extra-panel');
+    var toggleBtn = document.getElementById('sr-extra-toggle');
+    var textEl = document.getElementById('sr-extra-toggle-text');
+    var iconEl = document.getElementById('sr-extra-toggle-icon');
+    if (panel) panel.classList.toggle('hidden', !state.extraOpen);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', state.extraOpen ? 'true' : 'false');
+    if (textEl) {
+      textEl.textContent = state.extraOpen
+        ? '− Sembunyikan info petugas / kontak'
+        : '+ Tambah info petugas / kontak (Opsional)';
+    }
+    if (iconEl) iconEl.textContent = state.extraOpen ? '▴' : '▾';
+  }
+
+  window.togglePublicExtraInfo = function() {
+    setExtraInfoOpen(!state.extraOpen);
+  };
+
   window.selectPublicArea = function(area) {
     state.area = area;
     renderAreaButtons();
@@ -189,34 +217,71 @@
     showAlert('');
   };
 
+  function revokePhotoPreviewUrl() {
+    if (state.photoPreviewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      try { URL.revokeObjectURL(state.photoPreviewUrl); } catch (e) {}
+    }
+    state.photoPreviewUrl = '';
+  }
+
+  window.triggerPublicPhotoPick = function() {
+    var inp = document.getElementById('sr-photo');
+    if (inp) inp.click();
+  };
+
   window.onPublicPhotoChange = function(inp) {
     var file = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+    if (!file) return;
+    revokePhotoPreviewUrl();
     state.photoFile = file;
-    var metaEl = document.getElementById('sr-photo-meta');
+
+    var triggerEl = document.getElementById('sr-photo-trigger');
+    var previewBox = document.getElementById('sr-photo-preview-box');
+    var thumbEl = document.getElementById('sr-photo-thumb');
     var nameEl = document.getElementById('sr-photo-name');
-    if (file) {
-      if (nameEl) nameEl.textContent = '📎 ' + file.name;
-      if (metaEl) metaEl.classList.remove('hidden');
-    } else {
-      if (nameEl) nameEl.textContent = '';
-      if (metaEl) metaEl.classList.add('hidden');
+
+    if (nameEl) nameEl.textContent = file.name || 'Foto terlampir';
+    if (triggerEl) triggerEl.classList.add('hidden');
+    if (previewBox) previewBox.classList.remove('hidden');
+
+    if (thumbEl) {
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        try {
+          state.photoPreviewUrl = URL.createObjectURL(file);
+          thumbEl.src = state.photoPreviewUrl;
+          return;
+        } catch (e) {}
+      }
+      if (typeof FileReader !== 'undefined') {
+        var r = new FileReader();
+        r.onload = function(ev) {
+          if (state.photoFile === file && thumbEl) thumbEl.src = ev.target.result;
+        };
+        r.readAsDataURL(file);
+      }
     }
   };
 
   window.clearPublicPhoto = function() {
+    revokePhotoPreviewUrl();
     state.photoFile = null;
     var inp = document.getElementById('sr-photo');
     if (inp) inp.value = '';
-    var metaEl = document.getElementById('sr-photo-meta');
+    var triggerEl = document.getElementById('sr-photo-trigger');
+    var previewBox = document.getElementById('sr-photo-preview-box');
+    var thumbEl = document.getElementById('sr-photo-thumb');
     var nameEl = document.getElementById('sr-photo-name');
+    if (thumbEl) thumbEl.removeAttribute('src');
     if (nameEl) nameEl.textContent = '';
-    if (metaEl) metaEl.classList.add('hidden');
+    if (previewBox) previewBox.classList.add('hidden');
+    if (triggerEl) triggerEl.classList.remove('hidden');
   };
 
   window.resetPublicFeedbackForm = function() {
     state.area = '';
     state.rating = 0;
     window.clearPublicPhoto();
+    setExtraInfoOpen(false);
     var form = document.getElementById('sr-form');
     if (form) form.reset();
     renderAreaButtons();
@@ -320,6 +385,7 @@
       }
       setCooldownNow();
       window.clearPublicPhoto();
+      setExtraInfoOpen(false);
       document.getElementById('sr-form').classList.add('hidden');
       document.getElementById('sr-success').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -365,7 +431,6 @@
       var locText = loc.nama_lokasi + (loc.kota ? (' — ' + loc.kota) : '');
       document.title = 'Kotak Saran — ' + loc.nama_lokasi;
       document.getElementById('sr-comp-name').textContent = compName;
-      document.getElementById('sr-loc-sub').textContent = locText;
       document.getElementById('sr-loc-title').textContent = locText;
       document.getElementById('sr-done-loc').textContent = locText;
 
@@ -378,6 +443,7 @@
 
       renderAreaButtons();
       renderRatingButtons();
+      setExtraInfoOpen(false);
       document.getElementById('sr-loading').classList.add('hidden');
       document.getElementById('sr-form').classList.remove('hidden');
       refreshCooldownUI();
