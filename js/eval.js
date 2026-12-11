@@ -427,175 +427,12 @@
       document.getElementById('ev-ok-meta').textContent =
         (d.submitted_count || items.length) + ' personel dinilai • ' + formatDateTimeWIB(d.used_at || new Date().toISOString());
       document.getElementById('ev-success').classList.remove('hidden');
-      evalFormState.submitted = true;
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }).catch(function() {
       btn.disabled = false;
       btn.textContent = 'Kirim Penilaian';
       showFormAlert('Koneksi terganggu. Mohon periksa jaringan internet Anda lalu coba kirim kembali.');
     });
-  };
-
-  // ===== LIVE MONITORING KEHADIRAN PEJABAT (READ-ONLY) =====
-  var activePejabatTab = 'monitor';
-  var evalFormState = { ready: false, submitted: false, closedCode: '', closedMsg: '' };
-  var liveMonData = null;
-
-  function applyHeaderBrand(compName, logoUrl) {
-    var compEl = document.getElementById('ev-company');
-    var logoEl = document.getElementById('ev-logo');
-    var initEl = document.getElementById('ev-initials');
-    if (compEl && compName) compEl.textContent = compName;
-    if (logoUrl && logoEl && initEl) {
-      logoEl.src = logoUrl;
-      logoEl.classList.remove('hidden');
-      initEl.classList.add('hidden');
-    } else if (initEl && compName) {
-      initEl.textContent = getInitials(compName);
-    }
-  }
-
-  function monitorStatusBadge(st) {
-    var s = String(st || 'BELUM_ABSEN').toUpperCase();
-    if (s === 'HADIR') {
-      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 whitespace-nowrap">Hadir</span>';
-    }
-    if (s === 'TERLAMBAT') {
-      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 whitespace-nowrap">Terlambat</span>';
-    }
-    if (s === 'DINAS_LUAR') {
-      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#0F2942] border border-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:border-blue-500/30 whitespace-nowrap">Dinas Luar</span>';
-    }
-    if (s === 'IZIN' || s === 'SAKIT' || s === 'CUTI' || s === 'OFF' || s === 'LIBUR') {
-      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30 whitespace-nowrap">' + esc(s) + '</span>';
-    }
-    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 whitespace-nowrap">Belum Absen</span>';
-  }
-
-  function renderLiveMonitoring(d) {
-    liveMonData = d;
-    applyHeaderBrand(d.company_name, d.logo_url);
-
-    var locEl = document.getElementById('ev-mon-loc-name');
-    var dateEl = document.getElementById('ev-mon-date-label');
-    var updEl = document.getElementById('ev-mon-updated');
-    var alertEl = document.getElementById('ev-mon-alert');
-    if (alertEl) alertEl.classList.add('hidden');
-    if (locEl) locEl.textContent = (d.location_name || '-') + (d.location_kota ? (' — ' + d.location_kota) : '');
-    if (dateEl) dateEl.textContent = 'Tanggal: ' + formatIndoDate(d.date);
-    if (updEl) {
-      var nowWib = new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
-      updEl.textContent = 'Diperbarui ' + nowWib + ' WIB';
-    }
-
-    var sum = d.summary || {};
-    var total = sum.total_personel || 0;
-    var hadir = (sum.hadir_tepat_waktu || 0) + (sum.terlambat || 0) + (sum.dinas_luar || 0);
-    var lateDl = (sum.terlambat || 0) + (sum.dinas_luar || 0);
-    var belumIzin = (sum.belum_absen || 0) + (sum.izin_sakit || 0);
-
-    var elTotal = document.getElementById('ev-mon-total');
-    var elHadir = document.getElementById('ev-mon-hadir');
-    var elLateDl = document.getElementById('ev-mon-late-dl');
-    var elBelumIzin = document.getElementById('ev-mon-belum-izin');
-    if (elTotal) elTotal.textContent = total;
-    if (elHadir) elHadir.textContent = hadir;
-    if (elLateDl) elLateDl.textContent = lateDl;
-    if (elBelumIzin) elBelumIzin.textContent = belumIzin;
-
-    var recs = Array.isArray(d.records) ? d.records : [];
-    var tbody = document.getElementById('ev-mon-body');
-    if (!tbody) return;
-    if (!recs.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">Belum ada personel aktif pada lokasi ini.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = recs.map(function(r) {
-      var jamStr = (r.jam_masuk || '—') + (r.jam_pulang ? (' → ' + r.jam_pulang) : '');
-      return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-        '<td class="py-3 px-4">' +
-          '<div class="font-bold text-[#0F2942] dark:text-white">' + esc(r.nama || '-') + '</div>' +
-          '<div class="text-xs text-slate-500 dark:text-slate-400">' + esc(r.jabatan || 'Tenaga OS') + '</div>' +
-        '</td>' +
-        '<td class="py-3 px-4 font-mono text-xs tabular-nums text-[#0F2942] dark:text-slate-200 whitespace-nowrap">' + esc(jamStr) + '</td>' +
-        '<td class="py-3 px-4 whitespace-nowrap">' + monitorStatusBadge(r.status_kehadiran) + '</td>' +
-        '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + esc(r.keterangan_singkat || '—') + '</td>' +
-      '</tr>';
-    }).join('');
-  }
-
-  window.loadLiveMonitoring = function(isManual) {
-    if (!evalToken) return Promise.resolve(null);
-    var btn = document.getElementById('ev-mon-refresh-btn');
-    if (btn && isManual) { btn.disabled = true; btn.textContent = 'Memuat...'; }
-    return sb.rpc('os_pejabat_get_live_monitoring', { p_token: evalToken }).then(function(res) {
-      if (btn && isManual) { btn.disabled = false; btn.textContent = '↻ Muat Ulang'; }
-      var d = res && res.data;
-      if (res && !res.error && d && d.ok) {
-        renderLiveMonitoring(d);
-        return d;
-      }
-      if (isManual) {
-        var alertEl = document.getElementById('ev-mon-alert');
-        if (alertEl) {
-          alertEl.textContent = (d && d.error) || (res && res.error && res.error.message) || 'Gagal memuat data monitoring.';
-          alertEl.classList.remove('hidden');
-        }
-      }
-      return null;
-    }).catch(function() {
-      if (btn && isManual) { btn.disabled = false; btn.textContent = '↻ Muat Ulang'; }
-      return null;
-    });
-  };
-
-  window.switchPejabatTab = function(tab) {
-    activePejabatTab = tab === 'eval' ? 'eval' : 'monitor';
-    var btnMon = document.getElementById('ev-tab-btn-monitor');
-    var btnEval = document.getElementById('ev-tab-btn-eval');
-    var activeCls = 'min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] dark:bg-[#1E3A5F] text-white transition-colors';
-    var idleCls = 'min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors';
-    if (btnMon) btnMon.className = activePejabatTab === 'monitor' ? activeCls : idleCls;
-    if (btnEval) btnEval.className = activePejabatTab === 'eval' ? activeCls : idleCls;
-
-    var monWrap = document.getElementById('ev-monitor-wrap');
-    var formWrap = document.getElementById('ev-form-wrap');
-    var stickyBar = document.getElementById('ev-sticky-bar');
-    var closedNote = document.getElementById('ev-eval-closed-note');
-    var okBox = document.getElementById('ev-success');
-
-    if (activePejabatTab === 'monitor') {
-      if (monWrap) monWrap.classList.remove('hidden');
-      if (formWrap) formWrap.classList.add('hidden');
-      if (stickyBar) stickyBar.classList.add('hidden');
-      if (closedNote) closedNote.classList.add('hidden');
-      if (okBox) okBox.classList.add('hidden');
-    } else {
-      if (monWrap) monWrap.classList.add('hidden');
-      if (evalFormState.submitted) {
-        if (okBox) okBox.classList.remove('hidden');
-        if (formWrap) formWrap.classList.add('hidden');
-        if (stickyBar) stickyBar.classList.add('hidden');
-        if (closedNote) closedNote.classList.add('hidden');
-      } else if (evalFormState.ready) {
-        if (formWrap) formWrap.classList.remove('hidden');
-        if (stickyBar) stickyBar.classList.remove('hidden');
-        if (closedNote) closedNote.classList.add('hidden');
-        if (okBox) okBox.classList.add('hidden');
-      } else {
-        if (formWrap) formWrap.classList.add('hidden');
-        if (stickyBar) stickyBar.classList.add('hidden');
-        if (okBox) okBox.classList.add('hidden');
-        if (closedNote) {
-          var tEl = document.getElementById('ev-closed-title');
-          var mEl = document.getElementById('ev-closed-msg');
-          if (tEl) tEl.textContent = evalFormState.closedCode === 'USED' ? 'Penilaian Sudah Selesai' : 'Form Penilaian Ditutup';
-          if (mEl) mEl.textContent = evalFormState.closedMsg || 'Formulir penilaian untuk periode ini sudah tidak menerima kiriman baru.';
-          closedNote.classList.remove('hidden');
-        }
-      }
-    }
   };
 
   window.addEventListener('DOMContentLoaded', function() {
@@ -607,41 +444,15 @@
       return;
     }
 
-    var pForm = sb.rpc('os_pejabat_get_form', { p_token: evalToken }).then(function(r) { return r; }, function(err) { return { error: err }; });
-    var pMon = window.loadLiveMonitoring(false);
-
-    Promise.all([pForm, pMon]).then(function(results) {
-      var formRes = results[0];
-      var monData = results[1];
-      var formD = formRes && formRes.data;
-      var formOk = !!(formRes && !formRes.error && formD && formD.ok);
-
-      if (!formOk && !monData) {
-        var errCode = (formD && formD.code) || 'INVALID';
-        var errMsg = (formD && formD.message) || (formRes && formRes.error && formRes.error.message) || 'Tautan tidak valid atau sudah kedaluwarsa.';
+    sb.rpc('os_pejabat_get_form', { p_token: evalToken }).then(function(res) {
+      var d = res && res.data;
+      if (res.error || !d || !d.ok) {
+        var errCode = (d && d.code) || 'INVALID';
+        var errMsg = (d && d.message) || (res.error && res.error.message) || 'Tautan penilaian tidak valid atau sudah kedaluwarsa.';
         showErrorState(errCode, errMsg);
         return;
       }
-
-      document.getElementById('ev-loading').classList.add('hidden');
-
-      if (formOk) {
-        evalFormState.ready = true;
-        renderForm(formD);
-      } else {
-        evalFormState.ready = false;
-        evalFormState.closedCode = (formD && formD.code) || 'CLOSED';
-        evalFormState.closedMsg = (formD && formD.message) || 'Formulir penilaian untuk tautan ini sudah ditutup.';
-      }
-
-      if (monData) {
-        var tabBar = document.getElementById('ev-tab-bar');
-        if (tabBar) tabBar.classList.remove('hidden');
-        window.switchPejabatTab('monitor');
-      } else {
-        // Fallback bila migrasi SQL monitoring belum dijalankan: tetap tampilkan form penilaian penuh
-        window.switchPejabatTab('eval');
-      }
+      renderForm(d);
     }).catch(function() {
       showErrorState('INVALID', 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu muat ulang halaman.');
     });

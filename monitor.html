@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="id" class="light">
+<head>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0F2942" />
+  <title>Live Monitoring Kehadiran — Portal HRIS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif']
+          },
+          colors: {
+            veropsa: {
+              navy: '#0F2942',
+              navyHover: '#163A5F',
+              teal: '#0D9488',
+              surface: '#F7F9FC'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-[#F7F9FC] text-[#0F2942] dark:bg-slate-950 dark:text-slate-100 font-sans antialiased min-h-screen pb-16">
+
+  <!-- TOP BAR (SOLID, TANPA BLUR) -->
+  <header class="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-sm">
+    <div class="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <img id="mon-logo" class="h-9 max-w-[130px] object-contain hidden" alt="Logo" />
+        <div id="mon-initials" class="w-9 h-9 rounded-xl bg-[#0F2942] dark:bg-[#1E3A5F] text-white flex items-center justify-center font-bold text-xs shrink-0">HR</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              Live Monitoring Kehadiran
+            </span>
+          </div>
+          <h1 id="mon-company" class="text-base font-extrabold text-[#0F2942] dark:text-white truncate mt-0.5">Portal HRIS</h1>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="mon-refresh-btn" type="button" onclick="window.monitorRefresh()" class="hidden inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-[#0F2942] dark:text-slate-100 transition-colors">
+          <span>↻</span>
+          <span class="hidden sm:inline">Muat Ulang</span>
+        </button>
+        <button type="button" onclick="window.toggleMonitorTheme()" class="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800 text-xs font-bold text-[#0F2942] dark:text-slate-200 transition-colors">
+          <span class="hidden dark:inline">☀ Terang</span>
+          <span class="inline dark:hidden">☾ Gelap</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pt-5 space-y-5">
+
+    <!-- LOADING STATE -->
+    <div id="mon-loading" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center shadow-sm">
+      <div class="w-10 h-10 mx-auto mb-3 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0F2942] animate-spin"></div>
+      <p class="text-base font-bold text-[#0F2942] dark:text-white">Memuat data kehadiran...</p>
+      <p class="text-sm text-slate-600 dark:text-slate-300 mt-1">Mohon tunggu sebentar.</p>
+    </div>
+
+    <!-- ERROR STATE -->
+    <div id="mon-error" class="hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center shadow-sm">
+      <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center text-2xl font-bold">!</div>
+      <h2 class="text-xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Tautan Monitoring Tidak Tersedia</h2>
+      <p id="mon-err-msg" class="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-md mx-auto leading-relaxed">Link monitoring tidak valid atau sudah dinonaktifkan.</p>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div id="mon-content" class="hidden space-y-5">
+
+      <!-- IDENTITY & LOCATION FILTER CARD -->
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap mb-1.5">
+              <span id="mon-role-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0F2942]/10 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-[#0F2942]/15 dark:border-slate-700">Korlap</span>
+              <span id="mon-updated" class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">—</span>
+            </div>
+            <h2 id="mon-label" class="text-xl font-extrabold tracking-tight text-[#0F2942] dark:text-white truncate">-</h2>
+            <!-- Single-location static label -->
+            <p id="mon-single-loc" class="hidden text-sm font-semibold text-slate-600 dark:text-slate-300 mt-1">-</p>
+          </div>
+
+          <!-- Multi-location dropdown -->
+          <div id="mon-loc-filter-wrap" class="hidden w-full md:w-72 shrink-0">
+            <label for="mon-loc-select" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Filter Lokasi Binaan</label>
+            <select id="mon-loc-select" onchange="window.monitorChangeLocation(this.value)" class="w-full h-11 px-3.5 text-sm font-semibold rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]">
+              <option value="">Semua Lokasi Binaan</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3-TAB RENTANG WAKTU + KONTROL PERIODE -->
+      <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm grid grid-cols-3 gap-1.5 flex-1 sm:max-w-lg">
+          <button id="mon-tab-today" type="button" onclick="window.monitorSwitchTab('today')" class="min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] text-white transition-colors">Hari Ini (Live)</button>
+          <button id="mon-tab-7d" type="button" onclick="window.monitorSwitchTab('7d')" class="min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">7 Hari Terakhir</button>
+          <button id="mon-tab-month" type="button" onclick="window.monitorSwitchTab('month')" class="min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">1 Bulan</button>
+        </div>
+
+        <!-- Date picker for 'today' mode (Indonesian display overlay) -->
+        <div id="mon-ctrl-today" class="flex items-center gap-2">
+          <div onclick="window.monitorOpenDatePicker()" class="relative h-11 min-w-[175px] px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 flex items-center justify-between gap-2 cursor-pointer shadow-sm transition-colors">
+            <span class="flex items-center gap-2 text-sm font-bold text-[#0F2942] dark:text-slate-100 tabular-nums pointer-events-none">
+              <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <span id="mon-date-display">Hari Ini</span>
+            </span>
+            <input id="mon-date-input" type="date" onchange="window.monitorChangeDate(this.value)" aria-label="Pilih tanggal monitoring" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          </div>
+        </div>
+
+        <!-- Period label for '7d' mode -->
+        <div id="mon-ctrl-7d" class="hidden">
+          <div class="inline-flex items-center gap-2 h-11 px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-bold text-[#0F2942] dark:text-slate-100 tabular-nums shadow-sm">
+            <span class="text-slate-400">Periode:</span>
+            <span id="mon-7d-range">—</span>
+          </div>
+        </div>
+
+        <!-- Month & Year picker for 'month' mode -->
+        <div id="mon-ctrl-month" class="hidden flex items-center gap-2">
+          <select id="mon-month-select" onchange="window.monitorChangeMonth()" aria-label="Pilih bulan" class="h-11 px-3 text-sm font-bold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white shadow-sm focus:outline-none focus:border-[#0F2942]"></select>
+          <select id="mon-year-select" onchange="window.monitorChangeMonth()" aria-label="Pilih tahun" class="h-11 px-3 text-sm font-bold tabular-nums rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white shadow-sm focus:outline-none focus:border-[#0F2942]"></select>
+        </div>
+      </section>
+
+      <!-- INLINE ALERT -->
+      <div id="mon-alert" class="hidden p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-sm font-bold text-rose-700 dark:text-rose-300"></div>
+
+      <!-- ===================== VIEW 1: HARI INI (LIVE) ===================== -->
+      <div id="mon-view-today" class="space-y-4">
+        <!-- 4 KPI CARDS -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Tim OS</p>
+            <p id="kpi-today-total" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#0F2942] dark:text-white mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Personel aktif</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Hadir</p>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            </div>
+            <p id="kpi-today-hadir" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Tercatat hadir</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Dinas Luar</p>
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+            </div>
+            <p id="kpi-today-dl" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-indigo-600 dark:text-indigo-400 mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Penugasan luar</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Izin / Sakit / Cuti &amp; Belum</p>
+            <div class="flex items-baseline gap-4 mt-1.5">
+              <div>
+                <span id="kpi-today-izin" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">0</span>
+                <span class="block text-[11px] font-semibold text-amber-700 dark:text-amber-300">Izin/Sakit</span>
+              </div>
+              <div class="h-7 w-px bg-slate-200 dark:bg-slate-700"></div>
+              <div>
+                <span id="kpi-today-belum" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400">0</span>
+                <span class="block text-[11px] font-semibold text-rose-700 dark:text-rose-300">Belum Absen</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SEARCH BAR -->
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+          <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Daftar Kehadiran Harian</h3>
+              <p id="mon-today-subtitle" class="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">—</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="mon-today-status-filter" onchange="window.monitorRenderTodayTable()" class="h-9 px-3 text-xs font-semibold rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
+                <option value="">Semua Status</option>
+                <option value="Hadir">Hadir</option>
+                <option value="Dinas Luar">Dinas Luar</option>
+                <option value="Izin/Sakit/Cuti">Izin / Sakit / Cuti</option>
+                <option value="Belum Absen">Belum Absen</option>
+              </select>
+              <input id="mon-today-search" type="text" oninput="window.monitorRenderTodayTable()" placeholder="Cari nama personel..." class="h-9 w-full sm:w-52 px-3 text-xs rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2942]" />
+            </div>
+          </div>
+
+          <!-- Desktop Table -->
+          <div class="hidden sm:block overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                  <th class="py-3 px-4">Personel &amp; Jabatan</th>
+                  <th id="mon-today-th-loc" class="py-3 px-4 hidden">Lokasi</th>
+                  <th class="py-3 px-4">Jam Masuk &amp; Pulang</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody id="mon-today-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Card List -->
+          <div id="mon-today-cards" class="sm:hidden divide-y divide-slate-100 dark:divide-slate-800"></div>
+        </div>
+      </div>
+
+      <!-- ===================== VIEW 2: REKAP 7 HARI / 1 BULAN ===================== -->
+      <div id="mon-view-recap" class="hidden space-y-4">
+        <!-- 4 SUMMARY CARDS -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Tim OS</p>
+            <p id="kpi-recap-total" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-[#0F2942] dark:text-white mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Personel aktif</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Hadir</p>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            </div>
+            <p id="kpi-recap-hadir" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Hari kehadiran</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Dinas Luar</p>
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+            </div>
+            <p id="kpi-recap-dl" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-indigo-600 dark:text-indigo-400 mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Hari dinas luar</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Izin / Sakit / Cuti</p>
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+            </div>
+            <p id="kpi-recap-izin" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400 mt-1.5">0</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Hari izin / sakit / cuti</p>
+          </div>
+        </div>
+
+        <!-- REKAP TABLE WITH EXPANDABLE DAILY LOGS -->
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+          <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 id="mon-recap-title" class="text-sm font-extrabold text-[#0F2942] dark:text-white">Rekap Kehadiran Personel</h3>
+              <p id="mon-recap-subtitle" class="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">Klik baris personel untuk melihat jam masuk &amp; jam pulang harian.</p>
+            </div>
+            <input id="mon-recap-search" type="text" oninput="window.monitorRenderRecapTable()" placeholder="Cari nama personel..." class="h-9 w-full sm:w-56 px-3 text-xs rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2942]" />
+          </div>
+
+          <!-- Desktop Table -->
+          <div class="hidden sm:block overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                  <th class="py-3 px-4">Personel</th>
+                  <th id="mon-recap-th-loc" class="py-3 px-4 hidden">Lokasi</th>
+                  <th class="py-3 px-3 text-center">Hadir</th>
+                  <th class="py-3 px-3 text-center">DL</th>
+                  <th class="py-3 px-3 text-center">Izin / Sakit</th>
+                  <th class="py-3 px-4 text-right">Rincian Harian</th>
+                </tr>
+              </thead>
+              <tbody id="mon-recap-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+
+          <!-- Mobile Accordion Cards -->
+          <div id="mon-recap-cards" class="sm:hidden divide-y divide-slate-100 dark:divide-slate-800"></div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script src="/config.js"></script>
+  <script src="/js/monitor.js"></script>
+</body>
+</html>

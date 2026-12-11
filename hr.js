@@ -3679,3 +3679,411 @@ function exportMasterEmpCSV() {
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'EXPORT_MASTER_CSV', 'Master Biodata Karyawan', { rows: rows.length - 1 });
   showToast('Biodata CSV diunduh');
 }
+
+// =============================================================================
+// MANAJEMEN LINK MONITORING KEHADIRAN LIVE (os_monitoring_links)
+// =============================================================================
+var _monLinksCache = [];
+var _monEditingId = null;
+
+function generateSecureMonitorToken() {
+  var bytes = new Uint8Array(20); // 40 hex chars (dalam rentang 32-48 hex chars)
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+}
+
+function getMonitorBaseUrl() {
+  var host = (window.location.hostname || '').toLowerCase();
+  if (!host || host === 'localhost' || host === '127.0.0.1') {
+    return 'https://pamuja.veropsa.com';
+  }
+  return window.location.origin;
+}
+
+function buildMonitorPublicUrl(token) {
+  return getMonitorBaseUrl() + '/monitor?token=' + encodeURIComponent(token || '');
+}
+
+function getScopedMonitorLocations() {
+  var all = Array.isArray(hrCache.allLocations) && hrCache.allLocations.length
+    ? hrCache.allLocations
+    : (hrCache.locations || []);
+  var allowed = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
+  if (allowed && allowed.length) {
+    return all.filter(function(l) { return allowed.indexOf(l.id) !== -1; });
+  }
+  return all;
+}
+
+function canManageMonitorLink(link) {
+  var allowed = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
+  if (!allowed || !allowed.length) return true;
+  var ids = Array.isArray(link && link.location_ids) ? link.location_ids : [];
+  if (!ids.length) return true;
+  return ids.some(function(id) { return allowed.indexOf(id) !== -1; });
+}
+
+function openMonitoringLinksModal() {
+  if (!activeCompany || !activeCompany.id) {
+    showToast('Perusahaan aktif tidak ditemukan.', true);
+    return;
+  }
+  if (window.HR_ACCESS && window.HR_ACCESS.is_active === false) {
+    showToast('Akun Anda tidak aktif.', true);
+    return;
+  }
+  _monEditingId = null;
+  renderMonitoringLinksModalShell();
+  loadMonitoringLinksList();
+}
+
+function renderMonitoringLinksModalShell() {
+  var html =
+    '<div class="space-y-5">' +
+      '<div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">' +
+        '<div>' +
+          '<div class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 mb-1">' +
+            '<span class="w-2 h-2 rounded-full bg-emerald-500"></span>' +
+            '<span>Monitoring Kehadiran Mandiri</span>' +
+          '</div>' +
+          '<h3 class="text-lg font-extrabold tracking-tight text-[#0F2942] dark:text-white">Kelola Link Monitoring Live</h3>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Buat tautan khusus (tanpa login) untuk Korlap atau Pejabat Lokasi memantau kehadiran tim OS lintas satu atau banyak lokasi.</p>' +
+        '</div>' +
+        '<button type="button" onclick="closeModal()" aria-label="Tutup modal" class="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-[#0F2942] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 font-bold text-lg">×</button>' +
+      '</div>' +
+      '<div id="mon-link-form-wrap"></div>' +
+      '<div class="space-y-2.5">' +
+        '<div class="flex items-center justify-between gap-2">' +
+          '<h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Daftar Link Monitoring</h4>' +
+          '<button type="button" onclick="openMonitorLinkForm(null)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">+ Buat Link Baru</button>' +
+        '</div>' +
+        '<div id="mon-link-list" class="space-y-2.5">' +
+          '<div class="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-[#F7F9FC] dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Memuat daftar link monitoring...</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  openModal(html);
+}
+
+function loadMonitoringLinksList() {
+  if (!activeCompany || !activeCompany.id) return;
+  sb.from('os_monitoring_links')
+    .select('*')
+    .eq('company_id', activeCompany.id)
+    .order('created_at', { ascending: false })
+    .then(function(res) {
+      if (res.error) {
+        var elErr = document.getElementById('mon-link-list');
+        if (elErr) {
+          elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
+            'Gagal memuat data: ' + esc(res.error.message) +
+            '<div class="mt-1 font-normal opacity-85">Pastikan migrasi <code>sql/standalone_monitoring_links.sql</code> sudah dijalankan di Supabase.</div>' +
+          '</div>';
+        }
+        return;
+      }
+      var rows = res.data || [];
+      _monLinksCache = rows.filter(canManageMonitorLink);
+      renderMonitoringLinksList();
+    });
+}
+
+function renderMonitoringLinksList() {
+  var wrap = document.getElementById('mon-link-list');
+  if (!wrap) return;
+
+  if (!_monLinksCache.length) {
+    wrap.innerHTML =
+      '<div class="p-6 text-center rounded-xl bg-[#F7F9FC] dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700">' +
+        '<p class="text-sm font-bold text-[#0F2942] dark:text-white">Belum ada link monitoring</p>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Klik tombol <b>+ Buat Link Baru</b> untuk membuat tautan monitoring kehadiran untuk Korlap atau Pejabat.</p>' +
+      '</div>';
+    return;
+  }
+
+  var allLocs = hrCache.allLocations && hrCache.allLocations.length ? hrCache.allLocations : (hrCache.locations || []);
+  var locMap = {};
+  allLocs.forEach(function(l) { locMap[l.id] = l.nama_lokasi + (l.kota ? (' (' + l.kota + ')') : ''); });
+
+  var nowMs = Date.now();
+  wrap.innerHTML = _monLinksCache.map(function(item) {
+    var roleLabel = item.role_type === 'pejabat' ? 'Pejabat Lokasi' : 'Korlap';
+    var roleCls = item.role_type === 'pejabat'
+      ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+      : 'bg-blue-50 text-[#0F2942] border-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:border-blue-500/30';
+
+    var locIds = Array.isArray(item.location_ids) ? item.location_ids : [];
+    var locBadges = locIds.length
+      ? locIds.map(function(id) {
+          return '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F7F9FC] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">' + esc(locMap[id] || 'Lokasi') + '</span>';
+        }).join('')
+      : '<span class="text-[11px] text-rose-600 dark:text-rose-400">Belum ada lokasi dipilih</span>';
+
+    var isExpired = !!(item.expires_at && new Date(item.expires_at).getTime() < nowMs);
+    var expText = item.expires_at
+      ? ('Kedaluwarsa: ' + formatIndoDate(String(item.expires_at).slice(0, 10)) + (isExpired ? ' (Lewat)' : ''))
+      : 'Aktif terus (tanpa batas waktu)';
+
+    var isActive = !!item.is_active;
+    var url = buildMonitorPublicUrl(item.token);
+
+    return '<div class="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">' +
+      '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">' +
+        '<div class="min-w-0">' +
+          '<div class="flex items-center gap-2 flex-wrap">' +
+            '<span class="font-bold text-sm text-[#0F2942] dark:text-white">' + esc(item.label) + '</span>' +
+            '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ' + roleCls + '">' + esc(roleLabel) + '</span>' +
+            (isExpired ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">Kedaluwarsa</span>' : '') +
+          '</div>' +
+          '<p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">' + esc(expText) + '</p>' +
+        '</div>' +
+        '<div class="flex items-center gap-2 shrink-0">' +
+          '<button type="button" onclick="toggleMonitorLinkActive(\'' + esc(item.id) + '\', ' + (!isActive) + ')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ' +
+            (isActive
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+              : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700') + '">' +
+            '<span class="w-2 h-2 rounded-full ' + (isActive ? 'bg-emerald-500' : 'bg-slate-400') + '"></span>' +
+            '<span>' + (isActive ? 'Aktif' : 'Nonaktif') + '</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="flex flex-wrap gap-1.5">' + locBadges + '</div>' +
+      '<div class="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">' +
+        '<span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[260px] sm:max-w-[320px]" title="' + esc(url) + '">' + esc(url) + '</span>' +
+        '<div class="inline-flex items-center gap-1.5 shrink-0">' +
+          '<button type="button" onclick="copyMonitorLinkUrl(\'' + esc(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Salin Link</button>' +
+          '<button type="button" onclick="openMonitorLinkForm(\'' + esc(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Edit</button>' +
+          '<button type="button" onclick="deleteMonitorLink(\'' + esc(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10">Hapus</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function openMonitorLinkForm(editId) {
+  var wrap = document.getElementById('mon-link-form-wrap');
+  if (!wrap) return;
+
+  _monEditingId = editId || null;
+  var existing = _monEditingId
+    ? _monLinksCache.find(function(x) { return x.id === _monEditingId; }) || null
+    : null;
+
+  var locs = getScopedMonitorLocations();
+  var selectedSet = {};
+  if (existing && Array.isArray(existing.location_ids)) {
+    existing.location_ids.forEach(function(id) { selectedSet[id] = true; });
+  }
+
+  var expVal = (existing && existing.expires_at) ? String(existing.expires_at).slice(0, 10) : '';
+  var roleVal = (existing && existing.role_type) ? existing.role_type : 'korlap';
+
+  var locCheckboxes = locs.length
+    ? locs.map(function(l) {
+        var checked = selectedSet[l.id] ? ' checked' : '';
+        return '<label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0F2942] dark:hover:border-slate-500 cursor-pointer text-xs">' +
+          '<input type="checkbox" name="mon-loc-cb" value="' + esc(l.id) + '"' + checked + ' class="w-4 h-4 rounded accent-[#0F2942]" />' +
+          '<span class="font-semibold text-[#0F2942] dark:text-slate-200 truncate">' + esc(l.nama_lokasi) + (l.kota ? (' <span class="font-normal text-slate-500">(' + esc(l.kota) + ')</span>') : '') + '</span>' +
+        '</label>';
+      }).join('')
+    : '<p class="text-xs text-rose-600 dark:text-rose-400">Tidak ada lokasi penempatan yang tersedia dalam hak akses Anda.</p>';
+
+  wrap.innerHTML =
+    '<form onsubmit="saveMonitorLink(event)" class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3.5">' +
+      '<div class="flex items-center justify-between gap-2">' +
+        '<h4 class="text-sm font-extrabold text-[#0F2942] dark:text-white">' + (existing ? 'Edit Link Monitoring' : 'Buat Link Monitoring Baru') + '</h4>' +
+        '<button type="button" onclick="closeMonitorLinkForm()" class="text-xs font-semibold text-slate-500 hover:text-[#0F2942] dark:hover:text-white">Batal</button>' +
+      '</div>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        '<div>' +
+          '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200 mb-1">Label Link <span class="text-rose-600">*</span></label>' +
+          '<input id="mon-f-label" type="text" required value="' + esc(existing ? existing.label : '') + '" placeholder="Misal: Korlap Wilayah Blitar–Tulungagung" class="w-full h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]" />' +
+        '</div>' +
+        '<div>' +
+          '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200 mb-1">Peran Penerima</label>' +
+          '<select id="mon-f-role" class="w-full h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]">' +
+            '<option value="korlap"' + (roleVal === 'korlap' ? ' selected' : '') + '>Korlap</option>' +
+            '<option value="pejabat"' + (roleVal === 'pejabat' ? ' selected' : '') + '>Pejabat Lokasi</option>' +
+          '</select>' +
+        '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div class="flex items-center justify-between gap-2 mb-1.5">' +
+          '<label class="text-xs font-bold text-[#0F2942] dark:text-slate-200">Lokasi Penempatan Dipantau <span class="text-rose-600">*</span></label>' +
+          '<button type="button" onclick="toggleAllMonitorLocCheckboxes()" class="text-[11px] font-bold text-[#0F2942] dark:text-blue-400 hover:underline">Pilih Semua</button>' +
+        '</div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">' + locCheckboxes + '</div>' +
+      '</div>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">' +
+        '<div>' +
+          '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200 mb-1">Tanggal Kedaluwarsa (Opsional)</label>' +
+          '<input id="mon-f-exp" type="date" value="' + esc(expVal) + '" class="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]" />' +
+          '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Kosongkan agar link aktif terus.</p>' +
+        '</div>' +
+        '<div class="flex items-center justify-end gap-2">' +
+          '<button type="button" onclick="closeMonitorLinkForm()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Batal</button>' +
+          '<button id="mon-f-submit" type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">' + (existing ? 'Simpan Perubahan' : 'Buat & Salin Link') + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</form>';
+}
+
+function closeMonitorLinkForm() {
+  _monEditingId = null;
+  var wrap = document.getElementById('mon-link-form-wrap');
+  if (wrap) wrap.innerHTML = '';
+}
+
+function toggleAllMonitorLocCheckboxes() {
+  var cbs = document.querySelectorAll('input[name="mon-loc-cb"]');
+  if (!cbs.length) return;
+  var allChecked = true;
+  cbs.forEach(function(cb) { if (!cb.checked) allChecked = false; });
+  cbs.forEach(function(cb) { cb.checked = !allChecked; });
+}
+
+function saveMonitorLink(ev) {
+  ev.preventDefault();
+  if (!activeCompany || !activeCompany.id) return;
+
+  var label = String((document.getElementById('mon-f-label') || {}).value || '').trim();
+  var roleType = String((document.getElementById('mon-f-role') || {}).value || 'korlap');
+  var expDate = String((document.getElementById('mon-f-exp') || {}).value || '').trim();
+
+  var locIds = [];
+  document.querySelectorAll('input[name="mon-loc-cb"]:checked').forEach(function(cb) {
+    if (cb.value) locIds.push(cb.value);
+  });
+
+  if (!label) {
+    showToast('Label link wajib diisi.', true);
+    return;
+  }
+  if (!locIds.length) {
+    showToast('Pilih minimal 1 lokasi penempatan.', true);
+    return;
+  }
+
+  // Pastikan hanya lokasi yang diizinkan RBAC yang disimpan
+  var allowed = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
+  if (allowed && allowed.length) {
+    locIds = locIds.filter(function(id) { return allowed.indexOf(id) !== -1; });
+    if (!locIds.length) {
+      showToast('Lokasi yang dipilih berada di luar hak akses Anda.', true);
+      return;
+    }
+  }
+
+  var expiresAt = expDate ? (expDate + 'T23:59:59+07:00') : null;
+  var btn = document.getElementById('mon-f-submit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+
+  if (_monEditingId) {
+    sb.from('os_monitoring_links')
+      .update({
+        label: label,
+        role_type: roleType,
+        location_ids: locIds,
+        expires_at: expiresAt
+      })
+      .eq('id', _monEditingId)
+      .eq('company_id', activeCompany.id)
+      .then(function(res) {
+        if (res.error) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Simpan Perubahan'; }
+          showToast('Gagal memperbarui link: ' + res.error.message, true);
+          return;
+        }
+        closeMonitorLinkForm();
+        loadMonitoringLinksList();
+        showToast('Link monitoring berhasil diperbarui');
+      });
+  } else {
+    var newToken = generateSecureMonitorToken();
+    sb.from('os_monitoring_links')
+      .insert([{
+        company_id: activeCompany.id,
+        label: label,
+        role_type: roleType,
+        location_ids: locIds,
+        token: newToken,
+        is_active: true,
+        expires_at: expiresAt
+      }])
+      .then(function(res) {
+        if (res.error) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Buat & Salin Link'; }
+          showToast('Gagal membuat link: ' + res.error.message, true);
+          return;
+        }
+        var url = buildMonitorPublicUrl(newToken);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).catch(function() {});
+        }
+        closeMonitorLinkForm();
+        loadMonitoringLinksList();
+        showToast('Link monitoring dibuat & disalin ke clipboard');
+      });
+  }
+}
+
+function toggleMonitorLinkActive(id, nextActive) {
+  if (!activeCompany || !activeCompany.id || !id) return;
+  sb.from('os_monitoring_links')
+    .update({ is_active: !!nextActive })
+    .eq('id', id)
+    .eq('company_id', activeCompany.id)
+    .then(function(res) {
+      if (res.error) {
+        showToast('Gagal mengubah status link: ' + res.error.message, true);
+        return;
+      }
+      loadMonitoringLinksList();
+      showToast(nextActive ? 'Link monitoring diaktifkan' : 'Link monitoring dinonaktifkan');
+    });
+}
+
+function copyMonitorLinkUrl(id) {
+  var item = _monLinksCache.find(function(x) { return x.id === id; });
+  if (!item) return;
+  var url = buildMonitorPublicUrl(item.token);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(function() {
+      showToast('Link monitoring disalin ke clipboard');
+    }).catch(function() {
+      prompt('Salin link monitoring:', url);
+    });
+  } else {
+    prompt('Salin link monitoring:', url);
+  }
+}
+
+function deleteMonitorLink(id) {
+  var item = _monLinksCache.find(function(x) { return x.id === id; });
+  if (!item || !activeCompany || !activeCompany.id) return;
+  hrConfirmAction({
+    title: 'Hapus Link Monitoring?',
+    message: 'Tautan "' + item.label + '" akan dihapus permanen dan tidak bisa lagi diakses oleh penerima.',
+    confirmText: 'Ya, Hapus',
+    danger: true
+  }, function() {
+    sb.from('os_monitoring_links')
+      .delete()
+      .eq('id', id)
+      .eq('company_id', activeCompany.id)
+      .then(function(res) {
+        if (res.error) {
+          showToast('Gagal menghapus link: ' + res.error.message, true);
+          return;
+        }
+        if (_monEditingId === id) closeMonitorLinkForm();
+        loadMonitoringLinksList();
+        showToast('Link monitoring dihapus');
+      });
+  });
+}
+
