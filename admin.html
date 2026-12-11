@@ -34,12 +34,93 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    (function() {
+      try {
+        if (localStorage.getItem('hris_dark') === '1') {
+          document.documentElement.classList.remove('light');
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch (e) {}
+    })();
+  </script>
   <style>
     :root { --primary: #1D5BD6; }
     .nav-btn.active { background-color: #0F2942; color: #FFFFFF; font-weight: 700; }
     .dark .nav-btn.active { background-color: #1D5BD6; color: #FFFFFF; }
-    .nav-btn.active .nav-num { color: #93C5FD; }
-    .dark .nav-btn.active .nav-num { color: #BFDBFE; }
+    .nav-btn.active .nav-num, .nav-btn.active .nav-ico { color: #93C5FD; }
+    .dark .nav-btn.active .nav-num, .dark .nav-btn.active .nav-ico { color: #DBEAFE; }
+
+    /* Neo-Swiss Dark Mode & Form Control Polish */
+    .dark input, .dark select, .dark textarea { color-scheme: dark; }
+    .dark table thead tr { border-color: rgba(51, 65, 85, 0.85); }
+    .dark table tbody tr { border-color: rgba(30, 41, 59, 0.9); }
+
+    /* Desktop Collapsible Sidebar (mobile tetap drawer penuh) */
+    @media (min-width: 1024px) {
+      #sidebar {
+        transition: width 180ms ease;
+      }
+      #sidebar.sidebar-collapsed {
+        width: 76px;
+      }
+      #sidebar.sidebar-collapsed .sidebar-brand-text,
+      #sidebar.sidebar-collapsed .nav-label,
+      #sidebar.sidebar-collapsed .nav-group-label,
+      #sidebar.sidebar-collapsed .sidebar-profile-text {
+        display: none;
+      }
+      #sidebar.sidebar-collapsed .sidebar-header {
+        padding: 14px 10px;
+        flex-direction: column;
+        gap: 10px;
+      }
+      #sidebar.sidebar-collapsed .sidebar-brand-wrap {
+        justify-content: center;
+      }
+      #sidebar.sidebar-collapsed .nav-group-divider {
+        display: block;
+      }
+      #sidebar.sidebar-collapsed .nav-btn {
+        position: relative;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 2px;
+        padding: 8px 4px;
+      }
+      #sidebar.sidebar-collapsed .nav-btn-left {
+        flex-direction: column;
+        gap: 2px;
+        justify-content: center;
+        align-items: center;
+      }
+      #sidebar.sidebar-collapsed .nav-num {
+        font-size: 10px;
+        line-height: 1;
+      }
+      #sidebar.sidebar-collapsed .nav-badge {
+        position: absolute;
+        top: 3px;
+        right: 4px;
+        padding: 0 4px;
+        min-width: 16px;
+        height: 15px;
+        font-size: 9px;
+        line-height: 15px;
+        text-align: center;
+      }
+      #sidebar.sidebar-collapsed .sidebar-footer-card {
+        flex-direction: column;
+        padding: 8px 4px;
+        gap: 8px;
+      }
+      #sidebar.sidebar-collapsed .sidebar-footer-actions {
+        flex-direction: column;
+        gap: 4px;
+      }
+    }
   </style>
 </head>
 <body class="bg-[#F7F9FC] text-[#0F2942] dark:bg-slate-950 dark:text-slate-100 font-sans antialiased">
@@ -83,53 +164,77 @@
     <!-- SIDEBAR -->
     <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
       <div class="overflow-y-auto flex-1">
-        <div class="p-5 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800">
-          <div class="flex items-center gap-3 min-w-0">
+        <div class="sidebar-header p-4 lg:px-4 lg:py-4 flex items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800">
+          <div class="sidebar-brand-wrap flex items-center gap-3 min-w-0">
             <img id="hr-logo" class="h-9 max-w-[130px] object-contain hidden" alt="Logo" />
             <div id="hr-initials" class="w-9 h-9 rounded-xl bg-[#0F2942] dark:bg-[#1D5BD6] text-white flex items-center justify-center font-bold text-sm shrink-0">VP</div>
-            <div class="min-w-0">
+            <div class="sidebar-brand-text min-w-0">
               <p id="hr-brand-kicker" class="text-[11px] font-bold uppercase tracking-wider text-[#0D9488] dark:text-teal-400">Veropsa People</p>
               <h1 id="hr-company" class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate leading-tight">-</h1>
             </div>
           </div>
+          <button id="sidebar-collapse-btn" type="button" onclick="window.hrToggleSidebarCollapse()" title="Lipat Sidebar" aria-label="Lipat Sidebar" aria-expanded="true" class="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:text-[#0F2942] dark:hover:text-white hover:bg-[#F7F9FC] dark:hover:bg-slate-800 transition-colors shrink-0">
+            <svg id="sidebar-collapse-icon" class="w-4 h-4 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+          </button>
           <button onclick="toggleMobileSidebar()" class="lg:hidden px-2 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Tutup menu">Tutup</button>
         </div>
 
-        <nav class="p-3 space-y-6">
+        <nav class="p-3 space-y-5">
           <div>
-            <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Operasional</p>
+            <p class="nav-group-label px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Operasional</p>
             <div class="space-y-1">
-              <button id="nav-dash" onclick="showHrPage('dash', this)" class="nav-btn active w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-500">01</span><span>Dashboard</span>
+              <button id="nav-dash" data-tooltip="01 Dashboard" onclick="showHrPage('dash', this)" class="nav-btn active w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v2a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10-4a1 1 0 011-1h4a1 1 0 011 1v8a1 1 0 01-1 1h-4a1 1 0 01-1-1v-8z"/></svg>
+                <span class="nav-num font-mono text-xs text-slate-500">01</span>
+                <span class="nav-label truncate">Dashboard</span>
               </button>
-              <button id="nav-pres" data-feature="people_presensi" onclick="showHrPage('pres', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-500">02</span><span>Presensi & Rekap</span>
+              <button id="nav-pres" data-feature="people_presensi" data-tooltip="02 Presensi & Rekap" onclick="showHrPage('pres', this)" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span class="nav-num font-mono text-xs text-slate-500">02</span>
+                <span class="nav-label truncate">Presensi & Rekap</span>
               </button>
-              <button id="nav-req" data-feature="people_pengajuan" onclick="showHrPage('req', this)" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="flex items-center gap-3"><span class="nav-num font-mono text-xs text-slate-500">03</span><span>Pengajuan & Izin</span></span>
-                <span id="nav-req-badge" class="hidden px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">0</span>
+              <button id="nav-req" data-feature="people_pengajuan" data-tooltip="03 Pengajuan & Izin" onclick="showHrPage('req', this)" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <span class="nav-btn-left flex items-center gap-2.5 min-w-0">
+                  <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  <span class="nav-num font-mono text-xs text-slate-500">03</span>
+                  <span class="nav-label truncate">Pengajuan & Izin</span>
+                </span>
+                <span id="nav-req-badge" class="nav-badge hidden px-2 py-0.5 text-[10px] font-bold font-mono tabular-nums rounded-full bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">0</span>
               </button>
-              <button id="nav-bpjs" data-feature="people_bpjs" onclick="showHrPage('bpjs', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-500">04</span><span>Kontrol BPJS</span>
+              <button id="nav-bpjs" data-feature="people_bpjs" data-tooltip="04 Kontrol BPJS" onclick="showHrPage('bpjs', this)" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                <span class="nav-num font-mono text-xs text-slate-500">04</span>
+                <span class="nav-label truncate">Kontrol BPJS</span>
               </button>
-              <button id="nav-eval" onclick="showHrPage('eval', this)" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="flex items-center gap-3"><span class="nav-num font-mono text-xs text-slate-500">05</span><span>Penilaian OS</span></span>
-                <span id="nav-eval-badge" class="hidden px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">0</span>
+              <button id="nav-eval" data-tooltip="05 Penilaian OS" onclick="showHrPage('eval', this)" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <span class="nav-btn-left flex items-center gap-2.5 min-w-0">
+                  <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+                  <span class="nav-num font-mono text-xs text-slate-500">05</span>
+                  <span class="nav-label truncate">Penilaian OS</span>
+                </span>
+                <span id="nav-eval-badge" class="nav-badge hidden px-2 py-0.5 text-[10px] font-bold font-mono tabular-nums rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">0</span>
               </button>
             </div>
           </div>
 
           <div>
-            <p class="px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Master & Sistem</p>
+            <p class="nav-group-label px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Master & Sistem</p>
+            <div class="nav-group-divider hidden mx-2 mb-3 border-t border-slate-200 dark:border-slate-800"></div>
             <div class="space-y-1">
-              <button id="nav-emp" onclick="showHrPage('emp', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-500">06</span><span>Master Karyawan</span>
+              <button id="nav-emp" data-tooltip="06 Master Karyawan" onclick="showHrPage('emp', this)" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                <span class="nav-num font-mono text-xs text-slate-500">06</span>
+                <span class="nav-label truncate">Master Karyawan</span>
               </button>
-              <button id="nav-loc" onclick="showHrPage('loc', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-500">07</span><span>Lokasi Penempatan</span>
+              <button id="nav-loc" data-tooltip="07 Lokasi Penempatan" onclick="showHrPage('loc', this)" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                <span class="nav-num font-mono text-xs text-slate-500">07</span>
+                <span class="nav-label truncate">Lokasi Penempatan</span>
               </button>
-              <button id="nav-set" onclick="showHrPage('set', this)" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-                <span class="nav-num font-mono text-xs text-slate-500">08</span><span>Pengaturan</span>
+              <button id="nav-set" data-tooltip="08 Pengaturan" onclick="showHrPage('set', this)" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+                <svg class="nav-ico w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                <span class="nav-num font-mono text-xs text-slate-500">08</span>
+                <span class="nav-label truncate">Pengaturan</span>
               </button>
             </div>
           </div>
@@ -138,20 +243,20 @@
 
       <!-- COMPACT PROFILE FOOTER -->
       <div class="p-3 border-t border-slate-200/80 dark:border-slate-800">
-        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
+        <div class="sidebar-footer-card flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="w-8 h-8 rounded-lg bg-[#0F2942] dark:bg-[#1D5BD6] text-white flex items-center justify-center text-xs font-bold shrink-0">HR</div>
-            <div class="min-w-0">
+            <div class="sidebar-profile-text min-w-0">
               <p id="hr-user-role-name" class="text-xs font-bold text-[#0F2942] dark:text-white truncate">Admin HR</p>
               <p id="hr-user-email" class="text-[11px] text-slate-600 dark:text-slate-400 truncate">-</p>
             </div>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <button onclick="toggleTheme()" title="Mode Gelap / Terang" class="p-1.5 rounded-lg text-slate-600 hover:text-[#0F2942] hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-700">
+          <div class="sidebar-footer-actions flex items-center gap-1 shrink-0">
+            <button onclick="toggleTheme()" data-tooltip="Mode Gelap / Terang" title="Mode Gelap / Terang" class="p-1.5 rounded-lg text-slate-600 hover:text-[#0F2942] hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-700 transition-colors">
               <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
               <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
             </button>
-            <button onclick="logoutHr()" title="Keluar" class="p-1.5 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-300 dark:hover:text-rose-400 dark:hover:bg-rose-500/10">
+            <button onclick="logoutHr()" data-tooltip="Keluar" title="Keluar" class="p-1.5 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-300 dark:hover:text-rose-400 dark:hover:bg-rose-500/10 transition-colors">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
             </button>
           </div>
@@ -161,54 +266,246 @@
 
     <!-- MAIN CONTENT -->
     <main class="flex-1 min-w-0 flex flex-col">
-      <!-- MOBILE BAR (SOLID, TANPA BLUR) -->
-      <div class="lg:hidden sticky top-0 z-20 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between shadow-sm">
-        <div class="flex items-center gap-2.5">
-          <button onclick="toggleMobileSidebar()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F2942] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Buka menu">
+      <!-- STICKY TOPBAR ENTERPRISE (SOLID, TANPA BLUR) -->
+      <header id="hr-topbar" class="sticky top-0 z-20 h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F2942] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0" aria-label="Buka menu">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             <span>Menu</span>
           </button>
-          <span id="hr-mobile-title" class="font-extrabold text-sm text-[#0F2942] dark:text-white">Veropsa People</span>
+          <span id="hr-mobile-title" class="hidden">Veropsa People</span>
+          <nav id="hr-breadcrumb" aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs sm:text-sm min-w-0">
+            <span id="hr-breadcrumb-group" class="hidden sm:inline font-semibold text-slate-500 dark:text-slate-400 truncate">Operasional</span>
+            <span class="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
+            <span id="hr-breadcrumb-num" class="font-mono text-xs font-bold text-[#0D9488] dark:text-teal-400 shrink-0">01</span>
+            <span id="hr-breadcrumb-label" class="font-extrabold text-[#0F2942] dark:text-white truncate">Dashboard</span>
+          </nav>
         </div>
-        <button onclick="toggleTheme()" class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F2942] dark:text-slate-200">Tema</button>
-      </div>
 
-      <div class="p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- QUICK SEARCH TRIGGER (Ctrl+K) -->
+          <button id="btn-quick-search" type="button" onclick="window.hrOpenQuickSearch()" title="Pencarian Cepat (Ctrl+K)" class="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] dark:hover:border-blue-500 text-slate-500 dark:text-slate-300 transition-colors">
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
+            <span class="hidden md:inline text-xs font-medium text-slate-500 dark:text-slate-400 pr-2">Cari karyawan, lokasi, menu...</span>
+            <kbd id="hr-qs-kbd" class="hidden sm:inline-block px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-300">Ctrl K</kbd>
+          </button>
 
-        <!-- 01 / DASHBOARD -->
+          <!-- STORAGE PROVIDER STATUS BADGE -->
+          <button id="hr-storage-badge" type="button" onclick="window.hrUiOnStorageBadgeClick()" title="Status Penyimpanan Foto" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700">
+            <span id="hr-storage-dot" class="w-1.5 h-1.5 rounded-full bg-[#1D5BD6] dark:bg-blue-400 shrink-0"></span>
+            <span id="hr-storage-text">Apps Script</span>
+          </button>
+
+          <!-- MOBILE THEME TOGGLE -->
+          <button type="button" onclick="toggleTheme()" class="lg:hidden px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F2942] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+            <span id="hr-mobile-theme-label">Gelap</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+
+        <!-- 01 / DASHBOARD — EXECUTIVE COMMAND CENTER -->
         <section id="page-dash" class="space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">01</span><span>/</span><span>Ringkasan</span></div>
-              <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Dashboard HRIS</h2>
+              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <span class="font-mono text-[#0D9488] dark:text-teal-400">01</span>
+                <span>/</span>
+                <span>Executive Command Center</span>
+                <span class="text-slate-300 dark:text-slate-700">•</span>
+                <span id="dash-today-label" class="font-medium text-slate-500 dark:text-slate-400">-</span>
+              </div>
+              <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Dashboard Operasional HRIS</h2>
             </div>
-            <button onclick="loadHrData(true)" class="self-start sm:self-auto px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">↻ Muat Ulang</button>
-          </div>
-
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
-              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Karyawan Aktif</span>
-              <div id="k-emp" class="text-3xl font-extrabold tabular-nums text-[#0F2942] dark:text-white mt-2">0</div>
-            </div>
-            <div data-feature="people_presensi" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
-              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Presensi Hari Ini</span>
-              <div id="k-hadir" class="text-3xl font-extrabold tabular-nums mt-2 text-emerald-600 dark:text-emerald-400">0</div>
-            </div>
-            <div data-feature="people_pengajuan" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
-              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Pengajuan Menunggu</span>
-              <div id="k-req" class="text-3xl font-extrabold tabular-nums mt-2 text-rose-600 dark:text-rose-400">0</div>
-            </div>
-            <div data-feature="people_bpjs" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
-              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">BPJS Perlu Tindakan</span>
-              <div id="k-bpjs" class="text-3xl font-extrabold tabular-nums mt-2 text-amber-600 dark:text-amber-400">0</div>
+            <div class="flex items-center gap-3 self-start sm:self-auto">
+              <span id="dash-last-updated" class="hidden sm:inline text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400"></span>
+              <button id="dash-refresh-btn" type="button" onclick="window.hrDashRefresh(true)" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] disabled:opacity-60 text-white transition-colors shadow-sm">↻ Muat Ulang Data</button>
             </div>
           </div>
 
-          <div data-feature="people_bpjs" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 font-bold text-sm text-[#0F2942] dark:text-white">Peringatan Kontrol BPJS</div>
+          <!-- 4 KARTU KPI DENGAN KONTEKS TREN -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <!-- KPI 1: Karyawan Aktif -->
+            <div onclick="window.hrDashGoToEmployees()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-[#1D5BD6]/60 dark:hover:border-blue-500/50 transition-colors shadow-sm flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Karyawan Aktif</span>
+                <span class="w-8 h-8 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[#0F2942] dark:text-slate-200 flex items-center justify-center">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                </span>
+              </div>
+              <div class="mt-3">
+                <div id="k-emp" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-[#0F2942] dark:text-white">0</div>
+                <p id="dash-kpi-emp-sub" class="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1.5">0 lokasi penempatan aktif</p>
+              </div>
+            </div>
+
+            <!-- KPI 2: Kehadiran Hari Ini -->
+            <div id="dash-kpi-hadir-card" data-feature="people_presensi" class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kehadiran Hari Ini</span>
+                <span class="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 text-[#0D9488] dark:text-teal-300 flex items-center justify-center">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </span>
+              </div>
+              <div class="mt-3">
+                <div class="flex items-baseline gap-2.5">
+                  <span id="k-hadir" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-[#0D9488] dark:text-teal-400">0</span>
+                  <span id="dash-kpi-hadir-pct" class="text-sm font-bold font-mono tabular-nums text-slate-600 dark:text-slate-300">0,0%</span>
+                </div>
+                <div class="mt-2">
+                  <span id="dash-kpi-hadir-trend" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono tabular-nums bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Memuat tren...</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- KPI 3: Terlambat & Belum Absen (Clickable -> 02 Presensi) -->
+            <div id="dash-kpi-late-card" data-feature="people_presensi" onclick="window.hrDashGoToPresToday()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-amber-400 dark:hover:border-amber-500/60 transition-colors shadow-sm flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Terlambat &amp; Belum Absen</span>
+                <span class="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </span>
+              </div>
+              <div class="mt-3">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span id="dash-kpi-late-missing" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-amber-600 dark:text-amber-400">0</span>
+                  <span class="text-[11px] font-bold text-[#1D5BD6] dark:text-blue-400 group-hover:underline">Buka Presensi →</span>
+                </div>
+                <p id="dash-kpi-late-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">0 terlambat • 0 belum absen</p>
+              </div>
+            </div>
+
+            <!-- KPI 4: Perlu Tindak Lanjut -->
+            <div id="dash-kpi-followup-card" onclick="window.hrDashGoToFollowUp()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500/60 transition-colors shadow-sm flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Perlu Tindak Lanjut</span>
+                <span class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 flex items-center justify-center">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+                </span>
+              </div>
+              <div class="mt-3">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span id="dash-kpi-followup" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-rose-600 dark:text-rose-400">0</span>
+                  <span id="k-req" class="hidden">0</span>
+                  <span class="text-[11px] font-bold text-[#1D5BD6] dark:text-blue-400 group-hover:underline">Tindak Lanjut →</span>
+                </div>
+                <p id="dash-kpi-followup-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">0 pengajuan • 0 saran baru</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3 GRAFIK INTERAKTIF (LAZY-LOAD CHART.JS) -->
+          <div id="dash-charts-grid" data-feature="people_presensi" class="space-y-4">
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <!-- Grafik 1: Tren Kehadiran -->
+              <div class="xl:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                  <div>
+                    <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Tren Kehadiran Harian</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Perbandingan personel hadir tepat waktu vs terlambat</p>
+                  </div>
+                  <div class="inline-flex items-center p-1 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
+                    <button id="dash-trend-pill-7" type="button" onclick="window.hrDashSetTrendRange(7)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-[#1D5BD6] text-white transition-colors">7 Hari</button>
+                    <button id="dash-trend-pill-14" type="button" onclick="window.hrDashSetTrendRange(14)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">14 Hari</button>
+                    <button id="dash-trend-pill-30" type="button" onclick="window.hrDashSetTrendRange(30)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">30 Hari</button>
+                  </div>
+                </div>
+                <div class="relative h-64 w-full">
+                  <canvas id="chart-dash-trend"></canvas>
+                </div>
+              </div>
+
+              <!-- Grafik 2: Komposisi Hari Ini (Doughnut) -->
+              <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+                <div>
+                  <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Komposisi Hari Ini</h3>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Distribusi status seluruh personel aktif</p>
+                </div>
+                <div class="relative h-48 w-full my-3 flex items-center justify-center">
+                  <canvas id="chart-dash-comp"></canvas>
+                  <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span id="dash-comp-total" class="text-2xl font-extrabold font-mono tabular-nums text-[#0F2942] dark:text-white leading-none">0</span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-1">Personel Aktif</span>
+                  </div>
+                </div>
+                <div id="dash-comp-legend" class="grid grid-cols-2 gap-1.5"></div>
+              </div>
+            </div>
+
+            <!-- Grafik 3: Perbandingan per Lokasi (Horizontal Bar) -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Perbandingan per Lokasi Penempatan</h3>
+                  <p id="dash-loc-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Persentase kehadiran bulan berjalan antar-lokasi</p>
+                </div>
+                <div class="inline-flex items-center p-1 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
+                  <button id="dash-loc-mode-attendance" type="button" onclick="window.hrDashSetLocChartMode('attendance')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-[#1D5BD6] text-white transition-colors">Kehadiran Bulan Ini</button>
+                  <button id="dash-loc-mode-eval" type="button" onclick="window.hrDashSetLocChartMode('eval')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Skor Evaluasi</button>
+                </div>
+              </div>
+              <div class="relative h-64 w-full">
+                <canvas id="chart-dash-loc"></canvas>
+                <div id="dash-loc-empty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANEL ACTION CENTER (ANTREAN TUGAS HR) -->
+          <div id="dash-action-center" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <!-- 1. Pengajuan Menunggu Persetujuan -->
+            <div id="dash-ac-req-card" data-feature="people_pengajuan" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+              <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Pengajuan Menunggu</h3>
+                  <span id="dash-ac-req-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">0</span>
+                </div>
+                <button type="button" onclick="window.hrDashGoToRequests()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline shrink-0">Lihat Semua →</button>
+              </div>
+              <div id="dash-ac-requests" class="divide-y divide-slate-100 dark:divide-slate-800 flex-1">
+                <div class="py-8 px-4 text-center text-xs text-slate-400">Memuat antrean pengajuan...</div>
+              </div>
+            </div>
+
+            <!-- 2. Saran Publik Terbaru -->
+            <div id="dash-ac-fb-card" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+              <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Saran Publik Terbaru</h3>
+                  <span id="dash-ac-fb-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-teal-50 text-[#0D9488] border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30">0</span>
+                </div>
+                <button type="button" onclick="window.hrDashGoToFeedback()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline shrink-0">Buka Saran →</button>
+              </div>
+              <div id="dash-ac-feedback" class="divide-y divide-slate-100 dark:divide-slate-800 flex-1">
+                <div class="py-8 px-4 text-center text-xs text-slate-400">Memuat saran publik...</div>
+              </div>
+            </div>
+
+            <!-- 3. Status Periode Evaluasi Aktif -->
+            <div id="dash-ac-eval-card" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+              <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Periode Evaluasi Aktif</h3>
+                <button type="button" onclick="window.hrDashGoToEval()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline shrink-0">05 Penilaian →</button>
+              </div>
+              <div id="dash-ac-eval" class="flex-1">
+                <div class="py-8 px-4 text-center text-xs text-slate-400">Memuat status evaluasi...</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PERINGATAN KONTROL BPJS (RINGKAS & KOMPATIBEL) -->
+          <div id="dash-bpjs-panel" data-feature="people_bpjs" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <h3 class="font-extrabold text-sm text-[#0F2942] dark:text-white">Peringatan Kontrol BPJS</h3>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"><span id="k-bpjs">0</span> perlu tindakan</span>
+              </div>
+              <button type="button" onclick="window.hrDashGoToBpjs()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline">Kelola BPJS →</button>
+            </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
-                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama</th><th class="py-3.5 px-4">Status Kerja</th><th class="py-3.5 px-4">BPJS Kesehatan</th><th class="py-3.5 px-4">BPJS Ketenagakerjaan</th></tr></thead>
+                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3 px-4">NIK KTP</th><th class="py-3 px-4">Nama</th><th class="py-3 px-4">Status Kerja</th><th class="py-3 px-4">BPJS Kesehatan</th><th class="py-3 px-4">BPJS Ketenagakerjaan</th></tr></thead>
                 <tbody id="dash-bpjs-body" class="divide-y divide-slate-100 dark:divide-slate-800"><tr><td colspan="5" class="py-6 px-4 text-slate-500">Memuat...</td></tr></tbody>
               </table>
             </div>
@@ -506,7 +803,9 @@
 
   <script src="/config.js"></script>
   <script src="/js/storage-helper.js"></script>
+  <script src="/js/hr-ui.js"></script>
   <script src="/hr.js"></script>
+  <script src="/js/hr-dashboard.js"></script>
   <script src="/js/hr-settings.js"></script>
   <script src="/js/hr-eval.js"></script>
 </body>
