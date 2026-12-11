@@ -868,6 +868,41 @@ function uploadDrive(url, payload, attempt, done) {
     });
 }
 
+function getVeropsaDeviceId() {
+  var key = 'veropsa_device_id';
+  try {
+    var existing = localStorage.getItem(key);
+    if (existing && existing.indexOf('DEV-') === 0 && existing.length >= 12) return existing;
+  } catch (e) {}
+
+  var randHex = '';
+  try {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      randHex = window.crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+    } else if (window.crypto && window.crypto.getRandomValues) {
+      var arr = new Uint8Array(6);
+      window.crypto.getRandomValues(arr);
+      for (var i = 0; i < arr.length; i++) randHex += ('0' + arr[i].toString(16)).slice(-2).toUpperCase();
+    }
+  } catch (e) {}
+  if (!randHex) {
+    randHex = (Math.random().toString(16).slice(2) + Date.now().toString(16)).slice(0, 12).toUpperCase();
+  }
+
+  var ua = String(navigator.userAgent || '');
+  var plat = /Android/i.test(ua) ? 'AND'
+    : (/iPhone|iPad|iPod/i.test(ua) ? 'IOS'
+    : (/Win/i.test(ua) ? 'WIN'
+    : (/Mac/i.test(ua) ? 'MAC' : 'WEB')));
+  var scr = (window.screen && window.screen.width && window.screen.height)
+    ? (Math.min(window.screen.width, window.screen.height) + 'x' + Math.max(window.screen.width, window.screen.height))
+    : 'STD';
+  var devId = 'DEV-' + randHex + '-' + plat + '-' + scr;
+
+  try { localStorage.setItem(key, devId); } catch (e) {}
+  return devId;
+}
+
 function onPhotoCaptured(e) {
   var file = e.target.files[0]; if (!file) return;
   var tipeNow = pendingType;
@@ -884,6 +919,7 @@ function onPhotoCaptured(e) {
       var dlText = document.getElementById('dl-ket').value.trim();
       var wmLoc = isDlNow ? ('DINAS LUAR: ' + dlText) : (actualLoc ? (actualLoc.nama_lokasi + ' (' + actualLoc.kota + ')') : 'GPS Terverifikasi');
       var ket = isDlNow ? ('[DINAS LUAR] ' + dlText) : '';
+      var deviceId = getVeropsaDeviceId();
 
       sb.rpc('hris_emp_submit_attendance', {
         p_nik: empSession.nik, p_pin: empSession.pin, p_tipe: tipeNow,
@@ -907,6 +943,16 @@ function onPhotoCaptured(e) {
         if (faceRes.newDescriptor) empSession.data.employee.face_descriptor = faceRes.newDescriptor;
         document.getElementById('dl-ket').value = '';
         var attId = d.attendance_id;
+        // Rekam device_id secara senyap & backward-compatible (tidak memblokir presensi bila migrasi SQL belum dijalankan)
+        if (attId && deviceId) {
+          try {
+            sb.rpc('hris_emp_attach_device', {
+              p_nik: empSession.nik, p_pin: empSession.pin,
+              p_att_id: attId, p_device_id: deviceId,
+              p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
+            }).then(function() {}, function() {});
+          } catch (devErr) {}
+        }
         var webhook = empSession.data.settings ? empSession.data.settings.drive_webhook_url : '';
         var secret = empSession.data.settings ? empSession.data.settings.drive_secret : '';
         var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);

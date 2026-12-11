@@ -494,6 +494,40 @@
             </div>
           </div>
 
+          <!-- RADAR ANOMALI & ANTI-TITIP ABSEN -->
+          <div id="dash-anomaly-card" data-feature="people_presensi" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Radar Anomali &amp; Anti-Titip Absen</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Deteksi otomatis perangkat ganda, pola keterlambatan beruntun, dan presensi tanpa wajah (klik kartu untuk detail)</p>
+              </div>
+              <span id="dash-anom-summary-badge" class="self-start sm:self-auto px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">Status Aman</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <button type="button" onclick="window.hrDashOpenAnomalyDrawer('duplicate_device')" class="text-left p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 transition-colors flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Perangkat Ganda</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">1 HP dipakai &ge; 2 NIK hari ini</p>
+                </div>
+                <span id="dash-anom-dup-count" class="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white shrink-0">0</span>
+              </button>
+              <button type="button" onclick="window.hrDashOpenAnomalyDrawer('late_streak')" class="text-left p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 transition-colors flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Telat &ge; 3 Hari Beruntun</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Pola keterlambatan aktif</p>
+                </div>
+                <span id="dash-anom-streak-count" class="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white shrink-0">0</span>
+              </button>
+              <button type="button" onclick="window.hrDashOpenAnomalyDrawer('no_face')" class="text-left p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 transition-colors flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Tanpa Wajah Hari Ini</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Perlu verifikasi manual HR</p>
+                </div>
+                <span id="dash-anom-noface-count" class="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white shrink-0">0</span>
+              </button>
+            </div>
+          </div>
+
           <!-- PANEL ACTION CENTER (ANTREAN TUGAS HR) -->
           <div id="dash-action-center" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <!-- 1. Pengajuan Menunggu Persetujuan -->

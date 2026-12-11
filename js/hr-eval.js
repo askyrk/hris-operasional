@@ -1146,7 +1146,7 @@
     var subTabs = [
       { id: 'ringkasan', label: 'Ringkasan & Skor', count: rows.length },
       { id: 'korlap', label: 'Kepatuhan Korlap', count: scopedKorlaps.length },
-      { id: 'pejabat', label: 'Link Pejabat Lokasi', count: scopedTokenCount },
+      { id: 'pejabat', label: 'Link Monitoring & Pejabat', count: scopedTokenCount },
       { id: 'insiden', label: 'Log Insiden', count: evalCache.incidents.length },
       { id: 'saran', label: 'Saran Publik', count: evalCache.publicFeedback.length, badgeNew: newFeedbackCount },
       { id: 'indikator', label: '⚙ Pengaturan Indikator', count: activeCriteriaCount }
@@ -1521,8 +1521,8 @@
 
     var genForm = period.status === 'open'
       ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">' +
-          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white mb-1">+ Generate Link Penilaian Pejabat Lokasi</h3>' +
-          '<p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Pejabat menilai langsung tanpa login memakai indikator dinamis (membedakan indikator OS vs Korlap). Link otomatis nonaktif setelah disubmit.</p>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white mb-1">+ Generate Link Monitoring Live &amp; Penilaian Pejabat</h3>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Satu tautan aman tanpa login bagi Pejabat Lokasi untuk memantau kehadiran harian tim OS secara real-time (read-only) sekaligus mengisi evaluasi bulanan.</p>' +
           '<form onsubmit="window._hrEvalCreateToken(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
             '<div><label class="' + LBL_CLS + '">Lokasi Penempatan</label><select id="tok-loc" required class="' + INP_CLS + '">' + (locOpts || '<option value="">Belum ada lokasi pada periode ini</option>') + '</select></div>' +
             '<div><label class="' + LBL_CLS + '">Nama Pejabat (Opsional)</label><input id="tok-name" placeholder="Bpk/Ibu ..." class="' + INP_CLS + '" /></div>' +
@@ -1536,6 +1536,7 @@
 
     var nowMs = Date.now();
     var scopedTokens = evalCache.tokens.filter(function(t) { return periodIncludesLocation(period, t.location_id); });
+    window._hrEvalWaDraftMap = {};
     var tokRows = scopedTokens.map(function(t) {
       var loc = getLocById(t.location_id);
       var locName = loc ? (loc.nama_lokasi + ' (' + loc.kota + ')') : '-';
@@ -1544,24 +1545,28 @@
       var isUsed = !!t.used_at;
       var isExpired = !isUsed && !isRevoked && (new Date(t.expires_at).getTime() < nowMs);
       var isActive = !isRevoked && !isUsed && !isExpired;
+      var canMonitor = !isRevoked && (new Date(t.expires_at).getTime() >= nowMs);
 
       var stHtml = isUsed
-        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">✓ Sudah Diisi</span><div class="text-[10px] text-slate-400 mt-0.5 font-mono tabular-nums">' + formatDateTimeWIB(t.used_at) + '</div>'
+        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">✓ Evaluasi Diisi</span><div class="text-[10px] text-slate-400 mt-0.5 font-mono tabular-nums">' + formatDateTimeWIB(t.used_at) + '</div>'
         : (isRevoked
             ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 whitespace-nowrap">Dibatalkan</span>'
             : (isExpired
                 ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 whitespace-nowrap">Kedaluwarsa</span>'
-                : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 whitespace-nowrap">Aktif • Menunggu</span>'));
+                : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 whitespace-nowrap">Aktif • Live &amp; Evaluasi</span>'));
 
       var waNum = formatWaNumber(t.pejabat_wa);
       var waDraft = 'Yth. ' + (t.pejabat_name || 'Bapak/Ibu Pejabat Penanggung Jawab') + ',\n\n' +
-        'Mohon kesediaan Bapak/Ibu untuk mengisi penilaian singkat kualitas layanan tenaga outsourcing di *' + locName + '* ' +
-        'untuk periode *' + period.nama_periode + '*.\n\n' +
-        'Tautan penilaian (tanpa login, cukup 1 menit):\n' + url + '\n\n' +
-        'Batas pengisian: *' + formatIndoDate(period.cut_off_date) + '*.\nTerima kasih atas kerja samanya.';
+        'Berikut kami kirimkan tautan *Portal Pejabat Lokasi* untuk *' + locName + '* (periode *' + period.nama_periode + '*).\n\n' +
+        'Melalui tautan ini (tanpa perlu login), Bapak/Ibu dapat:\n' +
+        '1. Memantau *kehadiran harian tim OS secara langsung (Live Monitoring)*.\n' +
+        '2. Mengisi *evaluasi bulanan* kualitas layanan tim OS.\n\n' +
+        'Tautan Portal Pejabat:\n' + url + '\n\n' +
+        'Batas pengisian evaluasi: *' + formatIndoDate(period.cut_off_date) + '*.\nTerima kasih atas kerja samanya.';
+      window._hrEvalWaDraftMap[t.id] = waDraft;
 
-      var waBtn = isActive
-        ? '<a href="https://wa.me/' + (waNum.length >= 9 ? waNum : '') + '?text=' + encodeURIComponent(waDraft) + '" target="_blank" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300">💬 WA</a>'
+      var waBtn = canMonitor
+        ? '<a href="https://wa.me/' + (waNum.length >= 9 ? waNum : '') + '?text=' + encodeURIComponent(waDraft) + '" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300">💬 WA</a>'
         : '';
 
       return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
@@ -1570,9 +1575,10 @@
         '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + formatDateTimeWIB(t.expires_at) + '</td>' +
         '<td class="py-3 px-4">' + stHtml + '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
-          (isActive ? '<button onclick="window._hrEvalCopyLink(\'' + esc(url) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">📋 Salin Link</button>' : '') +
+          (canMonitor ? '<button type="button" onclick="window._hrEvalCopyLink(\'' + esc(url) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">📋 Salin Link</button>' : '') +
+          (canMonitor ? '<button type="button" onclick="window._hrEvalCopyWaMsg(\'' + t.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-700">Salin Pesan WA Pejabat</button>' : '') +
           waBtn +
-          (isActive ? '<button onclick="window._hrEvalRevokeToken(\'' + t.id + '\')" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">Cabut</button>' : '') +
+          (isActive ? '<button type="button" onclick="window._hrEvalRevokeToken(\'' + t.id + '\')" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">Cabut</button>' : '') +
         '</div></td>' +
       '</tr>';
     }).join('');
@@ -1581,14 +1587,14 @@
       ? window.hrEmptyStateHtml({
           colspan: 5,
           title: 'Belum ada link Pejabat untuk periode ini',
-          description: 'Gunakan formulir di atas untuk membuat tautan penilaian unik tanpa login bagi Pejabat Lokasi.'
+          description: 'Gunakan formulir di atas untuk membuat tautan Monitoring Live & Penilaian unik tanpa login bagi Pejabat Lokasi.'
         })
       : '<tr><td colspan="5" class="py-8 px-4 text-center text-slate-400">Belum ada link Pejabat yang dibuat untuk periode ini.</td></tr>';
 
     return '<div class="space-y-4">' +
       genForm +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
-        '<div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 font-bold text-sm text-[#0F2942] dark:text-white">Daftar Link Pejabat — ' + esc(period.nama_periode) + '</div>' +
+        '<div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 font-bold text-sm text-[#0F2942] dark:text-white">Link Monitoring Live &amp; Penilaian Pejabat — ' + esc(period.nama_periode) + '</div>' +
         '<div class="hr-table-scroll">' +
           '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
             '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
@@ -3763,6 +3769,22 @@
       navigator.clipboard.writeText(url).then(function() { showToast('Link disalin ke clipboard'); });
     } else {
       prompt('Salin tautan penilaian ini:', url);
+    }
+  };
+
+  window._hrEvalCopyWaMsg = function(tokId) {
+    var msg = (window._hrEvalWaDraftMap && window._hrEvalWaDraftMap[tokId]) ? window._hrEvalWaDraftMap[tokId] : '';
+    if (!msg) return;
+    var onDone = function() {
+      if (typeof window.hrToast === 'function') window.hrToast('Pesan WA Pejabat disalin ke clipboard', 'success');
+      else showToast('Pesan WA Pejabat disalin ke clipboard');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(onDone).catch(function() {
+        prompt('Salin pesan WA Pejabat ini:', msg);
+      });
+    } else {
+      prompt('Salin pesan WA Pejabat ini:', msg);
     }
   };
 

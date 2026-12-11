@@ -220,10 +220,20 @@
 
     var pAtt = allowPres
       ? sb.from('hris_attendance')
-          .select('employee_id, location_id, tanggal, status, jam_masuk')
+          .select('employee_id, location_id, tanggal, status, jam_masuk, face_status, face_status_masuk, face_status_pulang, device_id')
           .eq('company_id', cid)
           .gte('tanggal', startDate)
           .lte('tanggal', today)
+          .then(function(r) {
+            if (r && r.error) {
+              return sb.from('hris_attendance')
+                .select('employee_id, location_id, tanggal, status, jam_masuk, face_status, face_status_masuk, face_status_pulang')
+                .eq('company_id', cid)
+                .gte('tanggal', startDate)
+                .lte('tanggal', today);
+            }
+            return r;
+          })
       : Promise.resolve({ data: [] });
 
     var pFb = allowEval
@@ -538,6 +548,100 @@
       };
     });
 
+    // Radar Anomali & Anti-Titip Absen (patuh allowed_location_ids & activeEmps)
+    var dupDevBuckets = {};
+    var noFaceToday = [];
+    Object.keys(todayEmpMap).forEach(function(eid) {
+      var row = todayEmpMap[eid];
+      var emp = activeEmpMap[eid];
+      if (!row || !emp) return;
+      var locNm = locNameMap[row.location_id || emp.location_id] || (emp.hris_locations && emp.hris_locations.nama_lokasi) || '-';
+      var jamInStr = row.jam_masuk
+        ? new Date(row.jam_masuk).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })
+        : '—';
+      var dev = String(row.device_id || '').trim();
+      if (dev) {
+        if (!dupDevBuckets[dev]) dupDevBuckets[dev] = [];
+        dupDevBuckets[dev].push({
+          id: emp.id,
+          nama: emp.nama_lengkap || '-',
+          jabatan: emp.jabatan || '-',
+          lokasi: locNm,
+          jamMasuk: jamInStr
+        });
+      }
+      var fm = String(row.face_status_masuk || row.face_status || '').toUpperCase();
+      var fp = String(row.face_status_pulang || '').toUpperCase();
+      if (fm === 'NO_FACE' || fp === 'NO_FACE') {
+        noFaceToday.push({
+          id: emp.id,
+          nama: emp.nama_lengkap || '-',
+          jabatan: emp.jabatan || '-',
+          lokasi: locNm,
+          jamMasuk: jamInStr,
+          detail: (fm === 'NO_FACE' && fp === 'NO_FACE') ? 'Masuk & Pulang Tanpa Wajah' : (fm === 'NO_FACE' ? 'Masuk Tanpa Wajah' : 'Pulang Tanpa Wajah')
+        });
+      }
+    });
+
+    var duplicateDevices = Object.keys(dupDevBuckets)
+      .filter(function(dev) { return dupDevBuckets[dev].length >= 2; })
+      .map(function(dev) {
+        return {
+          deviceId: dev,
+          employees: dupDevBuckets[dev]
+        };
+      });
+
+    // Pola Terlambat >= 3 hari kerja berturut-turut
+    var recentWorkdays = [];
+    for (var wdStep = 0; wdStep < 21 && recentWorkdays.length < 14; wdStep++) {
+      var wdDate = addDaysStr(today, -wdStep);
+      var wdDow = getDayOfWeekUTC(wdDate);
+      if (wdDow === 0 || holidays[wdDate]) continue;
+      recentWorkdays.push(wdDate);
+    }
+
+    var lateStreaks = [];
+    activeEmps.forEach(function(emp) {
+      if (emp.work_pattern === 'SHIFT') return;
+      var streak = 0;
+      var streakDates = [];
+      for (var k = 0; k < recentWorkdays.length; k++) {
+        var dYmd = recentWorkdays[k];
+        var r = byDateEmp[dYmd] ? byDateEmp[dYmd][emp.id] : null;
+        if (!r) {
+          // Jika hari ini belum presensi, mulai hitung dari hari kerja sebelumnya
+          if (k === 0 && dYmd === today) continue;
+          break;
+        }
+        var cls = classifyAttendanceStatus(r.status, emp.work_pattern);
+        if (cls === 'LATE') {
+          streak++;
+          streakDates.push(dYmd);
+        } else {
+          break;
+        }
+      }
+      if (streak >= 3) {
+        lateStreaks.push({
+          id: emp.id,
+          nama: emp.nama_lengkap || '-',
+          jabatan: emp.jabatan || '-',
+          lokasi: locNameMap[emp.location_id] || (emp.hris_locations && emp.hris_locations.nama_lokasi) || '-',
+          streak: streak,
+          dates: streakDates
+        });
+      }
+    });
+    lateStreaks.sort(function(a, b) { return b.streak - a.streak; });
+
+    var anomalies = {
+      duplicateDevices: duplicateDevices,
+      lateStreaks: lateStreaks,
+      noFaceToday: noFaceToday
+    };
+
     // Evaluation progress & location eval averages
     var evalInfo = computeEvalProgress(activeEmps, activeEmpMap, locNameMap);
 
@@ -563,6 +667,7 @@
       trend30: trend30,
       locAttendanceList: locAttendanceList,
       geoLocations: geoLocations,
+      anomalies: anomalies,
       workdaysCount: workdaysCount,
       pendingRequests: pendingRequests,
       newFeedbacks: newFeedbacks,
@@ -667,6 +772,7 @@
 
     renderDashboardHeaderMeta();
     renderKpiCards(m);
+    renderAnomalyRadar(m);
     renderActionCenter(m);
     applyDashboardRbacVisibility();
 
@@ -688,6 +794,155 @@
       }
     }
   }
+
+  function renderAnomalyRadar(m) {
+    var anom = (m && m.anomalies) || { duplicateDevices: [], lateStreaks: [], noFaceToday: [] };
+    var dupCnt = anom.duplicateDevices.length;
+    var streakCnt = anom.lateStreaks.length;
+    var noFaceCnt = anom.noFaceToday.length;
+    var totalAnom = dupCnt + streakCnt + noFaceCnt;
+
+    var dupEl = document.getElementById('dash-anom-dup-count');
+    var streakEl = document.getElementById('dash-anom-streak-count');
+    var noFaceEl = document.getElementById('dash-anom-noface-count');
+    var badgeEl = document.getElementById('dash-anom-summary-badge');
+
+    if (dupEl) {
+      dupEl.textContent = dupCnt;
+      dupEl.className = 'text-2xl font-extrabold font-mono tabular-nums shrink-0 ' +
+        (dupCnt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white');
+    }
+    if (streakEl) {
+      streakEl.textContent = streakCnt;
+      streakEl.className = 'text-2xl font-extrabold font-mono tabular-nums shrink-0 ' +
+        (streakCnt > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white');
+    }
+    if (noFaceEl) {
+      noFaceEl.textContent = noFaceCnt;
+      noFaceEl.className = 'text-2xl font-extrabold font-mono tabular-nums shrink-0 ' +
+        (noFaceCnt > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white');
+    }
+    if (badgeEl) {
+      if (totalAnom === 0) {
+        badgeEl.textContent = 'Status Aman';
+        badgeEl.className = 'self-start sm:self-auto px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+      } else {
+        badgeEl.textContent = totalAnom + ' Temuan Perlu Dicek';
+        badgeEl.className = 'self-start sm:self-auto px-2.5 py-1 rounded-full text-[11px] font-bold font-mono tabular-nums ' +
+          (dupCnt > 0
+            ? 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+            : 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30');
+      }
+    }
+  }
+
+  window.hrDashOpenAnomalyDrawer = function(kind) {
+    if (typeof window.hrDrawer === 'undefined' || !window.hrDrawer) return;
+    var m = dashState.computed;
+    var anom = (m && m.anomalies) || { duplicateDevices: [], lateStreaks: [], noFaceToday: [] };
+    var title = 'Radar Anomali';
+    var subtitle = formatShortDate(m ? m.today : getTodayWIB());
+    var badgeHtml = '';
+    var bodyHtml = '';
+
+    if (kind === 'duplicate_device') {
+      title = 'Perangkat Ganda (Indikasi Titip Absen)';
+      subtitle = '1 perangkat dipakai oleh ≥ 2 karyawan berbeda hari ini';
+      badgeHtml = '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono tabular-nums ' +
+        (anom.duplicateDevices.length > 0 ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300') +
+        '">' + anom.duplicateDevices.length + ' Perangkat</span>';
+      if (!anom.duplicateDevices.length) {
+        bodyHtml = '<div class="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-5 text-center">' +
+          '<p class="text-sm font-bold text-emerald-800 dark:text-emerald-300">Tidak ditemukan indikasi titip absen hari ini</p>' +
+          '<p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Setiap perangkat tercatat hanya digunakan oleh 1 NIK karyawan.</p>' +
+        '</div>';
+      } else {
+        bodyHtml = '<div class="space-y-3">' + anom.duplicateDevices.map(function(d) {
+          var shortDev = d.deviceId.length > 26 ? (d.deviceId.slice(0, 16) + '…' + d.deviceId.slice(-6)) : d.deviceId;
+          var empRows = d.employees.map(function(e) {
+            return '<div class="py-2 flex items-center justify-between gap-2">' +
+              '<div class="min-w-0">' +
+                '<p class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(e.nama) + '</p>' +
+                '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + safeEsc(e.jabatan) + ' • ' + safeEsc(e.lokasi) + '</p>' +
+              '</div>' +
+              '<span class="font-mono tabular-nums text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">' + safeEsc(e.jamMasuk) + ' WIB</span>' +
+            '</div>';
+          }).join('');
+          return '<div class="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-white dark:bg-slate-900 overflow-hidden">' +
+            '<div class="px-3.5 py-2.5 bg-rose-50/70 dark:bg-rose-950/30 border-b border-rose-200/70 dark:border-rose-800/50 flex items-center justify-between gap-2">' +
+              '<span class="font-mono text-[11px] font-bold text-rose-800 dark:text-rose-200">' + safeEsc(shortDev) + '</span>' +
+              '<span class="text-[11px] font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300">' + d.employees.length + ' NIK</span>' +
+            '</div>' +
+            '<div class="px-3.5 divide-y divide-slate-100 dark:divide-slate-800">' + empRows + '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+    } else if (kind === 'late_streak') {
+      title = 'Pola Terlambat ≥ 3 Hari Beruntun';
+      subtitle = 'Karyawan reguler dengan keterlambatan beruntun pada hari kerja terakhir';
+      badgeHtml = '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono tabular-nums ' +
+        (anom.lateStreaks.length > 0 ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300') +
+        '">' + anom.lateStreaks.length + ' Personel</span>';
+      if (!anom.lateStreaks.length) {
+        bodyHtml = '<div class="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-5 text-center">' +
+          '<p class="text-sm font-bold text-emerald-800 dark:text-emerald-300">Tidak ada pola keterlambatan beruntun</p>' +
+          '<p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Belum ada karyawan yang terlambat ≥ 3 hari kerja berturut-turut.</p>' +
+        '</div>';
+      } else {
+        bodyHtml = '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+          anom.lateStreaks.map(function(s) {
+            return '<div class="px-4 py-3 flex items-center justify-between gap-3">' +
+              '<div class="min-w-0">' +
+                '<p class="text-sm font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(s.nama) + '</p>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + safeEsc(s.jabatan) + ' • ' + safeEsc(s.lokasi) + '</p>' +
+              '</div>' +
+              '<span class="px-2.5 py-1 rounded-full text-xs font-bold font-mono tabular-nums bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200 shrink-0">' + s.streak + ' hari</span>' +
+            '</div>';
+          }).join('') +
+        '</div>';
+      }
+    } else {
+      title = 'Presensi Tanpa Wajah Hari Ini';
+      subtitle = 'Foto presensi yang gagal mendeteksi wajah (perlu verifikasi manual)';
+      badgeHtml = '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono tabular-nums ' +
+        (anom.noFaceToday.length > 0 ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300') +
+        '">' + anom.noFaceToday.length + ' Catatan</span>';
+      if (!anom.noFaceToday.length) {
+        bodyHtml = '<div class="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-950/20 p-5 text-center">' +
+          '<p class="text-sm font-bold text-emerald-800 dark:text-emerald-300">Semua selfie presensi hari ini terverifikasi</p>' +
+          '<p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Tidak ada presensi berstatus TANPA WAJAH hari ini.</p>' +
+        '</div>';
+      } else {
+        bodyHtml = '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+          anom.noFaceToday.map(function(n) {
+            return '<div class="px-4 py-3 flex items-center justify-between gap-3">' +
+              '<div class="min-w-0">' +
+                '<p class="text-sm font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(n.nama) + '</p>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + safeEsc(n.lokasi) + ' • ' + safeEsc(n.detail) + '</p>' +
+              '</div>' +
+              '<span class="font-mono tabular-nums text-xs font-bold text-amber-700 dark:text-amber-300 shrink-0">' + safeEsc(n.jamMasuk) + ' WIB</span>' +
+            '</div>';
+          }).join('') +
+        '</div>';
+      }
+    }
+
+    var allowPres = hasFeat('people_presensi') && canMenu('pres');
+    var footerHtml =
+      '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
+      (allowPres
+        ? '<button type="button" onclick="window.hrDrawer.close(); window.hrDashGoToPresToday()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Buka 02 Presensi &amp; Rekap →</button>'
+        : '');
+
+    window.hrDrawer.open({
+      title: title,
+      subtitle: subtitle,
+      badge: badgeHtml,
+      bodyHtml: bodyHtml,
+      footerHtml: footerHtml,
+      widthClass: 'max-w-lg'
+    });
+  };
 
   function renderDashboardHeaderMeta() {
     var dateEl = document.getElementById('dash-today-label');
@@ -713,6 +968,9 @@
 
     var geoCard = document.getElementById('dash-geomap-card');
     if (geoCard) geoCard.classList.toggle('hidden', !(allowPres || canMenu('loc')));
+
+    var anomCard = document.getElementById('dash-anomaly-card');
+    if (anomCard) anomCard.classList.toggle('hidden', !allowPres);
 
     var bpjsPanel = document.getElementById('dash-bpjs-panel');
     if (bpjsPanel) bpjsPanel.classList.toggle('hidden', !allowBpjs);

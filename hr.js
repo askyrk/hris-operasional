@@ -519,6 +519,18 @@ function openAttendanceDrawer(attId) {
     '</div>';
   }
 
+  var dupMapDrawer = getDuplicateDeviceMap(hrCache.attendance);
+  var dupInfoDrawer = (a.device_id && dupMapDrawer[a.device_id]) ? dupMapDrawer[a.device_id] : null;
+  var dupBanner = dupInfoDrawer
+    ? '<div class="rounded-xl p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-600/60 flex items-start gap-2.5">' +
+        '<span class="text-rose-700 dark:text-rose-300 font-extrabold text-sm leading-none mt-0.5">⚠</span>' +
+        '<div class="min-w-0">' +
+          '<p class="text-xs font-bold text-rose-900 dark:text-rose-200">Indikasi Perangkat Ganda (' + dupInfoDrawer.count + ' NIK di Hari Sama)</p>' +
+          '<p class="text-[11px] text-rose-800 dark:text-rose-300/90 mt-0.5">ID Perangkat <code class="font-mono font-bold">' + esc(formatCompactDeviceId(a.device_id)) + '</code> juga dipakai oleh: ' + esc(dupInfoDrawer.names.join(', ')) + '.</p>' +
+        '</div>' +
+      '</div>'
+    : '';
+
   var noFaceBanner = hasNoFace
     ? '<div class="rounded-xl p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-600/60 flex items-start gap-2.5">' +
         '<span class="text-amber-700 dark:text-amber-300 font-extrabold text-sm leading-none mt-0.5">⚠</span>' +
@@ -533,7 +545,12 @@ function openAttendanceDrawer(attId) {
     ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#0F2942] dark:bg-blue-500/15 dark:text-blue-200 border border-blue-200 dark:border-blue-500/30">Luar Radius / Dinas Luar</span>'
     : '<span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locPresensi) + '</span>';
 
+  var deviceRowHtml = a.device_id
+    ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">ID Perangkat</span><span class="font-mono tabular-nums text-[11px] font-semibold ' + (dupInfoDrawer ? 'text-rose-700 dark:text-rose-300' : 'text-[#0F2942] dark:text-slate-200') + '">' + esc(formatCompactDeviceId(a.device_id)) + (dupInfoDrawer ? ' (Ganda)' : '') + '</span></div>'
+    : '';
+
   var bodyHtml =
+    dupBanner +
     noFaceBanner +
     '<div class="grid grid-cols-2 gap-3">' +
       '<div class="rounded-xl p-3.5 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
@@ -553,6 +570,7 @@ function openAttendanceDrawer(attId) {
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Presensi</span>' + locPresensiHtml + '</div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Status Keterlambatan</span><span>' + lateBadge + '</span></div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Verifikasi Wajah</span><div class="text-right">' + formatFaceCell(a) + '</div></div>' +
+      deviceRowHtml +
     '</div>' +
 
     '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1">' +
@@ -590,6 +608,32 @@ function openAttendanceDrawer(attId) {
   });
 }
 
+function formatCompactDeviceId(devId) {
+  var s = String(devId || '').trim();
+  if (!s) return '—';
+  return s.length > 22 ? (s.slice(0, 14) + '…' + s.slice(-6)) : s;
+}
+
+function getDuplicateDeviceMap(rows) {
+  var byDev = {};
+  (rows || []).forEach(function(a) {
+    var dev = String(a.device_id || '').trim();
+    if (!dev || !a.employee_id) return;
+    if (!byDev[dev]) byDev[dev] = { empIds: {}, names: [] };
+    if (!byDev[dev].empIds[a.employee_id]) {
+      byDev[dev].empIds[a.employee_id] = true;
+      var nm = (a.hris_employees && a.hris_employees.nama_lengkap) ? a.hris_employees.nama_lengkap : 'Karyawan';
+      byDev[dev].names.push(nm);
+    }
+  });
+  var dupMap = {};
+  Object.keys(byDev).forEach(function(dev) {
+    var cnt = byDev[dev].names.length;
+    if (cnt >= 2) dupMap[dev] = { count: cnt, names: byDev[dev].names };
+  });
+  return dupMap;
+}
+
 function renderAttendanceTable() {
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
   if (typeof window.syncIndoDateDisplay === 'function') window.syncIndoDateDisplay('filter-date');
@@ -605,6 +649,8 @@ function renderAttendanceTable() {
     var actualLocId = a.location_id || emp.location_id;
     return !locId || actualLocId === locId;
   });
+
+  var dupDevMap = getDuplicateDeviceMap(hrCache.attendance);
 
   var kHadir = 0, kDl = 0, kNon = 0;
   locRows.forEach(function(a) {
@@ -631,6 +677,7 @@ function renderAttendanceTable() {
   rows.forEach(function(a) {
     var emp = a.hris_employees || {};
     var isDinasLuar = a.status === 'DINAS_LUAR';
+    var isDupDev = !!(a.device_id && dupDevMap[a.device_id]);
     var locMain = (emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-';
     var locPresensi = isDinasLuar
       ? 'Luar Radius / Dinas Luar'
@@ -653,14 +700,19 @@ function renderAttendanceTable() {
       fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoOutUrl) + '\', \'' + escJsStr(capOut) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/80 dark:border-teal-500/30 hover:bg-[#0D9488] hover:text-white hover:border-[#0D9488] transition-colors">' + camSvg + '<span>Pulang</span></button>');
     }
     var foto = fotoBtns.length ? ('<div class="inline-flex items-center gap-1.5">' + fotoBtns.join('') + '</div>') : '';
-    var rowWarnCls = isNoFaceAtt(a)
-      ? 'bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 transition-colors'
-      : 'hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors';
+    var dupDevBadge = isDupDev
+      ? '<span title="ID Perangkat dipakai oleh ' + dupDevMap[a.device_id].count + ' karyawan di hari sama" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/40 whitespace-nowrap">⚠ Perangkat Ganda</span>'
+      : '';
+    var rowWarnCls = isDupDev
+      ? 'bg-rose-50/60 dark:bg-rose-950/20 hover:bg-rose-100/60 dark:hover:bg-rose-950/35 transition-colors'
+      : (isNoFaceAtt(a)
+          ? 'bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 transition-colors'
+          : 'hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors');
 
     html += '<tr class="' + rowWarnCls + '">' +
       '<td class="py-3 px-4"><div class="flex items-center gap-3">' +
         '<div class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700">' + getInitials(emp.nama_lengkap) + '</div>' +
-        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:underline">' + esc(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p></div>' +
+        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:underline">' + esc(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p>' + dupDevBadge + '</div>' +
       '</div></td>' +
       '<td class="py-3 px-4">' + locCellHtml + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs tabular-nums">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : dash) + '</td>' +

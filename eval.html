@@ -65,7 +65,7 @@
         <img id="ev-logo" class="h-9 max-w-[130px] object-contain hidden" alt="Logo" />
         <div id="ev-initials" class="w-9 h-9 rounded-xl bg-[#0F2942] dark:bg-[#1D5BD6] text-white flex items-center justify-center font-bold text-xs shrink-0">HR</div>
         <div class="min-w-0">
-          <p class="text-xs font-bold uppercase tracking-wider text-[#0D9488] dark:text-teal-400">Penilaian Pejabat Lokasi</p>
+          <p class="text-xs font-bold uppercase tracking-wider text-[#0D9488] dark:text-teal-400">Portal Pejabat Lokasi</p>
           <h1 id="ev-company" class="text-base font-extrabold text-[#0F2942] dark:text-white truncate">Portal HRIS</h1>
         </div>
       </div>
@@ -80,8 +80,8 @@
 
     <!-- LOADING STATE -->
     <div id="ev-loading" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center shadow-sm">
-      <div class="w-10 h-10 mx-auto mb-3 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#1D5BD6] animate-spin"></div>
-      <p class="text-base font-bold text-[#0F2942] dark:text-white">Memverifikasi tautan penilaian...</p>
+      <div class="w-10 h-10 mx-auto mb-3 rounded-full border-4 border-slate-200 dark:border-slate-700 border-t-[#0F2942] animate-spin"></div>
+      <p class="text-base font-bold text-[#0F2942] dark:text-white">Memverifikasi tautan Pejabat...</p>
       <p class="text-sm text-slate-600 dark:text-slate-300 mt-1">Mohon tunggu sebentar.</p>
     </div>
 
@@ -92,17 +92,95 @@
       <p id="ev-err-msg" class="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-md mx-auto leading-relaxed">-</p>
     </div>
 
+    <!-- 2-TAB NAVIGASI PEJABAT (MONITORING LIVE & PENILAIAN OS) -->
+    <div id="ev-tab-bar" class="hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm grid grid-cols-2 gap-1.5">
+      <button id="ev-tab-btn-monitor" type="button" onclick="switchPejabatTab('monitor')" class="min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] text-white transition-colors">
+        Monitoring Kehadiran Live
+      </button>
+      <button id="ev-tab-btn-eval" type="button" onclick="switchPejabatTab('eval')" class="min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+        Penilaian Kinerja OS
+      </button>
+    </div>
+
+    <!-- TAB 1: MONITORING KEHADIRAN LIVE (READ-ONLY) -->
+    <div id="ev-monitor-wrap" class="hidden space-y-4">
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 mb-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span>Live Monitoring Kehadiran</span>
+            </div>
+            <h2 id="ev-mon-loc-name" class="text-xl font-extrabold tracking-tight text-[#0F2942] dark:text-white truncate">-</h2>
+            <p id="ev-mon-date-label" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">-</p>
+          </div>
+          <button id="ev-mon-refresh-btn" type="button" onclick="loadLiveMonitoring(true)" class="self-start sm:self-auto min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shrink-0">
+            ↻ Muat Ulang
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+          <div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Tim OS</p>
+            <p id="ev-mon-total" class="text-2xl font-extrabold tabular-nums text-[#0F2942] dark:text-white mt-1">0</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Hadir</p>
+            <p id="ev-mon-hadir" class="text-2xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">0</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Terlambat / DL</p>
+            <p id="ev-mon-late-dl" class="text-2xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400 mt-1">0</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Belum Absen / Izin</p>
+            <p id="ev-mon-belum-izin" class="text-2xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400 mt-1">0</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+          <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Status Kehadiran Personel Hari Ini</h3>
+          <span id="ev-mon-updated" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">—</span>
+        </div>
+        <div id="ev-mon-alert" class="hidden m-4 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-bold text-rose-700 dark:text-rose-300"></div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                <th class="py-3 px-4">Personel</th>
+                <th class="py-3 px-4">Jam Masuk / Pulang</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4">Keterangan</th>
+              </tr>
+            </thead>
+            <tbody id="ev-mon-body" class="divide-y divide-slate-100 dark:divide-slate-800">
+              <tr><td colspan="4" class="py-8 px-4 text-center text-xs text-slate-400">Memuat data kehadiran...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- NOTICE PENILAIAN SUDAH SELESAI / PERIODE DITUTUP (SAAT TAB 2 DIBUKA) -->
+    <div id="ev-eval-closed-note" class="hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center shadow-sm">
+      <div id="ev-closed-icon" class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-2xl font-bold">✓</div>
+      <h2 id="ev-closed-title" class="text-xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Penilaian Sudah Selesai</h2>
+      <p id="ev-closed-msg" class="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-md mx-auto leading-relaxed">-</p>
+    </div>
+
     <!-- SUCCESS STATE -->
     <div id="ev-success" class="hidden bg-white dark:bg-slate-900 border-2 border-emerald-500/60 dark:border-emerald-700 rounded-2xl p-8 text-center shadow-sm">
       <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-3xl font-extrabold">✓</div>
       <h2 class="text-xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Penilaian Berhasil Dikirim</h2>
       <p id="ev-ok-msg" class="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-md mx-auto leading-relaxed">
-        Terima kasih atas evaluasi Anda. Tautan ini telah otomatis ditutup untuk menjaga kerahasiaan data penilaian.
+        Terima kasih atas evaluasi Anda. Anda tetap dapat menggunakan tab <b>Monitoring Kehadiran Live</b> untuk memantau kehadiran harian tim OS.
       </p>
       <div id="ev-ok-meta" class="mt-5 inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold tabular-nums text-[#0F2942] dark:text-slate-200"></div>
     </div>
 
-    <!-- FORM PENILAIAN -->
+    <!-- FORM PENILAIAN (TAB 2) -->
     <div id="ev-form-wrap" class="hidden space-y-5">
 
       <!-- HEADER INFO PERIODE & LOKASI -->
