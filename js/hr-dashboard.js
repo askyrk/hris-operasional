@@ -8,10 +8,16 @@
   'use strict';
 
   var CHARTJS_CDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+  var LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+  var LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  var CARTO_LIGHT_TILE = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+  var CARTO_DARK_TILE = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
   var STATUS_PRIORITY = { DINAS_LUAR: 6, HADIR: 5, TERLAMBAT: 4, SAKIT: 3, IZIN: 2, CUTI: 2, ALPA: 1, ALPHA: 1 };
 
   var chartJsPromise = null;
+  var leafletPromise = null;
   var dashCharts = { trend: null, comp: null, loc: null };
+  var dashMap = { instance: null, tileLayer: null, markersLayer: null, isDark: null };
 
   var dashState = {
     companyId: null,
@@ -138,6 +144,37 @@
       document.head.appendChild(s);
     });
     return chartJsPromise;
+  }
+
+  function ensureLeaflet() {
+    if (typeof window.L !== 'undefined') return Promise.resolve(window.L);
+    if (leafletPromise) return leafletPromise;
+    leafletPromise = new Promise(function(resolve, reject) {
+      if (!document.querySelector('link[data-hr-leaflet-css="1"]')) {
+        var lk = document.createElement('link');
+        lk.rel = 'stylesheet';
+        lk.href = LEAFLET_CSS;
+        lk.setAttribute('data-hr-leaflet-css', '1');
+        document.head.appendChild(lk);
+      }
+      var existing = document.querySelector('script[data-hr-leaflet-js="1"]');
+      if (existing) {
+        existing.addEventListener('load', function() { resolve(window.L); });
+        existing.addEventListener('error', reject);
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = LEAFLET_JS;
+      s.async = true;
+      s.setAttribute('data-hr-leaflet-js', '1');
+      s.onload = function() { resolve(window.L); };
+      s.onerror = function() {
+        leafletPromise = null;
+        reject(new Error('Gagal memuat Leaflet.js'));
+      };
+      document.head.appendChild(s);
+    });
+    return leafletPromise;
   }
 
   // ===========================================================================
@@ -426,6 +463,81 @@
       };
     }).sort(function(a, b) { return b.value - a.value; });
 
+    // Live Geo-Map per lokasi penempatan (hari ini, patuh allowed_location_ids)
+    var todayEmpMap = byDateEmp[today] || {};
+    var locActiveEmps = {};
+    activeEmps.forEach(function(e) {
+      if (!e.location_id) return;
+      if (!locActiveEmps[e.location_id]) locActiveEmps[e.location_id] = [];
+      locActiveEmps[e.location_id].push(e);
+    });
+    var geoLocations = allowedLocs.map(function(l) {
+      var lat = parseFloat(l.latitude);
+      var lng = parseFloat(l.longitude);
+      var hasCoord = isFinite(lat) && isFinite(lng) && !(lat === 0 && lng === 0);
+      var emps = locActiveEmps[l.id] || [];
+      var total = emps.length;
+      var onTime = 0, late = 0, dinasLuar = 0, leave = 0, missing = 0;
+      emps.forEach(function(emp) {
+        var row = todayEmpMap[emp.id];
+        if (!row) {
+          missing++;
+          return;
+        }
+        var rawSt = String(row.status || '').toUpperCase();
+        var cls = classifyAttendanceStatus(rawSt, emp.work_pattern);
+        if (cls === 'ALPA') {
+          missing++;
+        } else if (cls === 'LEAVE') {
+          leave++;
+        } else if (cls === 'LATE') {
+          late++;
+        } else if (rawSt === 'DINAS_LUAR') {
+          dinasLuar++;
+        } else {
+          onTime++;
+        }
+      });
+      var present = onTime + late + dinasLuar;
+      var statusKey = 'EMPTY';
+      var color = '#94A3B8';
+      var statusLabel = 'Belum Ada Personel Aktif';
+      if (total > 0) {
+        if (missing > 0) {
+          statusKey = 'MISSING';
+          color = '#EF4444';
+          statusLabel = 'Ada Belum Absen';
+        } else if (late > 0 || dinasLuar > 0 || leave > 0) {
+          statusKey = 'WARN';
+          color = '#F59E0B';
+          statusLabel = 'Hadir (Telat / DL / Izin)';
+        } else {
+          statusKey = 'OK';
+          color = '#10B981';
+          statusLabel = '100% Tepat Waktu';
+        }
+      }
+      return {
+        id: l.id,
+        kode: l.kode_lokasi || '',
+        nama: l.nama_lokasi || l.kode_lokasi || 'Lokasi',
+        kota: l.kota || '',
+        lat: lat,
+        lng: lng,
+        hasCoord: hasCoord,
+        total: total,
+        present: present,
+        onTime: onTime,
+        late: late,
+        dinasLuar: dinasLuar,
+        leave: leave,
+        missing: missing,
+        statusKey: statusKey,
+        color: color,
+        statusLabel: statusLabel
+      };
+    });
+
     // Evaluation progress & location eval averages
     var evalInfo = computeEvalProgress(activeEmps, activeEmpMap, locNameMap);
 
@@ -450,6 +562,7 @@
       prevSum: prevSum,
       trend30: trend30,
       locAttendanceList: locAttendanceList,
+      geoLocations: geoLocations,
       workdaysCount: workdaysCount,
       pendingRequests: pendingRequests,
       newFeedbacks: newFeedbacks,
@@ -565,6 +678,14 @@
       }).catch(function(err) {
         console.warn('[hr-dashboard] Chart.js fallback:', err);
       });
+
+      if ((hasFeat('people_presensi') && canMenu('pres')) || canMenu('loc')) {
+        ensureLeaflet().then(function() {
+          renderGeoMap(m);
+        }).catch(function(err) {
+          console.warn('[hr-dashboard] Leaflet fallback:', err);
+        });
+      }
     }
   }
 
@@ -589,6 +710,9 @@
 
     var presChartsWrap = document.getElementById('dash-charts-grid');
     if (presChartsWrap) presChartsWrap.classList.toggle('hidden', !allowPres);
+
+    var geoCard = document.getElementById('dash-geomap-card');
+    if (geoCard) geoCard.classList.toggle('hidden', !(allowPres || canMenu('loc')));
 
     var bpjsPanel = document.getElementById('dash-bpjs-panel');
     if (bpjsPanel) bpjsPanel.classList.toggle('hidden', !allowBpjs);
@@ -1327,6 +1451,152 @@
     if (typeof renderBpjs === 'function') renderBpjs();
   };
 
+  // ===========================================================================
+  // 5B. LIVE GEO-MAP OPERASIONAL LOKASI (LEAFLET.JS + CARTODB POSITRON / DARK)
+  // ===========================================================================
+  function syncGeoMapTileLayer() {
+    if (!dashMap.instance || typeof window.L === 'undefined') return;
+    var dark = isDarkMode();
+    if (dashMap.tileLayer && dashMap.isDark === dark) return;
+    if (dashMap.tileLayer) {
+      dashMap.instance.removeLayer(dashMap.tileLayer);
+    }
+    var url = dark ? CARTO_DARK_TILE : CARTO_LIGHT_TILE;
+    dashMap.tileLayer = window.L.tileLayer(url, {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 19
+    }).addTo(dashMap.instance);
+    dashMap.isDark = dark;
+  }
+
+  function renderGeoMap(m) {
+    var container = document.getElementById('dash-geomap-canvas');
+    var emptyEl = document.getElementById('dash-geomap-empty');
+    var subEl = document.getElementById('dash-geomap-subtitle');
+    if (!container || typeof window.L === 'undefined') return;
+
+    var allLocs = (m && Array.isArray(m.geoLocations)) ? m.geoLocations : [];
+    var validLocs = allLocs.filter(function(l) { return l.hasCoord; });
+
+    if (subEl) {
+      subEl.textContent = validLocs.length > 0
+        ? ('Menampilkan ' + validLocs.length + ' titik lokasi aktif hari ini (' + formatShortDate(m.today) + ') — klik pin untuk rincian')
+        : 'Sebaran status kehadiran hari ini per titik lokasi penempatan';
+    }
+
+    if (!validLocs.length) {
+      if (emptyEl) {
+        emptyEl.innerHTML =
+          '<div class="max-w-xs">' +
+            '<p class="font-bold text-[#0F2942] dark:text-slate-200">Belum ada koordinat GPS lokasi</p>' +
+            '<p class="mt-1">Tambahkan Latitude &amp; Longitude pada menu 07 Lokasi Penempatan untuk menampilkan peta operasional.</p>' +
+          '</div>';
+        emptyEl.classList.remove('hidden');
+      }
+      if (dashMap.markersLayer) dashMap.markersLayer.clearLayers();
+      return;
+    }
+
+    if (emptyEl) emptyEl.classList.add('hidden');
+
+    if (!dashMap.instance) {
+      dashMap.instance = window.L.map(container, {
+        zoomControl: true,
+        scrollWheelZoom: false
+      });
+      dashMap.markersLayer = window.L.layerGroup().addTo(dashMap.instance);
+    }
+
+    syncGeoMapTileLayer();
+    dashMap.markersLayer.clearLayers();
+
+    var dark = isDarkMode();
+    var allowPres = hasFeat('people_presensi') && canMenu('pres');
+    var bounds = [];
+
+    validLocs.forEach(function(loc) {
+      bounds.push([loc.lat, loc.lng]);
+      var marker = window.L.circleMarker([loc.lat, loc.lng], {
+        radius: 9,
+        fillColor: loc.color,
+        color: dark ? '#0F172A' : '#FFFFFF',
+        weight: 2.5,
+        opacity: 1,
+        fillOpacity: 0.92
+      });
+
+      var badgeBg = loc.statusKey === 'OK'
+        ? '#ECFDF5;color:#047857;border:1px solid #A7F3D0'
+        : (loc.statusKey === 'WARN'
+            ? '#FFFBEB;color:#B45309;border:1px solid #FDE68A'
+            : (loc.statusKey === 'MISSING'
+                ? '#FEF2F2;color:#B91C1C;border:1px solid #FECACA'
+                : '#F1F5F9;color:#475569;border:1px solid #CBD5E1'));
+
+      var extraLine = (loc.dinasLuar > 0 || loc.leave > 0)
+        ? '<div style="font-size:11px;color:#475569;margin-top:4px;font-variant-numeric:tabular-nums;">Dinas Luar: <b>' + loc.dinasLuar + '</b> &bull; Izin/Sakit/Cuti: <b>' + loc.leave + '</b></div>'
+        : '';
+
+      var btnHtml = allowPres
+        ? '<button type="button" onclick="window.hrDashGoToPresLocation(\'' + String(loc.id).replace(/'/g, '') + '\')" style="margin-top:10px;width:100%;padding:7px 10px;border-radius:8px;border:none;background:#0F2942;color:#FFFFFF;font-size:11px;font-weight:700;cursor:pointer;">Lihat Presensi Lokasi Ini &rarr;</button>'
+        : '';
+
+      var popupHtml =
+        '<div style="min-width:210px;font-family:\'Plus Jakarta Sans\',system-ui,sans-serif;color:#0F2942;">' +
+          '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
+            '<div>' +
+              '<div style="font-weight:800;font-size:13px;line-height:1.25;">' + safeEsc(loc.nama) + '</div>' +
+              (loc.kota ? '<div style="font-size:11px;color:#64748B;margin-top:2px;">' + safeEsc(loc.kota) + '</div>' : '') +
+            '</div>' +
+          '</div>' +
+          '<div style="margin-top:6px;"><span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;background:' + badgeBg + ';">' + safeEsc(loc.statusLabel) + '</span></div>' +
+          '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #E2E8F0;font-variant-numeric:tabular-nums;">' +
+            '<div><div style="font-size:10px;color:#64748B;">Hadir</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:#0F2942;">' + loc.present + '/' + loc.total + '</div></div>' +
+            '<div><div style="font-size:10px;color:#64748B;">Telat</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:' + (loc.late > 0 ? '#D97706' : '#0F2942') + ';">' + loc.late + '</div></div>' +
+            '<div><div style="font-size:10px;color:#64748B;">Belum</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:' + (loc.missing > 0 ? '#DC2626' : '#059669') + ';">' + loc.missing + '</div></div>' +
+          '</div>' +
+          extraLine +
+          btnHtml +
+        '</div>';
+
+      marker.bindPopup(popupHtml, { maxWidth: 270 });
+      marker.addTo(dashMap.markersLayer);
+    });
+
+    if (bounds.length === 1) {
+      dashMap.instance.setView(bounds[0], 15);
+    } else if (bounds.length > 1) {
+      dashMap.instance.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+    }
+
+    setTimeout(function() {
+      if (dashMap.instance) dashMap.instance.invalidateSize();
+    }, 120);
+  }
+
+  window.hrDashGoToPresLocation = function(locId) {
+    if (!hasFeat('people_presensi') || !canMenu('pres') || typeof showHrPage !== 'function') return;
+    showHrPage('pres', document.getElementById('nav-pres'));
+    if (typeof switchPresTab === 'function') switchPresTab('harian');
+    var dateEl = document.getElementById('filter-date');
+    var today = getTodayWIB();
+    var locEl = document.getElementById('filter-pres-loc');
+    var searchEl = document.getElementById('search-pres');
+    var anomEl = document.getElementById('filter-pres-anomali');
+    if (searchEl) searchEl.value = '';
+    if (anomEl) anomEl.value = 'ALL';
+    if (locEl && locId) locEl.value = locId;
+    if (dateEl && dateEl.value !== today) {
+      dateEl.value = today;
+      if (typeof syncIndoDateDisplay === 'function') syncIndoDateDisplay('filter-date');
+      if (typeof loadAttendance === 'function') loadAttendance();
+    } else if (typeof renderAttendanceTable === 'function') {
+      if (typeof syncIndoDateDisplay === 'function') syncIndoDateDisplay('filter-date');
+      renderAttendanceTable();
+    }
+  };
+
   window.hrDashRefresh = function(notify) {
     var pCore = (typeof loadHrData === 'function') ? loadHrData(false) : Promise.resolve();
     var pDash = loadDashboardData(true, false);
@@ -1352,12 +1622,17 @@
     loadDashboardData(false, false);
   };
 
-  // Sinkronisasi warna grafik Chart.js otomatis saat Dark Mode berubah (tanpa reload)
+  // Sinkronisasi warna grafik Chart.js & basemap Leaflet otomatis saat Dark Mode berubah (tanpa reload)
   window.addEventListener('hr:theme-changed', function() {
-    if (dashState.computed && isDashboardVisible() && typeof window.Chart !== 'undefined') {
+    if (!dashState.computed || !isDashboardVisible()) return;
+    if (typeof window.Chart !== 'undefined') {
       renderTrendChart(dashState.computed);
       renderCompositionChart(dashState.computed);
       renderLocationChart(dashState.computed);
+    }
+    if (typeof window.L !== 'undefined' && dashMap.instance) {
+      syncGeoMapTileLayer();
+      renderGeoMap(dashState.computed);
     }
   });
 })();

@@ -243,14 +243,17 @@
       '<div id="hr-qs-dialog" role="dialog" aria-modal="true" aria-label="Pencarian Cepat" class="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[75vh]">' +
         '<div class="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">' +
           '<svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>' +
-          '<input id="hr-qs-input" type="text" autocomplete="off" spellcheck="false" placeholder="Cari nama/NIK karyawan, lokasi penempatan, atau menu (01–08)..." class="flex-1 bg-transparent text-sm text-[#0F2942] dark:text-white placeholder:text-slate-400 focus:outline-none" />' +
+          '<input id="hr-qs-input" type="text" autocomplete="off" spellcheck="false" placeholder="Cari karyawan, lokasi, menu, atau ketik > untuk perintah cepat..." class="flex-1 bg-transparent text-sm text-[#0F2942] dark:text-white placeholder:text-slate-400 focus:outline-none" />' +
           '<button type="button" onclick="window.hrCloseQuickSearch()" class="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:text-[#0F2942] dark:hover:text-white">ESC</button>' +
         '</div>' +
         '<div id="hr-qs-results" class="overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80 p-2"></div>' +
-        '<div class="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-950/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">' +
-          '<div class="flex items-center gap-3">' +
-            '<span><kbd class="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px]">↑↓</kbd> Navigasi</span>' +
-            '<span><kbd class="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px]">Enter</kbd> Buka</span>' +
+        '<div class="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+            '<span>Ketik <kbd class="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px]">&gt;</kbd> untuk perintah cepat</span>' +
+            '<span class="text-slate-300 dark:text-slate-600">•</span>' +
+            '<span><kbd class="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px]">↑↓</kbd> navigasi</span>' +
+            '<span class="text-slate-300 dark:text-slate-600">•</span>' +
+            '<span><kbd class="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px]">Enter</kbd> pilih</span>' +
           '</div>' +
           '<span id="hr-qs-count" class="font-mono tabular-nums">0 hasil</span>' +
         '</div>' +
@@ -290,10 +293,114 @@
     });
   }
 
+  function buildQuickActions(cmdQuery) {
+    var allActions = [
+      {
+        id: 'input_manual',
+        allowed: isMenuAllowed('pres'),
+        badge: '> input',
+        title: 'Input Manual Presensi',
+        subtitle: 'Buka 02 Presensi & langsung buka modal Input Manual',
+        keywords: 'input manual presensi absen masuk pulang',
+        actionHint: 'Jalankan'
+      },
+      {
+        id: 'goto_bpjs',
+        allowed: isMenuAllowed('bpjs'),
+        badge: '> bpjs',
+        title: 'Buka Kontrol BPJS',
+        subtitle: 'Lompat ke menu 04 Kontrol BPJS (JKN & KPJ)',
+        keywords: 'bpjs jkn kpj faskes kesehatan ketenagakerjaan',
+        actionHint: 'Buka'
+      },
+      {
+        id: 'add_emp',
+        allowed: isMenuAllowed('emp'),
+        badge: '> karyawan',
+        title: 'Tambah Karyawan Baru',
+        subtitle: 'Buka 06 Master Karyawan & buka modal Tambah Karyawan',
+        keywords: 'karyawan tambah karyawan pegawai os baru',
+        actionHint: 'Jalankan'
+      },
+      {
+        id: 'add_loc',
+        allowed: isMenuAllowed('loc'),
+        badge: '> lokasi',
+        title: 'Tambah Lokasi Penempatan',
+        subtitle: 'Buka 07 Lokasi Penempatan & buka modal Tambah Lokasi',
+        keywords: 'lokasi tambah lokasi site cabang geofence gps',
+        actionHint: 'Jalankan'
+      },
+      {
+        id: 'goto_r2',
+        allowed: isMenuAllowed('set'),
+        badge: '> r2',
+        title: 'Integrasi & Storage (Cloudflare R2)',
+        subtitle: 'Buka 08 Pengaturan → Tab 4 Integrasi, R2 & Webhook',
+        keywords: 'r2 arsip storage integrasi cloudflare webhook drive foto',
+        actionHint: 'Buka Tab'
+      },
+      {
+        id: 'toggle_theme',
+        allowed: true,
+        badge: '> tema',
+        title: 'Toggle Light / Dark Mode',
+        subtitle: 'Ubah tampilan antarmuka antara Mode Terang dan Mode Gelap',
+        keywords: 'dark light tema theme mode gelap terang',
+        actionHint: 'Toggle'
+      },
+      {
+        id: 'toggle_sidebar',
+        allowed: true,
+        badge: '> sidebar',
+        title: 'Lipat / Buka Sidebar',
+        subtitle: 'Perluas atau perkecil panel navigasi samping',
+        keywords: 'sidebar menu samping lipat collapse expand',
+        actionHint: 'Toggle'
+      }
+    ];
+
+    var q = String(cmdQuery || '').trim().toLowerCase();
+    var matches = [];
+    allActions.forEach(function(act) {
+      if (!act.allowed) return;
+      var hay = (act.badge + ' ' + act.title + ' ' + act.subtitle + ' ' + act.keywords).toLowerCase();
+      if (!q || hay.indexOf(q) !== -1) {
+        matches.push({
+          type: 'action',
+          actionId: act.id,
+          badge: act.badge,
+          title: act.title,
+          subtitle: act.subtitle,
+          actionHint: act.actionHint
+        });
+      }
+    });
+    return matches;
+  }
+
   function buildQuickSearchItems(rawQuery) {
-    var q = String(rawQuery || '').trim().toLowerCase();
+    var trimmed = String(rawQuery || '').trim();
+    var isCommandMode = trimmed.charAt(0) === '>';
+    var q = (isCommandMode ? trimmed.slice(1).trim() : trimmed).toLowerCase();
     var groups = [];
     var flat = [];
+
+    // 0. AKSI CEPAT (tampil saat kosong, saat mode perintah '>', atau cocok kata kunci)
+    var actionMatches = buildQuickActions(q);
+    if (actionMatches.length) {
+      groups.push({ label: 'Aksi Cepat', items: actionMatches });
+    }
+
+    if (isCommandMode) {
+      groups.forEach(function(g) {
+        g.items.forEach(function(it) {
+          it._idx = flat.length;
+          flat.push(it);
+        });
+      });
+      return { groups: groups, flat: flat };
+    }
 
     // 1. MENU (01-08) sesuai RBAC & Feature Flag
     var menuMatches = [];
@@ -394,20 +501,22 @@
       container.innerHTML =
         '<div class="py-10 px-4 text-center">' +
           '<p class="text-sm font-bold text-[#0F2942] dark:text-slate-200">Tidak ada hasil ditemukan</p>' +
-          '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Coba kata kunci nama karyawan, NIK, kode lokasi, atau nomor menu (01–08).</p>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Coba kata kunci nama karyawan, NIK, kode lokasi, menu (01–08), atau ketik <code>&gt;</code> untuk perintah cepat.</p>' +
         '</div>';
       return;
     }
 
     var html = built.groups.map(function(g) {
       var rows = g.items.map(function(item) {
-        var badgeCls = item.type === 'menu'
-          ? 'bg-[#0F2942] text-white dark:bg-[#1D5BD6]'
-          : (item.type === 'loc'
-              ? 'bg-teal-50 text-[#0D9488] border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
-              : (item.badge === 'AKTIF'
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
-                  : 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'));
+        var badgeCls = item.type === 'action'
+          ? 'bg-[#0F2942] text-white dark:bg-[#1E3A5F] dark:text-slate-100'
+          : (item.type === 'menu'
+              ? 'bg-slate-800 text-white dark:bg-slate-700'
+              : (item.type === 'loc'
+                  ? 'bg-teal-50 text-[#0D9488] border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+                  : (item.badge === 'AKTIF'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                      : 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700')));
         return '<button type="button" data-qs-idx="' + item._idx + '" class="hr-qs-row w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition-colors hover:bg-[#F7F9FC] dark:hover:bg-slate-800/80">' +
           '<div class="flex items-center gap-3 min-w-0">' +
             '<span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shrink-0 ' + badgeCls + '">' + safeEsc(item.badge) + '</span>' +
@@ -449,10 +558,11 @@
     rows.forEach(function(row) {
       var idx = parseInt(row.getAttribute('data-qs-idx'), 10);
       var active = idx === uiState.qsSelectedIdx;
-      row.classList.toggle('bg-blue-50', active);
-      row.classList.toggle('dark:bg-blue-950/40', active);
+      row.classList.toggle('bg-slate-100', active);
+      row.classList.toggle('dark:bg-slate-800', active);
       row.classList.toggle('ring-1', active);
-      row.classList.toggle('ring-[#1D5BD6]/30', active);
+      row.classList.toggle('ring-[#0F2942]/20', active);
+      row.classList.toggle('dark:ring-slate-600', active);
       if (active && shouldScroll !== false) {
         row.scrollIntoView({ block: 'nearest' });
       }
@@ -461,7 +571,56 @@
 
   function executeQuickSearchItem(item) {
     window.hrCloseQuickSearch();
-    if (!item || typeof showHrPage !== 'function') return;
+    if (!item) return;
+
+    if (item.type === 'action') {
+      var actId = item.actionId;
+      if (actId === 'toggle_theme') {
+        if (typeof window.hrToggleTheme === 'function') window.hrToggleTheme();
+        return;
+      }
+      if (actId === 'toggle_sidebar') {
+        if (typeof window.hrToggleSidebarCollapse === 'function') window.hrToggleSidebarCollapse();
+        return;
+      }
+      if (typeof showHrPage !== 'function') return;
+      if (actId === 'input_manual' && isMenuAllowed('pres')) {
+        showHrPage('pres', document.getElementById('nav-pres'));
+        if (typeof switchPresTab === 'function') switchPresTab('harian');
+        setTimeout(function() {
+          if (typeof openManualAttModal === 'function') openManualAttModal();
+        }, 60);
+        return;
+      }
+      if (actId === 'goto_bpjs' && isMenuAllowed('bpjs')) {
+        showHrPage('bpjs', document.getElementById('nav-bpjs'));
+        return;
+      }
+      if (actId === 'add_emp' && isMenuAllowed('emp')) {
+        showHrPage('emp', document.getElementById('nav-emp'));
+        setTimeout(function() {
+          if (typeof openAddEmpModal === 'function') openAddEmpModal();
+        }, 60);
+        return;
+      }
+      if (actId === 'add_loc' && isMenuAllowed('loc')) {
+        showHrPage('loc', document.getElementById('nav-loc'));
+        setTimeout(function() {
+          if (typeof openAddLocModal === 'function') openAddLocModal();
+        }, 60);
+        return;
+      }
+      if (actId === 'goto_r2' && isMenuAllowed('set')) {
+        showHrPage('set', document.getElementById('nav-set'));
+        setTimeout(function() {
+          if (typeof window._hrSettingsSwitchTab === 'function') window._hrSettingsSwitchTab('integ');
+        }, 80);
+        return;
+      }
+      return;
+    }
+
+    if (typeof showHrPage !== 'function') return;
 
     if (item.type === 'menu') {
       showHrPage(item.pageId, document.getElementById('nav-' + item.pageId));

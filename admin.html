@@ -474,6 +474,26 @@
             </div>
           </div>
 
+          <!-- PETA OPERASIONAL INTERAKTIF (LIVE GEO-MAP, LAZY-LOAD LEAFLET.JS) -->
+          <div id="dash-geomap-card" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Peta Operasional Lokasi (Live)</h3>
+                <p id="dash-geomap-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Sebaran status kehadiran hari ini per titik lokasi penempatan</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#10B981]"></span>Tepat Waktu 100%</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]"></span>Telat / DL / Izin</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#EF4444]"></span>Ada Belum Absen</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#94A3B8]"></span>Kosong</span>
+              </div>
+            </div>
+            <div class="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-950" style="height:340px; isolation:isolate;">
+              <div id="dash-geomap-canvas" class="w-full h-full z-0"></div>
+              <div id="dash-geomap-empty" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-4 bg-[#F7F9FC]/95 dark:bg-slate-950/95 text-xs text-slate-500 dark:text-slate-400"></div>
+            </div>
+          </div>
+
           <!-- PANEL ACTION CENTER (ANTREAN TUGAS HR) -->
           <div id="dash-action-center" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <!-- 1. Pengajuan Menunggu Persetujuan -->
@@ -644,7 +664,13 @@
                       <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Karyawan berikut belum tercatat presensinya pada tanggal ini.</p>
                     </div>
                   </div>
-                  <button onclick="document.getElementById('missing-wrap').classList.toggle('hidden')" class="self-start sm:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Tampilkan / Sembunyikan</button>
+                  <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button id="btn-korlap-recap" type="button" onclick="openKorlapRecapModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">
+                      <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                      <span>Kirim Rekap Harian ke Korlap</span>
+                    </button>
+                    <button type="button" onclick="document.getElementById('missing-wrap').classList.toggle('hidden')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">Tampilkan / Sembunyikan</button>
+                  </div>
                 </div>
                 <div id="missing-wrap" class="hr-table-scroll bg-white dark:bg-slate-900">
                   <table class="hr-table-sticky w-full text-left border-collapse text-sm">

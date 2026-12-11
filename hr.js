@@ -691,10 +691,25 @@ function renderAttendanceTable() {
   renderMissingAttendance();
 }
 
+function formatWaPhone(phone) {
+  var digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.charAt(0) === '0') return '62' + digits.slice(1);
+  return digits;
+}
+window.formatWaPhone = formatWaPhone;
+
+var lastMissingRecapCtx = { tglLabel: '-', locLabel: 'Semua Lokasi', items: [] };
+
 function renderMissingAttendance() {
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
   var tglLabel = formatIndoDate(tgl);
-  var locId = document.getElementById('filter-pres-loc').value;
+  var locEl = document.getElementById('filter-pres-loc');
+  var locId = locEl ? locEl.value : '';
+  var locLabel = 'Semua Lokasi';
+  if (locId && locEl && locEl.selectedOptions && locEl.selectedOptions[0]) {
+    locLabel = locEl.selectedOptions[0].textContent || 'Lokasi Terpilih';
+  }
 
   var presentMap = {};
   hrCache.attendance.forEach(function(a) { presentMap[a.employee_id] = true; });
@@ -702,6 +717,8 @@ function renderMissingAttendance() {
   var missing = hrCache.employees.filter(function(e) {
     return e.status_kerja === 'AKTIF' && !presentMap[e.id] && (!locId || e.location_id === locId);
   });
+
+  lastMissingRecapCtx = { tglLabel: tglLabel, locLabel: locLabel, items: missing };
 
   document.getElementById('kpi-h-belum').textContent = missing.length;
   document.getElementById('kpi-h-belum-dot').className = 'w-2 h-2 rounded-full ' + (missing.length > 0 ? 'bg-amber-500' : 'bg-emerald-500');
@@ -721,23 +738,92 @@ function renderMissingAttendance() {
   card.className = 'rounded-2xl border transition-all overflow-hidden bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-800/50';
   document.getElementById('belum-count-badge').textContent = missing.length + ' orang';
 
+  var waIconSvg = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0012.06 0C5.47 0 .11 5.36.11 11.95c0 2.1.55 4.16 1.6 5.97L0 24l6.26-1.64a11.9 11.9 0 005.8 1.48h.01c6.59 0 11.95-5.36 11.95-11.95 0-3.19-1.24-6.19-3.5-8.41zM12.07 21.8h-.01a9.9 9.9 0 01-5.05-1.38l-.36-.22-3.71.97.99-3.62-.24-.37a9.87 9.87 0 01-1.52-5.23c0-5.46 4.44-9.9 9.9-9.9 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 012.9 7c0 5.46-4.44 9.85-9.9 9.85zm5.43-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.09 4.5.71.31 1.27.49 1.7.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.69.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>';
+
   var html = '';
   missing.forEach(function(e) {
-    var loc = e.hris_locations ? (e.hris_locations.nama_lokasi + ' (' + e.hris_locations.kota + ')') : '-';
-    var wa = formatWaNumber(e.no_hp);
+    var locNameOnly = (e.hris_locations && e.hris_locations.nama_lokasi) ? e.hris_locations.nama_lokasi : 'lokasi penempatan';
+    var locDisplay = e.hris_locations ? (e.hris_locations.nama_lokasi + (e.hris_locations.kota ? ' (' + e.hris_locations.kota + ')' : '')) : '-';
+    var wa = formatWaPhone(e.no_hp);
+    var waMsg = 'Halo ' + (e.nama_lengkap || '-') + ', tercatat belum melakukan presensi hari ini (' + tglLabel + ') di lokasi ' + locNameOnly + '. Mohon segera melakukan presensi atau konfirmasi kendala ke HR/Korlap. Terima kasih.';
     var waBtn = wa.length >= 9
-      ? '<a href="https://wa.me/' + wa + '?text=' + encodeURIComponent('Halo ' + e.nama_lengkap + ', pengingat untuk segera melakukan presensi hari ini (' + tglLabel + '). Terima kasih.') + '" target="_blank" class="px-2.5 py-1 rounded-lg text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-500/15 mr-1.5">Ingatkan WA</a>'
-      : '';
+      ? '<a href="https://wa.me/' + wa + '?text=' + encodeURIComponent(waMsg) + '" target="_blank" rel="noopener noreferrer" title="Kirim Pengingat WA ke ' + esc(e.nama_lengkap) + '" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:hover:bg-emerald-500/25 transition-colors mr-1.5">' + waIconSvg + '<span>WA</span></a>'
+      : '<button type="button" disabled title="No. HP belum diisi" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 dark:text-slate-500 dark:bg-slate-800 dark:border-slate-700 cursor-not-allowed opacity-70 mr-1.5">' + waIconSvg + '<span>WA</span></button>';
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-      '<td class="py-3 px-4 font-semibold">' + esc(e.nama_lengkap) + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(e.nama_lengkap) + '</td>' +
       '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(e.jabatan || '-') + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(loc) + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(locDisplay) + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400">' + esc(e.no_hp || '-') + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap">' + waBtn +
-        '<button onclick="openManualAttModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">+ Input Manual</button>' +
+        '<button type="button" onclick="openManualAttModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">+ Input Manual</button>' +
       '</td></tr>';
   });
   document.getElementById('missing-body').innerHTML = html;
+}
+
+function buildKorlapRecapText() {
+  var ctx = lastMissingRecapCtx || { tglLabel: '-', locLabel: 'Semua Lokasi', items: [] };
+  var items = ctx.items || [];
+  var lines = [
+    '*REKAP BELUM PRESENSI HARIAN*',
+    'Tanggal: ' + ctx.tglLabel,
+    'Lokasi: ' + ctx.locLabel,
+    'Total Belum Presensi: ' + items.length + ' personel',
+    ''
+  ];
+  items.forEach(function(e, idx) {
+    var locNm = (e.hris_locations && e.hris_locations.nama_lokasi) ? e.hris_locations.nama_lokasi : '-';
+    var hp = e.no_hp ? e.no_hp : 'No. HP kosong';
+    lines.push((idx + 1) + '. ' + (e.nama_lengkap || '-') + ' — ' + locNm + ' (' + hp + ')');
+  });
+  lines.push('');
+  lines.push('Mohon bantuan Korlap untuk menindaklanjuti & konfirmasi kehadiran personel di atas. Terima kasih.');
+  return lines.join('\n');
+}
+
+function openKorlapRecapModal() {
+  var ctx = lastMissingRecapCtx || { tglLabel: '-', locLabel: 'Semua Lokasi', items: [] };
+  if (!ctx.items || !ctx.items.length) {
+    if (typeof window.hrToast === 'function') window.hrToast('Tidak ada karyawan yang belum presensi untuk direkap.', 'info');
+    return;
+  }
+  var text = buildKorlapRecapText();
+  var waHref = 'https://wa.me/?text=' + encodeURIComponent(text);
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<div>' +
+        '<h3 class="text-base font-bold text-[#0F2942] dark:text-white">Rekap Harian Belum Presensi (Korlap)</h3>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(ctx.tglLabel) + ' • ' + esc(ctx.locLabel) + ' • <span class="font-mono tabular-nums font-semibold">' + ctx.items.length + ' personel</span></p>' +
+      '</div>' +
+      '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">✕</button>' +
+    '</div>' +
+    '<div class="space-y-4">' +
+      '<textarea id="korlap-recap-textarea" readonly rows="10" class="w-full p-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-mono text-[#0F2942] dark:text-slate-100 leading-relaxed focus:outline-none">' + esc(text) + '</textarea>' +
+      '<div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Tutup</button>' +
+        '<button type="button" onclick="copyKorlapRecapText()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Salin Teks Rekap</button>' +
+        '<a href="' + waHref + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Buka di WhatsApp ↗</a>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+function copyKorlapRecapText() {
+  var ta = document.getElementById('korlap-recap-textarea');
+  var text = ta ? ta.value : buildKorlapRecapText();
+  var onSuccess = function() {
+    if (typeof window.hrToast === 'function') window.hrToast('Teks rekap Korlap disalin ke clipboard', 'success');
+    else showToast('Teks rekap disalin');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(onSuccess).catch(function() {
+      if (ta) { ta.select(); document.execCommand('copy'); onSuccess(); }
+    });
+  } else if (ta) {
+    ta.select();
+    document.execCommand('copy');
+    onSuccess();
+  }
 }
 
 // ===== INPUT MANUAL & KOREKSI PRESENSI =====
