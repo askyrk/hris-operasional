@@ -22,6 +22,7 @@
     pendingRender: false,
     trendDays: 7,       // 7 | 14 | 30
     locChartMode: 'attendance', // attendance | eval
+    locShowAll: false,
     attendanceRows: [],
     publicFeedback: [],
     periods: [],
@@ -634,19 +635,23 @@
       if (kHadirTrend) {
         var diffPct = m.todaySum.pct - m.prevSum.pct;
         var diffAbs = Math.abs(diffPct).toFixed(1).replace('.', ',');
-        var prevLabel = formatWeekdayShortDate(m.prevWorkDate);
+        var yesterdayYmd = addDaysStr(m.today, -1);
+        var prevShort = formatShortDate(m.prevWorkDate);
+        var prevRefLabel = (m.prevWorkDate === yesterdayYmd)
+          ? ('Kemarin (' + prevShort + ')')
+          : ('Hari Kerja Lalu (' + prevShort + ')');
         if (m.prevSum.present === 0 && m.todaySum.present === 0) {
-          kHadirTrend.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono tabular-nums bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
-          kHadirTrend.textContent = 'Belum ada data ' + prevLabel;
+          kHadirTrend.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono tabular-nums bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700';
+          kHadirTrend.textContent = 'vs ' + prevRefLabel + ': —';
         } else if (diffPct > 0.05) {
           kHadirTrend.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold font-mono tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30';
-          kHadirTrend.textContent = '▲ +' + diffAbs + '% vs ' + prevLabel;
+          kHadirTrend.textContent = '▲ +' + diffAbs + '% vs ' + prevRefLabel;
         } else if (diffPct < -0.05) {
           kHadirTrend.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold font-mono tabular-nums bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/30';
-          kHadirTrend.textContent = '▼ -' + diffAbs + '% vs ' + prevLabel;
+          kHadirTrend.textContent = '▼ -' + diffAbs + '% vs ' + prevRefLabel;
         } else {
           kHadirTrend.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold font-mono tabular-nums bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
-          kHadirTrend.textContent = '= 0,0% vs ' + prevLabel;
+          kHadirTrend.textContent = '= 0,0% vs ' + prevRefLabel;
         }
       }
     }
@@ -658,7 +663,10 @@
     var kLateSub = document.getElementById('dash-kpi-late-sub');
     if (allowPres) {
       var lateMissing = m.todaySum.late + m.todaySum.missing;
-      if (kLateVal) kLateVal.textContent = lateMissing;
+      if (kLateVal) {
+        kLateVal.textContent = lateMissing;
+        kLateVal.className = 'text-3xl font-extrabold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white';
+      }
       if (kLateSub) {
         kLateSub.innerHTML =
           '<span class="font-semibold text-amber-700 dark:text-amber-300">' + m.todaySum.late + ' terlambat</span>' +
@@ -674,8 +682,25 @@
     var fbCnt = m.newFeedbacks.length;
     var totalFollow = reqCnt + fbCnt;
     var kFollowVal = document.getElementById('dash-kpi-followup');
+    var kFollowIcon = document.getElementById('dash-kpi-followup-icon');
     var kFollowSub = document.getElementById('dash-kpi-followup-sub');
-    if (kFollowVal) kFollowVal.textContent = totalFollow;
+    if (kFollowVal) {
+      kFollowVal.textContent = totalFollow;
+      kFollowVal.className = totalFollow > 0
+        ? 'text-3xl font-extrabold font-mono tabular-nums tracking-tight text-rose-600 dark:text-rose-400'
+        : 'text-3xl font-extrabold font-mono tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400';
+    }
+    if (kFollowIcon) {
+      kFollowIcon.className = totalFollow > 0
+        ? 'w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 flex items-center justify-center'
+        : 'w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-300 flex items-center justify-center';
+    }
+    if (kpiFollowCard) {
+      kpiFollowCard.classList.toggle('hover:border-rose-400', totalFollow > 0);
+      kpiFollowCard.classList.toggle('dark:hover:border-rose-500/60', totalFollow > 0);
+      kpiFollowCard.classList.toggle('hover:border-emerald-400', totalFollow === 0);
+      kpiFollowCard.classList.toggle('dark:hover:border-emerald-500/60', totalFollow === 0);
+    }
     if (kFollowSub) {
       var parts = [];
       if (allowReq) parts.push('<span class="font-semibold text-[#0F2942] dark:text-slate-200">' + reqCnt + ' pengajuan</span>');
@@ -767,8 +792,8 @@
         evalBody.innerHTML =
           '<div class="py-8 px-4 text-center">' +
             '<p class="text-xs font-bold text-[#0F2942] dark:text-slate-200">Belum ada periode evaluasi aktif</p>' +
-            '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mb-3">Buka periode penilaian baru di menu 05 Penilaian OS.</p>' +
-            '<button type="button" onclick="window.hrDashGoToEval()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Buka Penilaian OS →</button>' +
+            '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 mb-3">Buka periode penilaian baru di menu Penilaian OS.</p>' +
+            '<button type="button" onclick="window.hrDashGoToEval()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] text-white transition-colors">Buka Penilaian OS →</button>' +
           '</div>';
       } else {
         var p = ev.period;
@@ -796,7 +821,7 @@
                   '<span class="font-mono font-bold tabular-nums text-[#0F2942] dark:text-white">' + ev.korlapDone + ' / ' + ev.korlapTotal + ' <span class="text-slate-400 font-normal">(' + ev.korlapPct + '%)</span></span>' +
                 '</div>' +
                 '<div class="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">' +
-                  '<div class="h-full rounded-full bg-[#1D5BD6] transition-all duration-300" style="width:' + ev.korlapPct + '%"></div>' +
+                  '<div class="h-full rounded-full bg-[#0F2942] dark:bg-blue-400 transition-all duration-300" style="width:' + ev.korlapPct + '%"></div>' +
                 '</div>' +
               '</div>' +
 
@@ -813,7 +838,7 @@
 
             '<div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">' +
               '<span class="text-slate-500 dark:text-slate-400">Cut-off: <b class="font-mono tabular-nums text-[#0F2942] dark:text-slate-200">' + safeEsc(formatIndoDate(p.cut_off_date)) + '</b></span>' +
-              '<button type="button" onclick="window.hrDashGoToEval()" class="font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline">Detail Evaluasi →</button>' +
+              '<button type="button" onclick="window.hrDashGoToEval()" class="font-bold text-[#0F2942] dark:text-blue-400 hover:underline">Detail Evaluasi →</button>' +
             '</div>' +
           '</div>';
       }
@@ -851,21 +876,32 @@
     var labels = slice.map(function(s) { return formatShortDate(s.ymd); });
     var onTimeData = slice.map(function(s) { return s.onTime; });
     var lateData = slice.map(function(s) { return s.late; });
+    var maxDaily = slice.reduce(function(mx, s) { return Math.max(mx, (s.onTime || 0) + (s.late || 0)); }, 0);
     var c = getChartColors();
 
-    // Update pill buttons UI
+    // Update pill buttons UI (Dark Navy primer)
     [7, 14, 30].forEach(function(d) {
       var btn = document.getElementById('dash-trend-pill-' + d);
       if (!btn) return;
       var active = d === days;
       btn.className = active
-        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-[#1D5BD6] text-white transition-colors'
+        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-slate-700 text-white transition-colors'
         : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors';
     });
 
     if (dashCharts.trend) {
       dashCharts.trend.destroy();
       dashCharts.trend = null;
+    }
+
+    var yTicksCfg = {
+      color: c.text,
+      precision: 0,
+      font: { family: '"JetBrains Mono", monospace', size: 10 },
+      callback: function(v) { return Number.isInteger(v) ? v : ''; }
+    };
+    if (maxDaily <= 6) {
+      yTicksCfg.stepSize = 1;
     }
 
     dashCharts.trend = new window.Chart(canvas.getContext('2d'), {
@@ -938,13 +974,10 @@
           y: {
             stacked: true,
             beginAtZero: true,
+            suggestedMax: Math.max(4, maxDaily),
             grid: { color: c.grid },
             border: { display: false },
-            ticks: {
-              color: c.text,
-              precision: 0,
-              font: { family: '"JetBrains Mono", monospace', size: 10 }
-            }
+            ticks: yTicksCfg
           }
         }
       }
@@ -1028,8 +1061,10 @@
 
   function renderLocationChart(m) {
     var canvas = document.getElementById('chart-dash-loc');
+    var canvasWrap = document.getElementById('dash-loc-canvas-wrap');
     var emptyEl = document.getElementById('dash-loc-empty');
     var subEl = document.getElementById('dash-loc-subtitle');
+    var toggleBtn = document.getElementById('dash-loc-scope-toggle');
     if (!canvas || typeof window.Chart === 'undefined') return;
 
     var allowEval = canMenu('eval');
@@ -1040,22 +1075,45 @@
       if (!btn) return;
       var active = mode === key;
       btn.className = active
-        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-[#1D5BD6] text-white transition-colors'
+        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-slate-700 text-white transition-colors'
         : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors';
     });
 
-    var list = [];
+    var fullList = [];
     if (mode === 'eval') {
-      list = (m.evalInfo && m.evalInfo.locEvalList) ? m.evalInfo.locEvalList.slice(0, 10) : [];
-      if (subEl) {
-        subEl.textContent = (m.evalInfo && m.evalInfo.period)
-          ? ('Rata-rata skor periode: ' + m.evalInfo.period.nama_periode + ' (skala 1–5)')
-          : 'Belum ada data skor evaluasi pada periode aktif.';
-      }
+      fullList = (m.evalInfo && m.evalInfo.locEvalList) ? m.evalInfo.locEvalList.slice() : [];
     } else {
-      list = (m.locAttendanceList || []).slice(0, 10);
-      if (subEl) {
-        subEl.textContent = 'Persentase kehadiran bulan berjalan (' + m.workdaysCount + ' hari kerja berjalan)';
+      fullList = (m.locAttendanceList || []).slice();
+    }
+
+    var totalLocs = fullList.length;
+    var isTrimmed = totalLocs > 10 && !dashState.locShowAll;
+    var list = isTrimmed
+      ? fullList.slice(0, 5).concat(fullList.slice(-5))
+      : fullList;
+
+    if (toggleBtn) {
+      if (totalLocs > 10) {
+        toggleBtn.classList.remove('hidden');
+        toggleBtn.textContent = dashState.locShowAll
+          ? 'Tampilkan Top 5 & Bottom 5'
+          : ('Tampilkan Semua (' + totalLocs + ')');
+      } else {
+        toggleBtn.classList.add('hidden');
+      }
+    }
+
+    var countInfo = totalLocs > 0
+      ? (isTrimmed ? (' • Top 5 & Bottom 5 dari ' + totalLocs + ' lokasi') : (' • ' + totalLocs + ' lokasi'))
+      : '';
+
+    if (subEl) {
+      if (mode === 'eval') {
+        subEl.textContent = (m.evalInfo && m.evalInfo.period)
+          ? ('Rata-rata skor periode: ' + m.evalInfo.period.nama_periode + ' (skala 1–5)' + countInfo)
+          : 'Belum ada data skor evaluasi pada periode aktif.';
+      } else {
+        subEl.textContent = 'Persentase kehadiran bulan berjalan (' + m.workdaysCount + ' hari kerja)' + countInfo;
       }
     }
 
@@ -1066,6 +1124,7 @@
 
     if (!list.length) {
       canvas.classList.add('hidden');
+      if (canvasWrap) canvasWrap.style.height = '220px';
       if (emptyEl) {
         emptyEl.classList.remove('hidden');
         emptyEl.textContent = mode === 'eval'
@@ -1077,6 +1136,12 @@
 
     canvas.classList.remove('hidden');
     if (emptyEl) emptyEl.classList.add('hidden');
+
+    // Tinggi dinamis di dalam container max-height scrollable agar bar tetap terbaca saat lokasi banyak
+    if (canvasWrap) {
+      var dynH = Math.max(220, list.length * 36);
+      canvasWrap.style.height = dynH + 'px';
+    }
 
     var c = getChartColors();
     var labels = list.map(function(x) {
@@ -1164,6 +1229,12 @@
 
   window.hrDashSetLocChartMode = function(mode) {
     dashState.locChartMode = (mode === 'eval') ? 'eval' : 'attendance';
+    dashState.locShowAll = false;
+    if (dashState.computed) renderLocationChart(dashState.computed);
+  };
+
+  window.hrDashToggleLocShowAll = function() {
+    dashState.locShowAll = !dashState.locShowAll;
     if (dashState.computed) renderLocationChart(dashState.computed);
   };
 
@@ -1186,8 +1257,10 @@
     if (anomEl) anomEl.value = 'ALL';
     if (dateEl && dateEl.value !== today) {
       dateEl.value = today;
+      if (typeof syncIndoDateDisplay === 'function') syncIndoDateDisplay('filter-date');
       if (typeof loadAttendance === 'function') loadAttendance();
     } else if (typeof renderAttendanceTable === 'function') {
+      if (typeof syncIndoDateDisplay === 'function') syncIndoDateDisplay('filter-date');
       renderAttendanceTable();
     }
     var missingCnt = (dashState.computed && dashState.computed.todaySum) ? dashState.computed.todaySum.missing : 0;

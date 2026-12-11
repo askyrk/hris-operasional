@@ -439,7 +439,7 @@
     root.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">' +
         '<div>' +
-          '<div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">08</span><span>/</span><span>Pengaturan Enterprise</span></div>' +
+          '<div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Pengaturan Enterprise</span></div>' +
           '<h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Pengaturan Perusahaan</h2>' +
         '</div>' +
         '<span class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ' + roleMeta.badgeCls + '">Peran Anda: ' + esc(roleMeta.label) + '</span>' +
@@ -503,7 +503,7 @@
             '</div>' +
           '</div>' +
           '<div class="flex justify-end pt-2">' +
-            '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm transition-colors">Simpan Profil &amp; Branding</button>' +
+            '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors">Simpan Profil &amp; Branding</button>' +
           '</div>' +
         '</form>' +
       '</div>' +
@@ -664,7 +664,7 @@
         '</div>' +
         '<div class="flex items-center gap-2">' +
           '<button type="button" onclick="window._hrSettingsLoadAdmins(true)" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Muat Ulang</button>' +
-          '<button type="button" onclick="window._hrSettingsOpenAdminModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">+ Tambah Admin</button>' +
+          '<button type="button" onclick="window._hrSettingsOpenAdminModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm">+ Tambah Admin</button>' +
         '</div>' +
       '</div>' +
       '<div class="overflow-x-auto">' +
@@ -798,7 +798,7 @@
         '</div>' +
         '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
-          '<button type="submit" id="btn-save-admin" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Simpan Akses Admin</button>' +
+          '<button type="submit" id="btn-save-admin" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white">Simpan Akses Admin</button>' +
         '</div>' +
       '</form>'
     );
@@ -942,7 +942,7 @@
           '</div>' +
         '</div>' +
         '<div class="flex justify-end pt-1">' +
-          '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">Simpan Aturan &amp; Kalender Libur</button>' +
+          '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm">Simpan Aturan &amp; Kalender Libur</button>' +
         '</div>' +
       '</div>' +
 
@@ -1126,7 +1126,7 @@
           statusBadge +
           '<div class="flex flex-wrap items-center justify-between gap-2 pt-2">' +
             '<button type="button" id="btn-test-webhook" onclick="window._hrSettingsTestWebhook()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">Tes Koneksi Webhook</button>' +
-            '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm">Simpan Integrasi</button>' +
+            '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm">Simpan Integrasi</button>' +
           '</div>' +
         '</form>' +
       '</div>' +
@@ -1787,7 +1787,7 @@
       progressHtml +
 
       '<div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">' +
-        '<button type="button" id="btn-r2-zip" onclick="window._hrSettingsDownloadZip()" ' + (canDownload ? '' : 'disabled') + ' class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 text-white shadow-sm transition-colors">' +
+        '<button type="button" id="btn-r2-zip" onclick="window._hrSettingsDownloadZip()" ' + (canDownload ? '' : 'disabled') + ' class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 text-white shadow-sm transition-colors">' +
           'Download Arsip (.ZIP)' + (totalFiles > 0 ? (' (' + totalFiles.toLocaleString('id-ID') + ')') : '') +
         '</button>' +
         (isSuperAdmin

@@ -1138,7 +1138,7 @@
       : '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center">' +
           '<p class="text-sm font-bold">Belum Ada Periode Penilaian</p>' +
           '<p class="text-xs text-slate-500 mt-1 mb-4">Buat periode fleksibel (2 Mingguan, Bulanan, Triwulanan, atau Custom) untuk mulai mengevaluasi OS & Korlap.</p>' +
-          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">+ Buka Periode Penilaian Pertama</button>' +
+          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">+ Buka Periode Penilaian Pertama</button>' +
         '</div>';
 
     var activeCriteriaCount = evalCache.criteria.filter(function(c) { return c.is_active; }).length;
@@ -1175,13 +1175,13 @@
     root.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">' +
         '<div>' +
-          '<div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">05</span><span>/</span><span>Evaluasi Kinerja</span></div>' +
+          '<div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Evaluasi Kinerja</span></div>' +
           '<h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Penilaian Tenaga OS & Korlap</h2>' +
         '</div>' +
         '<div class="flex items-center gap-2 flex-wrap">' +
           '<button onclick="window._hrEvalSwitchSubTab(\'indikator\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⚙ Indikator</button>' +
           '<button onclick="window._hrEvalRefresh()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">↻ Muat Ulang</button>' +
-          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors hover:opacity-90 shadow-sm">+ Periode Baru</button>' +
+          '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors hover:opacity-90 shadow-sm">+ Periode Baru</button>' +
         '</div>' +
       '</div>' +
       unassignedBanner +
@@ -1347,7 +1347,7 @@
         '<td class="py-3 px-4 text-right whitespace-nowrap">' +
           '<div class="inline-flex items-center gap-1.5">' +
             '<button onclick="window._hrEvalOpenDetailModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail</button>' +
-            '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" title="Cetak Rapor A4" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors hover:opacity-90">🖨 Rapor</button>' +
+            '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" title="Cetak Rapor A4" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors hover:opacity-90">🖨 Rapor</button>' +
           '</div>' +
         '</td>' +
       '</tr>';
@@ -1530,7 +1530,7 @@
             '<div><label class="' + LBL_CLS + '">Jabatan (Opsional)</label><input id="tok-jab" placeholder="Kasubag / PIC" class="' + INP_CLS + '" /></div>' +
             '<div><label class="' + LBL_CLS + '">No. WA Pejabat (Opsional)</label><input id="tok-wa" placeholder="08..." class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
             '<div><label class="' + LBL_CLS + '">Berlaku Sampai</label><input type="date" id="tok-exp" value="' + defaultExp + '" required class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
-            '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" id="btn-gen-tok" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Generate Link Unik</button></div>' +
+            '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" id="btn-gen-tok" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Generate Link Unik</button></div>' +
           '</form>' +
         '</div>'
       : '';
@@ -1699,7 +1699,7 @@
           '<div class="sm:col-span-1 lg:col-span-2"><label class="' + LBL_CLS + '">Judul Singkat</label><input id="inc-title" required placeholder="Contoh: Komplain area lobby kurang bersih / Pujian bantu tamu" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-1 lg:col-span-3"><label class="' + LBL_CLS + '">Kronologi / Keterangan</label><input id="inc-desc" placeholder="Detail singkat kejadian & tindak lanjut" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-2 lg:col-span-3"><label class="' + LBL_CLS + '">Bukti Foto (Opsional, otomatis dikompres)</label><input id="inc-photo" type="file" accept="image/*" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border file:border-slate-200 dark:file:border-slate-700 file:text-xs file:font-semibold file:bg-[#F7F9FC] dark:file:bg-slate-800 file:text-[#0F2942] dark:file:text-slate-100" /></div>' +
-          '<div class="sm:col-span-2 lg:col-span-2 flex items-end justify-end pt-1"><button id="btn-inc-save" type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
+          '<div class="sm:col-span-2 lg:col-span-2 flex items-end justify-end pt-1"><button id="btn-inc-save" type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Catatan</button></div>' +
         '</form>' +
       '</div>' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
@@ -1792,7 +1792,7 @@
 
       var actionsHtml = '<button type="button" onclick="window._hrEvalOpenFeedbackDrawer(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>';
       if (fb.status !== 'JADI_INSIDEN') {
-        actionsHtml += '<button type="button" onclick="window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Log Insiden</button>';
+        actionsHtml += '<button type="button" onclick="window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white whitespace-nowrap">+ Log Insiden</button>';
       }
       if (fb.status === 'BARU') {
         actionsHtml += '<button type="button" onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DITINJAU\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Ditinjau</button>';
@@ -1836,7 +1836,7 @@
           '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Kotak Saran Publik (QR Code 360°) ' + (newCnt > 0 ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums bg-rose-600 text-white">' + newCnt + ' Baru</span>' : '') + '</h3>' +
           '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Masukan dari tamu/pengguna lokasi <b>tidak otomatis</b> memotong skor evaluasi. HR memverifikasi masukan valid sebelum menjadikannya Log Insiden (Komplain Klien / Apresiasi).</p>' +
         '</div>' +
-        '<button onclick="window._hrEvalOpenQrPosterModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm whitespace-nowrap shrink-0">🖨 Buat / Cetak Poster QR Lokasi</button>' +
+        '<button onclick="window._hrEvalOpenQrPosterModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm whitespace-nowrap shrink-0">🖨 Buat / Cetak Poster QR Lokasi</button>' +
       '</div>' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
         '<div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center gap-2.5">' +
@@ -2005,7 +2005,7 @@
       footerHtml += '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DITINJAU\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tandai Ditinjau</button>';
     }
     if (fb.status !== 'JADI_INSIDEN') {
-      footerHtml += '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">+ Jadikan Log Insiden</button>';
+      footerHtml += '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">+ Jadikan Log Insiden</button>';
     }
 
     window.hrDrawer.open({
@@ -2087,7 +2087,7 @@
         '<div><label class="' + LBL_CLS + '">Sumber / Pelapor</label><input id="fb-inc-rep" value="' + esc(defRep) + '" class="' + INP_CLS + '" /></div>' +
         '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" id="btn-fb-inc-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Simpan ke Log Insiden</button>' +
+          '<button type="submit" id="btn-fb-inc-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white">Simpan ke Log Insiden</button>' +
         '</div>' +
       '</form>'
     );
@@ -2166,7 +2166,7 @@
           '<button type="button" onclick="window._hrEvalCopyQrUrl()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50">📋 Salin Tautan</button>' +
           '<div class="flex gap-2">' +
             '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Tutup</button>' +
-            '<button type="button" onclick="window._hrEvalPrintQrPoster()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">🖨 Cetak Poster QR (A4)</button>' +
+            '<button type="button" onclick="window._hrEvalPrintQrPoster()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white">🖨 Cetak Poster QR (A4)</button>' +
           '</div>' +
         '</div>' +
       '</div>'
@@ -2296,7 +2296,7 @@
       var cnt = evalCache.criteria.filter(function(c) { return c.target_role === r.key && c.is_active; }).length;
       var act = r.key === activeRole;
       return '<button onclick="window._hrEvalSetCriteriaRole(\'' + r.key + '\')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ' +
-        (act ? 'bg-[#1D5BD6] hover:bg-[#1649B0] text-white border-[#1D5BD6]' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800') + '">' +
+        (act ? 'bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white border-[#1D5BD6]' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800') + '">' +
         esc(r.label) + ' <span class="font-mono opacity-75">(' + cnt + ')</span></button>';
     }).join('');
 
@@ -2340,7 +2340,7 @@
           '<div class="sm:col-span-4"><label class="' + LBL_CLS + '">Nama Indikator</label><input id="cr-label" required placeholder="Contoh: Kerapian Seragam & APD" class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-6"><label class="' + LBL_CLS + '">Deskripsi Singkat (Panduan Penilai)</label><input id="cr-desc" placeholder="Penjelasan singkat apa yang dinilai..." class="' + INP_CLS + '" /></div>' +
           '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Urutan</label><input type="number" id="cr-order" value="' + nextOrder + '" min="1" required class="' + INP_CLS + ' font-mono" /></div>' +
-          '<div class="sm:col-span-12 flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Indikator</button></div>' +
+          '<div class="sm:col-span-12 flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Indikator</button></div>' +
         '</form>' +
       '</div>' +
       (activeCount === 0 ? '<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">Peringatan: Tidak ada indikator aktif pada jalur ini. Sistem akan menggunakan indikator default hingga minimal 1 indikator diaktifkan.</div>' : '') +
@@ -2414,7 +2414,7 @@
         '<div><label class="' + LBL_CLS + '">Urutan Tampil</label><input type="number" id="ecr-order" value="' + (c.sort_order || 1) + '" min="1" required class="' + INP_CLS + ' font-mono" /></div>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan</button>' +
+          '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan</button>' +
         '</div>' +
       '</form>'
     );
@@ -2505,7 +2505,7 @@
         '</div>' +
         '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" id="btn-adj-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Penyesuaian</button>' +
+          '<button type="submit" id="btn-adj-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Penyesuaian</button>' +
         '</div>' +
       '</form>'
     );
@@ -2646,7 +2646,7 @@
         '<p class="text-[11px] text-slate-500">Daftar indikator aktif saat ini otomatis di-snapshot ke periode ini agar arsip laporan tetap konsisten.</p>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="submit" id="btn-ep-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Buka Periode</button>' +
+          '<button type="submit" id="btn-ep-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Buka Periode</button>' +
         '</div>' +
       '</form>'
     );
@@ -2701,13 +2701,13 @@
       '<div class="space-y-4">' +
         '<div class="flex gap-2">' +
           '<input type="date" id="ep-hol-input" min="' + esc(period.start_date) + '" max="' + esc(period.end_date) + '" class="flex-1 px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />' +
-          '<button type="button" onclick="window._hrEvalAddDraftHoliday()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Tambah</button>' +
+          '<button type="button" onclick="window._hrEvalAddDraftHoliday()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white whitespace-nowrap">+ Tambah</button>' +
         '</div>' +
         '<div id="ep-hol-chips" class="flex flex-wrap gap-1.5 min-h-[36px] p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700"></div>' +
         '<p class="text-[11px] text-slate-500 leading-relaxed">Daftar tanggal merah di atas akan otomatis mengurangi target hari kerja untuk karyawan berpola <b>5 Hari Kerja</b> dan <b>6 Hari Kerja</b>. Pola <b>Shift / Security</b> tidak dipengaruhi kalender libur.</p>' +
         '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="button" id="btn-hol-save" onclick="window._hrEvalSavePeriodHolidays()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Tanggal Merah</button>' +
+          '<button type="button" id="btn-hol-save" onclick="window._hrEvalSavePeriodHolidays()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Tanggal Merah</button>' +
         '</div>' +
       '</div>'
     );
@@ -3010,7 +3010,7 @@
         '<div class="flex flex-wrap items-center justify-between gap-2 text-xs">' +
           '<span id="km-count-info" class="font-semibold text-slate-600 dark:text-slate-300">0 anggota dipilih</span>' +
           '<div class="flex gap-2">' +
-            '<button type="button" onclick="window._hrEvalSelectAllVisibleMembers(true)" class="px-2.5 py-1 rounded-lg font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">✓ Pilih Semua yang Tampil</button>' +
+            '<button type="button" onclick="window._hrEvalSelectAllVisibleMembers(true)" class="px-2.5 py-1 rounded-lg font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">✓ Pilih Semua yang Tampil</button>' +
             '<button type="button" onclick="window._hrEvalSelectAllVisibleMembers(false)" class="px-2.5 py-1 rounded-lg font-medium border border-slate-200 dark:border-slate-700">Lepas yang Tampil</button>' +
           '</div>' +
         '</div>' +
@@ -3018,7 +3018,7 @@
         '<p class="text-[11px] text-slate-500">Aturan: Nama Korlap sendiri disembunyikan. Maksimal <b>2 Korlap</b> dapat memegang 1 tenaga OS yang sama.</p>' +
         '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button type="button" id="btn-km-save" onclick="window._hrEvalSaveKorlapMembers()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Anggota</button>' +
+          '<button type="button" id="btn-km-save" onclick="window._hrEvalSaveKorlapMembers()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Anggota</button>' +
         '</div>' +
       '</div>'
     );
@@ -3271,7 +3271,7 @@
         '<div>' + (!r.isFinalized ? '<button onclick="window._hrEvalOpenAdjModal(\'' + e.id + '\')" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">± Penyesuaian HR</button>' : '') + '</div>' +
         '<div class="flex gap-2">' +
           '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">Tutup</button>' +
-          '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">🖨 Cetak Rapor A4</button>' +
+          '<button onclick="window._hrEvalPrintIndividual(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">🖨 Cetak Rapor A4</button>' +
         '</div>' +
       '</div>'
     );
@@ -3597,7 +3597,7 @@
         '<div><label class="' + LBL_CLS + '">Pilih Lokasi Penempatan</label><select id="pr-loc-id" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div class="flex justify-end gap-2 pt-2">' +
           '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button>' +
-          '<button onclick="window._hrEvalPrintLocationRecap()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Buka Pratinjau A4</button>' +
+          '<button onclick="window._hrEvalPrintLocationRecap()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Buka Pratinjau A4</button>' +
         '</div>' +
       '</div>'
     );

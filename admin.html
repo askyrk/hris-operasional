@@ -46,11 +46,11 @@
     })();
   </script>
   <style>
-    :root { --primary: #1D5BD6; }
+    :root { --primary: #0F2942; }
     .nav-btn.active { background-color: #0F2942; color: #FFFFFF; font-weight: 700; }
-    .dark .nav-btn.active { background-color: #1D5BD6; color: #FFFFFF; }
+    .dark .nav-btn.active { background-color: #1E3A5F; color: #FFFFFF; border: 1px solid rgba(148, 163, 184, 0.25); }
     .nav-btn.active .nav-num, .nav-btn.active .nav-ico { color: #93C5FD; }
-    .dark .nav-btn.active .nav-num, .dark .nav-btn.active .nav-ico { color: #DBEAFE; }
+    .dark .nav-btn.active .nav-num, .dark .nav-btn.active .nav-ico { color: #BAE6FD; }
 
     /* Neo-Swiss Dark Mode & Form Control Polish */
     .dark input, .dark select, .dark textarea { color-scheme: dark; }
@@ -170,7 +170,7 @@
           <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Password</label>
           <input type="password" id="hr-pass" placeholder="Password akun" required class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />
         </div>
-        <button type="submit" id="btn-hr-login" class="w-full min-h-[46px] py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">MASUK</button>
+        <button type="submit" id="btn-hr-login" class="w-full min-h-[46px] py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">MASUK</button>
       </form>
     </div>
     <a href="/" class="mt-5 text-xs font-semibold text-slate-600 hover:text-[#0F2942] dark:text-slate-400 dark:hover:text-white transition-colors">← Kembali ke Presensi Karyawan</a>
@@ -181,23 +181,23 @@
     <div id="sidebar-backdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-[#0F2942]/55 z-30 hidden lg:hidden"></div>
 
     <!-- SIDEBAR -->
-    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
-      <div class="overflow-y-auto flex-1">
-        <div class="sidebar-header p-4 lg:px-4 lg:py-4 flex items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800">
-          <div class="sidebar-brand-wrap flex items-center gap-3 min-w-0">
-            <img id="hr-logo" class="h-9 max-w-[130px] object-contain hidden" alt="Logo" />
-            <div id="hr-initials" class="w-9 h-9 rounded-xl bg-[#0F2942] dark:bg-[#1D5BD6] text-white flex items-center justify-center font-bold text-sm shrink-0">VP</div>
-            <div class="sidebar-brand-text min-w-0">
-              <p id="hr-brand-kicker" class="text-[11px] font-bold uppercase tracking-wider text-[#0D9488] dark:text-teal-400">Veropsa People</p>
-              <h1 id="hr-company" class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate leading-tight">-</h1>
-            </div>
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-dvh lg:h-screen max-h-screen overflow-hidden w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
+      <div class="sidebar-header px-3 py-3.5 flex items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
+        <div class="sidebar-brand-wrap flex items-center gap-2.5 min-w-0 flex-1">
+          <img id="hr-logo" class="h-8 max-w-[120px] object-contain hidden" alt="Logo" />
+          <div id="hr-initials" class="w-8 h-8 rounded-xl bg-[#0F2942] dark:bg-[#1E3A5F] text-white flex items-center justify-center font-bold text-xs shrink-0">VP</div>
+          <div class="sidebar-brand-text min-w-0 flex-1">
+            <p id="hr-brand-kicker" class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488] dark:text-teal-400 leading-tight">Veropsa People</p>
+            <h1 id="hr-company" class="text-[13px] font-extrabold text-[#0F2942] dark:text-white leading-snug line-clamp-2">-</h1>
           </div>
-          <button id="sidebar-collapse-btn" type="button" onclick="window.hrToggleSidebarCollapse()" title="Lipat Sidebar" aria-label="Lipat Sidebar" aria-expanded="true" class="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:text-[#0F2942] dark:hover:text-white hover:bg-[#F7F9FC] dark:hover:bg-slate-800 transition-colors shrink-0">
-            <svg id="sidebar-collapse-icon" class="w-4 h-4 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
-          </button>
-          <button onclick="toggleMobileSidebar()" class="lg:hidden px-2 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Tutup menu">Tutup</button>
         </div>
+        <button id="sidebar-collapse-btn" type="button" onclick="window.hrToggleSidebarCollapse()" title="Lipat Sidebar" aria-label="Lipat Sidebar" aria-expanded="true" class="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:text-[#0F2942] dark:hover:text-white hover:bg-[#F7F9FC] dark:hover:bg-slate-800 transition-colors shrink-0">
+          <svg id="sidebar-collapse-icon" class="w-3.5 h-3.5 transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+        </button>
+        <button onclick="toggleMobileSidebar()" class="lg:hidden px-2 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0" aria-label="Tutup menu">Tutup</button>
+      </div>
 
+      <div class="flex-1 min-h-0 overflow-y-auto">
         <nav class="p-3 space-y-5">
           <div>
             <p class="nav-group-label px-3 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Operasional</p>
@@ -260,17 +260,17 @@
         </nav>
       </div>
 
-      <!-- COMPACT PROFILE FOOTER -->
-      <div class="p-3 border-t border-slate-200/80 dark:border-slate-800">
-        <div class="sidebar-footer-card flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <div class="w-8 h-8 rounded-lg bg-[#0F2942] dark:bg-[#1D5BD6] text-white flex items-center justify-center text-xs font-bold shrink-0">HR</div>
-            <div class="sidebar-profile-text min-w-0">
-              <p id="hr-user-role-name" class="text-xs font-bold text-[#0F2942] dark:text-white truncate">Admin HR</p>
-              <p id="hr-user-email" class="text-[11px] text-slate-600 dark:text-slate-400 truncate">-</p>
+      <!-- COMPACT PROFILE FOOTER (SELALU TAMPIL UTUH DI BAWAH) -->
+      <div class="p-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0 bg-white dark:bg-slate-900">
+        <div class="sidebar-footer-card flex items-center justify-between gap-2 p-2 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <div class="w-8 h-8 rounded-lg bg-[#0F2942] dark:bg-[#1E3A5F] text-white flex items-center justify-center text-xs font-bold shrink-0">HR</div>
+            <div class="sidebar-profile-text min-w-0 flex-1">
+              <p id="hr-user-role-name" class="text-xs font-bold text-[#0F2942] dark:text-white truncate leading-tight">Admin HR</p>
+              <p id="hr-user-email" class="text-[11px] text-slate-600 dark:text-slate-400 truncate leading-tight mt-0.5">-</p>
             </div>
           </div>
-          <div class="sidebar-footer-actions flex items-center gap-1 shrink-0">
+          <div class="sidebar-footer-actions flex items-center gap-0.5 shrink-0">
             <button onclick="toggleTheme()" data-tooltip="Mode Gelap / Terang" title="Mode Gelap / Terang" class="p-1.5 rounded-lg text-slate-600 hover:text-[#0F2942] hover:bg-white dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-700 transition-colors">
               <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
               <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
@@ -296,14 +296,14 @@
           <nav id="hr-breadcrumb" aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs sm:text-sm min-w-0">
             <span id="hr-breadcrumb-group" class="hidden sm:inline font-semibold text-slate-500 dark:text-slate-400 truncate">Operasional</span>
             <span class="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
-            <span id="hr-breadcrumb-num" class="font-mono text-xs font-bold text-[#0D9488] dark:text-teal-400 shrink-0">01</span>
+            <span id="hr-breadcrumb-num" class="hidden">01</span>
             <span id="hr-breadcrumb-label" class="font-extrabold text-[#0F2942] dark:text-white truncate">Dashboard</span>
           </nav>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
           <!-- QUICK SEARCH TRIGGER (Ctrl+K) -->
-          <button id="btn-quick-search" type="button" onclick="window.hrOpenQuickSearch()" title="Pencarian Cepat (Ctrl+K)" class="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] dark:hover:border-blue-500 text-slate-500 dark:text-slate-300 transition-colors">
+          <button id="btn-quick-search" type="button" onclick="window.hrOpenQuickSearch()" title="Pencarian Cepat (Ctrl+K)" class="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 text-slate-500 dark:text-slate-300 transition-colors">
             <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
             <span class="hidden md:inline text-xs font-medium text-slate-500 dark:text-slate-400 pr-2">Cari karyawan, lokasi, menu...</span>
             <kbd id="hr-qs-kbd" class="hidden sm:inline-block px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-300">Ctrl K</kbd>
@@ -311,7 +311,7 @@
 
           <!-- STORAGE PROVIDER STATUS BADGE -->
           <button id="hr-storage-badge" type="button" onclick="window.hrUiOnStorageBadgeClick()" title="Status Penyimpanan Foto" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700">
-            <span id="hr-storage-dot" class="w-1.5 h-1.5 rounded-full bg-[#1D5BD6] dark:bg-blue-400 shrink-0"></span>
+            <span id="hr-storage-dot" class="w-1.5 h-1.5 rounded-full bg-[#0F2942] dark:bg-slate-300 shrink-0"></span>
             <span id="hr-storage-text">Apps Script</span>
           </button>
 
@@ -329,9 +329,7 @@
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                <span class="font-mono text-[#0D9488] dark:text-teal-400">01</span>
-                <span>/</span>
-                <span>Executive Command Center</span>
+                <span class="text-[#0D9488] dark:text-teal-400 font-bold">Executive Command Center</span>
                 <span class="text-slate-300 dark:text-slate-700">•</span>
                 <span id="dash-today-label" class="font-medium text-slate-500 dark:text-slate-400">-</span>
               </div>
@@ -339,14 +337,14 @@
             </div>
             <div class="flex items-center gap-3 self-start sm:self-auto">
               <span id="dash-last-updated" class="hidden sm:inline text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400"></span>
-              <button id="dash-refresh-btn" type="button" onclick="window.hrDashRefresh(true)" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] disabled:opacity-60 text-white transition-colors shadow-sm">↻ Muat Ulang Data</button>
+              <button id="dash-refresh-btn" type="button" onclick="window.hrDashRefresh(true)" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors shadow-sm">↻ Muat Ulang Data</button>
             </div>
           </div>
 
           <!-- 4 KARTU KPI DENGAN KONTEKS TREN -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <!-- KPI 1: Karyawan Aktif -->
-            <div onclick="window.hrDashGoToEmployees()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-[#1D5BD6]/60 dark:hover:border-blue-500/50 transition-colors shadow-sm flex flex-col justify-between">
+            <div onclick="window.hrDashGoToEmployees()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-[#0F2942]/50 dark:hover:border-slate-600 transition-colors shadow-sm flex flex-col justify-between">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Karyawan Aktif</span>
                 <span class="w-8 h-8 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[#0F2942] dark:text-slate-200 flex items-center justify-center">
@@ -388,26 +386,26 @@
               </div>
               <div class="mt-3">
                 <div class="flex items-baseline justify-between gap-2">
-                  <span id="dash-kpi-late-missing" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-amber-600 dark:text-amber-400">0</span>
-                  <span class="text-[11px] font-bold text-[#1D5BD6] dark:text-blue-400 group-hover:underline">Buka Presensi →</span>
+                  <span id="dash-kpi-late-missing" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-slate-900 dark:text-white">0</span>
+                  <span class="text-[11px] font-bold text-[#0F2942] dark:text-blue-400 group-hover:underline">Buka Presensi →</span>
                 </div>
                 <p id="dash-kpi-late-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">0 terlambat • 0 belum absen</p>
               </div>
             </div>
 
-            <!-- KPI 4: Perlu Tindak Lanjut -->
-            <div id="dash-kpi-followup-card" onclick="window.hrDashGoToFollowUp()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500/60 transition-colors shadow-sm flex flex-col justify-between">
+            <!-- KPI 4: Perlu Tindak Lanjut (warna dinamis: hijau jika 0, merah jika > 0) -->
+            <div id="dash-kpi-followup-card" onclick="window.hrDashGoToFollowUp()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500/60 transition-colors shadow-sm flex flex-col justify-between">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Perlu Tindak Lanjut</span>
-                <span class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 flex items-center justify-center">
+                <span id="dash-kpi-followup-icon" class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
                 </span>
               </div>
               <div class="mt-3">
                 <div class="flex items-baseline justify-between gap-2">
-                  <span id="dash-kpi-followup" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-rose-600 dark:text-rose-400">0</span>
+                  <span id="dash-kpi-followup" class="text-3xl font-extrabold font-mono tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400">0</span>
                   <span id="k-req" class="hidden">0</span>
-                  <span class="text-[11px] font-bold text-[#1D5BD6] dark:text-blue-400 group-hover:underline">Tindak Lanjut →</span>
+                  <span class="text-[11px] font-bold text-[#0F2942] dark:text-blue-400 group-hover:underline">Tindak Lanjut →</span>
                 </div>
                 <p id="dash-kpi-followup-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">0 pengajuan • 0 saran baru</p>
               </div>
@@ -425,7 +423,7 @@
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Perbandingan personel hadir tepat waktu vs terlambat</p>
                   </div>
                   <div class="inline-flex items-center p-1 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
-                    <button id="dash-trend-pill-7" type="button" onclick="window.hrDashSetTrendRange(7)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-[#1D5BD6] text-white transition-colors">7 Hari</button>
+                    <button id="dash-trend-pill-7" type="button" onclick="window.hrDashSetTrendRange(7)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-slate-700 text-white transition-colors">7 Hari</button>
                     <button id="dash-trend-pill-14" type="button" onclick="window.hrDashSetTrendRange(14)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">14 Hari</button>
                     <button id="dash-trend-pill-30" type="button" onclick="window.hrDashSetTrendRange(30)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">30 Hari</button>
                   </div>
@@ -452,21 +450,26 @@
               </div>
             </div>
 
-            <!-- Grafik 3: Perbandingan per Lokasi (Horizontal Bar) -->
+            <!-- Grafik 3: Perbandingan per Lokasi (Horizontal Bar, Scrollable Max-Height + Top/Bottom 5 Toggle) -->
             <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Perbandingan per Lokasi Penempatan</h3>
                   <p id="dash-loc-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Persentase kehadiran bulan berjalan antar-lokasi</p>
                 </div>
-                <div class="inline-flex items-center p-1 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
-                  <button id="dash-loc-mode-attendance" type="button" onclick="window.hrDashSetLocChartMode('attendance')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-[#1D5BD6] text-white transition-colors">Kehadiran Bulan Ini</button>
-                  <button id="dash-loc-mode-eval" type="button" onclick="window.hrDashSetLocChartMode('eval')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Skor Evaluasi</button>
+                <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <button id="dash-loc-scope-toggle" type="button" onclick="window.hrDashToggleLocShowAll()" class="hidden px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">Tampilkan Semua</button>
+                  <div class="inline-flex items-center p-1 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <button id="dash-loc-mode-attendance" type="button" onclick="window.hrDashSetLocChartMode('attendance')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-slate-700 text-white transition-colors">Kehadiran Bulan Ini</button>
+                    <button id="dash-loc-mode-eval" type="button" onclick="window.hrDashSetLocChartMode('eval')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Skor Evaluasi</button>
+                  </div>
                 </div>
               </div>
-              <div class="relative h-64 w-full">
-                <canvas id="chart-dash-loc"></canvas>
-                <div id="dash-loc-empty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400"></div>
+              <div class="max-h-[340px] overflow-y-auto pr-1">
+                <div id="dash-loc-canvas-wrap" class="relative w-full" style="height:256px">
+                  <canvas id="chart-dash-loc"></canvas>
+                  <div id="dash-loc-empty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -480,7 +483,7 @@
                   <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Pengajuan Menunggu</h3>
                   <span id="dash-ac-req-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">0</span>
                 </div>
-                <button type="button" onclick="window.hrDashGoToRequests()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline shrink-0">Lihat Semua →</button>
+                <button type="button" onclick="window.hrDashGoToRequests()" class="text-xs font-bold text-[#0F2942] dark:text-blue-400 hover:underline shrink-0">Lihat Semua →</button>
               </div>
               <div id="dash-ac-requests" class="divide-y divide-slate-100 dark:divide-slate-800 flex-1">
                 <div class="py-8 px-4 text-center text-xs text-slate-400">Memuat antrean pengajuan...</div>
@@ -494,7 +497,7 @@
                   <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Saran Publik Terbaru</h3>
                   <span id="dash-ac-fb-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-teal-50 text-[#0D9488] border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30">0</span>
                 </div>
-                <button type="button" onclick="window.hrDashGoToFeedback()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline shrink-0">Buka Saran →</button>
+                <button type="button" onclick="window.hrDashGoToFeedback()" class="text-xs font-bold text-[#0F2942] dark:text-blue-400 hover:underline shrink-0">Buka Saran →</button>
               </div>
               <div id="dash-ac-feedback" class="divide-y divide-slate-100 dark:divide-slate-800 flex-1">
                 <div class="py-8 px-4 text-center text-xs text-slate-400">Memuat saran publik...</div>
@@ -505,7 +508,7 @@
             <div id="dash-ac-eval-card" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
               <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                 <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Periode Evaluasi Aktif</h3>
-                <button type="button" onclick="window.hrDashGoToEval()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline shrink-0">05 Penilaian →</button>
+                <button type="button" onclick="window.hrDashGoToEval()" class="text-xs font-bold text-[#0F2942] dark:text-blue-400 hover:underline shrink-0">Penilaian OS →</button>
               </div>
               <div id="dash-ac-eval" class="flex-1">
                 <div class="py-8 px-4 text-center text-xs text-slate-400">Memuat status evaluasi...</div>
@@ -520,7 +523,7 @@
                 <h3 class="font-extrabold text-sm text-[#0F2942] dark:text-white">Peringatan Kontrol BPJS</h3>
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"><span id="k-bpjs">0</span> perlu tindakan</span>
               </div>
-              <button type="button" onclick="window.hrDashGoToBpjs()" class="text-xs font-bold text-[#1D5BD6] dark:text-blue-400 hover:underline">Kelola BPJS →</button>
+              <button type="button" onclick="window.hrDashGoToBpjs()" class="text-xs font-bold text-[#0F2942] dark:text-blue-400 hover:underline">Kelola BPJS →</button>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-sm">
@@ -535,17 +538,17 @@
         <section id="page-pres" class="hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">02</span><span>/</span><span>Kehadiran</span></div>
+              <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Kehadiran</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Presensi & Rekap</h2>
             </div>
             <div id="pres-head-actions-harian" class="flex items-center gap-2.5 flex-wrap">
               <button data-rbac-action="export_sensitive" onclick="exportAttendanceCSV()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV</button>
-              <button onclick="openManualAttModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">+ Input Manual</button>
+              <button onclick="openManualAttModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">+ Input Manual</button>
             </div>
             <div id="pres-head-actions-bulanan" class="hidden flex items-center gap-2.5 flex-wrap">
               <button data-rbac-action="export_sensitive" onclick="exportMonthlyCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Ringkasan CSV</button>
               <button data-rbac-action="export_sensitive" onclick="exportMonthlyMatrixXLSX()" class="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">⬇ Export Matriks Excel (.xlsx)</button>
-              <button onclick="openPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">🖨 Cetak Matriks (PDF / Kertas)</button>
+              <button onclick="openPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">🖨 Cetak Matriks (PDF / Kertas)</button>
             </div>
           </div>
 
@@ -562,7 +565,7 @@
                 <div class="flex items-baseline gap-2"><span id="kpi-h-hadir" class="text-2xl font-extrabold tabular-nums text-[#0F2942] dark:text-white">0</span><span class="text-xs text-slate-500">karyawan</span></div>
               </div>
               <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
-                <div class="flex items-center justify-between mb-2"><span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Dinas Luar</span><span class="w-2.5 h-2.5 rounded-full bg-[#1D5BD6]"></span></div>
+                <div class="flex items-center justify-between mb-2"><span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Dinas Luar</span><span class="w-2.5 h-2.5 rounded-full bg-[#0F2942] dark:bg-blue-400"></span></div>
                 <div class="flex items-baseline gap-2"><span id="kpi-h-dl" class="text-2xl font-extrabold tabular-nums text-[#0F2942] dark:text-white">0</span><span class="text-xs text-slate-500">karyawan</span></div>
               </div>
               <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -579,12 +582,19 @@
               <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
                 <div class="relative flex-1 min-w-0">
                   <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
-                  <input id="search-pres" oninput="renderAttendanceTable()" type="text" placeholder="Cari nama karyawan atau NIK..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#1D5BD6]" />
+                  <input id="search-pres" oninput="renderAttendanceTable()" type="text" placeholder="Cari nama karyawan atau NIK..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2942]" />
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2.5 shrink-0">
-                  <input id="filter-date" onchange="loadAttendance()" type="date" class="h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]" />
-                  <select id="filter-pres-loc" onchange="renderAttendanceTable()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
-                  <select id="filter-pres-anomali" onchange="renderAttendanceTable()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
+                  <!-- INDONESIAN DATE PICKER WRAPPER (Anti-bingung MM/DD/YYYY) -->
+                  <div onclick="window.openIndoDatePicker && window.openIndoDatePicker('filter-date')" class="relative h-10 min-w-[152px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 flex items-center justify-between gap-2 cursor-pointer transition-colors">
+                    <span class="flex items-center gap-2 text-sm font-semibold text-[#0F2942] dark:text-slate-100 tabular-nums pointer-events-none">
+                      <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                      <span id="filter-date-display">Hari Ini</span>
+                    </span>
+                    <input id="filter-date" onchange="window.syncIndoDateDisplay && window.syncIndoDateDisplay('filter-date'); loadAttendance()" type="date" aria-label="Filter tanggal presensi" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                  </div>
+                  <select id="filter-pres-loc" onchange="renderAttendanceTable()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
+                  <select id="filter-pres-anomali" onchange="renderAttendanceTable()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
                     <option value="ALL">Semua Kondisi</option>
                     <option value="LUPA_PULANG">Lupa Pulang</option>
                     <option value="FACE_WARN">Wajah Bermasalah</option>
@@ -597,7 +607,7 @@
                 <table class="hr-table-sticky w-full text-left border-collapse text-sm">
                   <thead class="sticky top-0 z-10">
                     <tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                      <th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">Lokasi Aktual</th><th class="py-3.5 px-4">Masuk</th><th class="py-3.5 px-4">Pulang</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4">Verifikasi Wajah</th><th class="py-3.5 px-4">Keterangan</th><th class="py-3.5 px-4">Foto</th><th class="py-3.5 px-4 text-right">Aksi</th>
+                      <th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">Lokasi Presensi</th><th class="py-3.5 px-4">Masuk</th><th class="py-3.5 px-4">Pulang</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4">Verifikasi Wajah</th><th class="py-3.5 px-4">Keterangan</th><th class="py-3.5 px-4">Foto</th><th class="py-3.5 px-4 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody id="absen-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
@@ -650,9 +660,9 @@
           <div id="pres-bulanan" class="hidden">
             <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
               <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-wrap items-center gap-2.5">
-                <input type="month" id="filter-month" onchange="loadMonthlyRecap()" class="h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]" />
-                <select id="filter-recap-loc" onchange="renderMonthlyRecap()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
-                <button onclick="loadMonthlyRecap()" class="h-10 px-4 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Muat Rekap</button>
+                <input type="month" id="filter-month" onchange="loadMonthlyRecap()" class="h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]" />
+                <select id="filter-recap-loc" onchange="renderMonthlyRecap()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
+                <button onclick="loadMonthlyRecap()" class="h-10 px-4 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Muat Rekap</button>
               </div>
               <div class="hr-table-scroll">
                 <table class="hr-table-sticky w-full text-left border-collapse text-sm">
@@ -668,11 +678,11 @@
         <section id="page-req" class="hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">03</span><span>/</span><span>Persetujuan</span></div>
+              <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Persetujuan</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Pengajuan & Izin</h2>
             </div>
             <div class="flex items-center gap-2.5 self-start sm:self-auto">
-              <select id="filter-req" onchange="renderRequests()" class="h-10 px-3.5 text-sm font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
+              <select id="filter-req" onchange="renderRequests()" class="h-10 px-3.5 text-sm font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
                 <option value="PENDING">Menunggu Persetujuan</option>
                 <option value="ALL">Semua Riwayat</option>
               </select>
@@ -692,17 +702,17 @@
         <section id="page-bpjs" class="hidden space-y-6">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">04</span><span>/</span><span>Kepesertaan</span></div>
+              <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Kepesertaan</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Kontrol BPJS</h2>
             </div>
             <button data-rbac-action="export_sensitive" onclick="exportBpjsCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV BPJS</button>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <select id="filter-bpjs-mode" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
+              <select id="filter-bpjs-mode" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
                 <option value="ALL">Semua Karyawan</option><option value="ALERT">Perlu Tindakan Saja</option><option value="AKTIF">Aktif Semua</option>
               </select>
-              <select id="filter-bpjs-loc" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
+              <select id="filter-bpjs-loc" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
             </div>
             <div class="hr-table-scroll">
               <table class="hr-table-sticky w-full text-left border-collapse text-sm">
@@ -720,11 +730,11 @@
         <section id="page-emp" class="hidden space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">06</span><span>/</span><span>Database SDM</span></div>
+              <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Database SDM</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Master Karyawan</h2>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="openAddEmpModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white shadow-sm transition-colors">+ Tambah Karyawan</button>
+              <button type="button" onclick="openAddEmpModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors">+ Tambah Karyawan</button>
               <button type="button" data-feature="people_import_csv" onclick="openImportCsvModal()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬆ Import CSV</button>
               <button type="button" data-rbac-action="export_sensitive" onclick="exportMasterEmpCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export Biodata Lengkap (CSV)</button>
             </div>
@@ -744,24 +754,24 @@
             <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
               <div class="relative flex-1 min-w-0">
                 <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
-                <input id="search-emp" oninput="renderEmployees()" placeholder="Cari nama, NIK, atau HP..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#1D5BD6]" />
+                <input id="search-emp" oninput="renderEmployees()" placeholder="Cari nama, NIK, atau HP..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2942]" />
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2.5 shrink-0">
-                <select id="filter-emp-status" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
+                <select id="filter-emp-status" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
                   <option value="AKTIF" selected>Status: Aktif</option>
                   <option value="NONAKTIF">Status: Non-Aktif / Resign</option>
                   <option value="ALL">Semua Status</option>
                 </select>
-                <select id="filter-emp-loc" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
-                <select id="filter-emp-pattern" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Pola Kerja</option><option value="5_HARI">5 Hari Kerja</option><option value="6_HARI">6 Hari Kerja</option><option value="SHIFT">Shift / Security</option></select>
+                <select id="filter-emp-loc" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
+                <select id="filter-emp-pattern" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Pola Kerja</option><option value="5_HARI">5 Hari Kerja</option><option value="6_HARI">6 Hari Kerja</option><option value="SHIFT">Shift / Security</option></select>
               </div>
             </div>
 
             <!-- BULK ACTION BAR (tampil otomatis saat >= 1 karyawan dipilih) -->
-            <div id="emp-bulk-bar" class="hidden px-4 py-3 bg-blue-50/90 dark:bg-blue-950/35 border-b border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2.5">
-              <div class="flex items-center gap-2.5 text-xs font-bold text-[#0F2942] dark:text-blue-100">
-                <span><span id="emp-bulk-count" class="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-[#1D5BD6] text-white font-mono tabular-nums text-[11px]">0</span> karyawan dipilih</span>
-                <button type="button" onclick="clearEmpSelection()" class="text-[#1D5BD6] dark:text-blue-300 underline font-semibold hover:opacity-80">Batal Pilih</button>
+            <div id="emp-bulk-bar" class="hidden px-4 py-3 bg-slate-100/90 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 text-xs font-bold text-[#0F2942] dark:text-slate-100">
+                <span><span id="emp-bulk-count" class="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-[#0F2942] dark:bg-slate-700 text-white font-mono tabular-nums text-[11px]">0</span> karyawan dipilih</span>
+                <button type="button" onclick="clearEmpSelection()" class="text-[#0F2942] dark:text-slate-300 underline font-semibold hover:opacity-80">Batal Pilih</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" onclick="openBulkKorlapModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0D9488] border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40">Atur / Pindah Korlap</button>
@@ -783,7 +793,7 @@
         <!-- 07 / LOKASI PENEMPATAN -->
         <section id="page-loc" class="hidden space-y-6">
           <div>
-            <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">07</span><span>/</span><span>Geofencing</span></div>
+            <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Geofencing</span></div>
             <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Lokasi Penempatan</h2>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
@@ -795,7 +805,7 @@
               <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Latitude</label><input id="l-lat" type="number" step="any" placeholder="-7.4726" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
               <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Longitude</label><input id="l-lng" type="number" step="any" placeholder="112.4341" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
               <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Radius (Meter)</label><input id="l-rad" type="number" value="100" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
-              <div class="sm:col-span-2 lg:col-span-3 flex justify-end pt-1"><button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Lokasi</button></div>
+              <div class="sm:col-span-2 lg:col-span-3 flex justify-end pt-1"><button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Lokasi</button></div>
             </form>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
@@ -848,7 +858,7 @@
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
           <span class="hidden sm:inline">Buka Tab Baru</span>
         </a>
-        <button id="hr-lightbox-download" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">
+        <button id="hr-lightbox-download" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 text-[#0F2942] transition-colors">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
           <span class="hidden sm:inline">Unduh Foto</span>
         </button>
@@ -862,7 +872,7 @@
       <div id="hr-lightbox-error" class="hidden max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center shadow-xl">
         <p class="text-sm font-bold text-[#0F2942] dark:text-white">Gambar tidak dapat dimuat langsung</p>
         <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Tautan foto dari penyimpanan eksternal mungkin memerlukan pembukaan langsung di tab baru.</p>
-        <a id="hr-lightbox-error-link" href="#" target="_blank" rel="noopener noreferrer" class="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Buka Foto di Tab Baru ↗</a>
+        <a id="hr-lightbox-error-link" href="#" target="_blank" rel="noopener noreferrer" class="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] text-white">Buka Foto di Tab Baru ↗</a>
       </div>
     </div>
   </div>

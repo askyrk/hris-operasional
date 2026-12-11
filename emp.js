@@ -792,7 +792,13 @@ function startPresensi(tipe, isDinasLuar) {
   if (!currentGPS) { showEmpMsg('Aktifkan GPS di atas terlebih dahulu.', false); return; }
   if (isDinasLuar && !hasFeature('people_dinas_luar')) { showEmpMsg('Fitur Dinas Luar tidak aktif.', false); return; }
   if (!isDinasLuar && !currentGPS.inRadius) { showEmpMsg('DITOLAK: Di luar lokasi tugas.', false); updateEmpButtons(); return; }
-  if (isDinasLuar && !document.getElementById('dl-ket').value.trim()) { showEmpMsg('Isi tujuan Dinas Luar dulu.', false); return; }
+  if (isDinasLuar) {
+    var dlKetVal = (document.getElementById('dl-ket').value || '').trim();
+    if (dlKetVal.length < 10) {
+      showEmpMsg('Mohon isi keterangan lokasi/keperluan Dinas Luar minimal 10 karakter.', false);
+      return;
+    }
+  }
   pendingType = tipe; pendingIsDL = isDinasLuar;
   var inp = document.getElementById('camera-input'); inp.value = ''; inp.click();
 }

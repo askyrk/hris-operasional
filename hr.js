@@ -320,12 +320,19 @@ function badgeStatus(st) {
 }
 
 function badgeFace(st) {
-  if (st === 'VERIFIED') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">COCOK</span>';
-  if (st === 'ENROLLED') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">TERDAFTAR</span>';
-  if (st === 'MISMATCH') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">TIDAK COCOK</span>';
-  if (st === 'NO_FACE') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">TANPA WAJAH</span>';
-  if (st === 'TIMEOUT') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">CEK MANUAL</span>';
+  if (st === 'VERIFIED') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/30">COCOK</span>';
+  if (st === 'ENROLLED') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/70 dark:border-blue-500/30">TERDAFTAR</span>';
+  if (st === 'MISMATCH') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40">⚠ TIDAK COCOK</span>';
+  if (st === 'NO_FACE') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200 border border-amber-300 dark:border-amber-500/50">⚠ TANPA WAJAH</span>';
+  if (st === 'TIMEOUT') return '<span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">CEK MANUAL</span>';
   return '<span class="text-slate-300 dark:text-slate-600">—</span>';
+}
+
+function isNoFaceAtt(a) {
+  if (!a || isNonWorkStatus(a.status)) return false;
+  var fm = a.face_status_masuk || a.face_status;
+  var fp = a.face_status_pulang;
+  return (fm === 'NO_FACE' || fp === 'NO_FACE');
 }
 
 function isFaceWarn(a) {
@@ -355,12 +362,24 @@ function formatPulangCell(a, isShift24) {
   return '<span class="text-xs text-slate-400">Sedang kerja</span>';
 }
 
+function formatDistanceIndo(meters) {
+  if (meters == null || meters === '' || isNaN(Number(meters))) return '';
+  var m = Math.abs(Number(meters));
+  if (m >= 1000) {
+    return (m / 1000).toFixed(2).replace('.', ',') + ' km';
+  }
+  return Math.round(m) + ' m';
+}
+
 // ===== 02 / PRESENSI HARIAN & REKAP =====
 function loadAttendance() {
   if (!activeCompany) return;
-  var tgl = document.getElementById('filter-date').value || getTodayWIB();
+  var dateEl = document.getElementById('filter-date');
+  var tgl = (dateEl && dateEl.value) ? dateEl.value : getTodayWIB();
+  if (dateEl && !dateEl.value) dateEl.value = tgl;
+  if (typeof window.syncIndoDateDisplay === 'function') window.syncIndoDateDisplay('filter-date');
   sb.from('hris_attendance')
-    .select('*, hris_locations(nama_lokasi), hris_employees(nik_karyawan, nik_ktp, nama_lengkap, jabatan, location_id, is_shift_24h, hris_locations(nama_lokasi))')
+    .select('*, hris_locations(nama_lokasi), hris_employees(nik_karyawan, nik_ktp, nama_lengkap, jabatan, location_id, work_pattern, is_shift_24h, hris_locations(nama_lokasi))')
     .eq('company_id', activeCompany.id)
     .eq('tanggal', tgl)
     .order('created_at', { ascending: false })
@@ -416,20 +435,30 @@ function openAttendanceDrawer(attId) {
   if (!a) return;
 
   var emp = a.hris_employees || {};
-  var locActual = (a.hris_locations && a.hris_locations.nama_lokasi)
-    ? a.hris_locations.nama_lokasi
-    : ((emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-');
+  var isDinasLuar = a.status === 'DINAS_LUAR';
   var locMain = (emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-';
+  var locPresensi = isDinasLuar
+    ? 'Luar Radius / Dinas Luar'
+    : ((a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : locMain);
   var nik = emp.nik_ktp || emp.nik_karyawan || '-';
   var stDisplay = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
   var isLate = a.status === 'TERLAMBAT' || (Number(a.terlambat_menit) > 0);
+  var isShiftPattern = String(emp.work_pattern || '').toUpperCase() === 'SHIFT' || !!emp.is_shift_24h;
   var lupaPulang = isLupaPulang(a, !!emp.is_shift_24h);
+  var hasNoFace = isNoFaceAtt(a);
 
-  var lateBadge = isNonWorkStatus(a.status)
-    ? '<span class="text-xs text-slate-500 dark:text-slate-400">Tidak berlaku (non-hadir)</span>'
-    : (isLate
-        ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">Terlambat' + (Number(a.terlambat_menit) > 0 ? (' (' + Number(a.terlambat_menit) + ' mnt)') : '') + '</span>'
-        : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Tepat Waktu</span>');
+  var lateBadge;
+  if (isNonWorkStatus(a.status)) {
+    lateBadge = '<span class="text-xs text-slate-500 dark:text-slate-400">Tidak berlaku (non-hadir)</span>';
+  } else if (isDinasLuar) {
+    lateBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Fleksibel / Dinas Luar</span>';
+  } else if (isShiftPattern) {
+    lateBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Jadwal Fleksibel (Shift)</span>';
+  } else if (isLate) {
+    lateBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">Terlambat' + (Number(a.terlambat_menit) > 0 ? (' (' + Number(a.terlambat_menit) + ' mnt)') : '') + '</span>';
+  } else {
+    lateBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Tepat Waktu</span>';
+  }
 
   // Koordinat GPS defensif (masuk & pulang)
   var latIn = a.lat_masuk != null ? a.lat_masuk : (a.latitude_masuk != null ? a.latitude_masuk : (a.lat != null ? a.lat : a.latitude));
@@ -449,14 +478,15 @@ function openAttendanceDrawer(attId) {
     var latStr = Number(lat).toFixed(6);
     var lngStr = Number(lng).toFixed(6);
     var gmaps = 'https://www.google.com/maps?q=' + encodeURIComponent(latStr + ',' + lngStr);
-    var distHtml = (dist != null && !isNaN(Number(dist)))
-      ? ' <span class="text-[11px] text-slate-500 dark:text-slate-400">(' + Math.round(Number(dist)) + ' m)</span>'
+    var distFmt = formatDistanceIndo(dist);
+    var distHtml = distFmt
+      ? ' <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">(' + esc(distFmt) + ')</span>'
       : '';
     return '<div class="flex flex-wrap items-center justify-between gap-2 py-1.5">' +
       '<span class="text-xs text-slate-500 dark:text-slate-400">' + esc(label) + '</span>' +
       '<div class="flex items-center gap-2">' +
         '<span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + latStr + ', ' + lngStr + distHtml + '</span>' +
-        '<a href="' + gmaps + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 hover:underline">Maps ↗</a>' +
+        '<a href="' + gmaps + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:underline">Maps ↗</a>' +
       '</div>' +
     '</div>';
   }
@@ -486,7 +516,22 @@ function openAttendanceDrawer(attId) {
     '</div>';
   }
 
+  var noFaceBanner = hasNoFace
+    ? '<div class="rounded-xl p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-600/60 flex items-start gap-2.5">' +
+        '<span class="text-amber-700 dark:text-amber-300 font-extrabold text-sm leading-none mt-0.5">⚠</span>' +
+        '<div class="min-w-0">' +
+          '<p class="text-xs font-bold text-amber-900 dark:text-amber-200">Perlu Cek Manual — Verifikasi TANPA WAJAH</p>' +
+          '<p class="text-[11px] text-amber-800 dark:text-amber-300/90 mt-0.5">Sistem tidak mendeteksi wajah pada foto selfie presensi ini. Periksa foto bukti di bawah sebelum menyetujui rekap.</p>' +
+        '</div>' +
+      '</div>'
+    : '';
+
+  var locPresensiHtml = isDinasLuar
+    ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#0F2942] dark:bg-blue-500/15 dark:text-blue-200 border border-blue-200 dark:border-blue-500/30">Luar Radius / Dinas Luar</span>'
+    : '<span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locPresensi) + '</span>';
+
   var bodyHtml =
+    noFaceBanner +
     '<div class="grid grid-cols-2 gap-3">' +
       '<div class="rounded-xl p-3.5 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
         '<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Jam Masuk</p>' +
@@ -501,8 +546,8 @@ function openAttendanceDrawer(attId) {
     '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP / Karyawan</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(nik) + '</span></div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jabatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(emp.jabatan || '-') + '</span></div>' +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Aktual</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locActual) + '</span></div>' +
-      (locMain !== locActual ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Penempatan Utama</span><span class="text-xs text-slate-600 dark:text-slate-300 text-right">' + esc(locMain) + '</span></div>' : '') +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Penempatan Utama</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locMain) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Presensi</span>' + locPresensiHtml + '</div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Status Keterlambatan</span><span>' + lateBadge + '</span></div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Verifikasi Wajah</span><div class="text-right">' + formatFaceCell(a) + '</div></div>' +
     '</div>' +
@@ -530,11 +575,11 @@ function openAttendanceDrawer(attId) {
 
   var footerHtml =
     '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
-    '<button type="button" onclick="window.hrDrawer.close(); openAttModal(\'' + a.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">Koreksi Presensi</button>';
+    '<button type="button" onclick="window.hrDrawer.close(); openAttModal(\'' + a.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Koreksi Presensi</button>';
 
   window.hrDrawer.open({
     title: emp.nama_lengkap || 'Detail Presensi',
-    subtitle: formatIndoDate(a.tanggal) + ' • ' + locActual,
+    subtitle: formatIndoDate(a.tanggal) + ' • ' + locPresensi,
     badge: badgeStatus(stDisplay),
     bodyHtml: bodyHtml,
     footerHtml: footerHtml,
@@ -544,6 +589,7 @@ function openAttendanceDrawer(attId) {
 
 function renderAttendanceTable() {
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
+  if (typeof window.syncIndoDateDisplay === 'function') window.syncIndoDateDisplay('filter-date');
   var q = (document.getElementById('search-pres').value || '').toLowerCase();
   var locId = document.getElementById('filter-pres-loc').value;
   var anomali = document.getElementById('filter-pres-anomali').value;
@@ -581,22 +627,32 @@ function renderAttendanceTable() {
   var html = '';
   rows.forEach(function(a) {
     var emp = a.hris_employees || {};
-    var loc = (a.hris_locations && a.hris_locations.nama_lokasi)
-      ? a.hris_locations.nama_lokasi
-      : ((emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-');
+    var isDinasLuar = a.status === 'DINAS_LUAR';
+    var locMain = (emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-';
+    var locPresensi = isDinasLuar
+      ? 'Luar Radius / Dinas Luar'
+      : ((a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : locMain);
+    var locCellHtml = isDinasLuar
+      ? '<div class="font-semibold text-xs text-[#0F2942] dark:text-blue-300 whitespace-nowrap">Luar Radius / Dinas Luar</div><div class="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">Utama: ' + esc(locMain) + '</div>'
+      : '<span class="text-slate-600 dark:text-slate-300 whitespace-nowrap">' + esc(locPresensi) + '</span>';
+
     var st = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
     var fotoInUrl = resolveAdminPhotoUrl(a.foto_masuk_url);
     var fotoOutUrl = resolveAdminPhotoUrl(a.foto_pulang_url);
     var capIn = (isNonWorkStatus(st) ? 'Bukti — ' : 'Masuk — ') + (emp.nama_lengkap || '-') + ' (' + tgl + ')';
     var capOut = 'Pulang — ' + (emp.nama_lengkap || '-') + ' (' + tgl + ')';
-    var foto = (fotoInUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoInUrl) + '\', \'' + escJsStr(capIn) + '\')" class="text-xs font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline mr-2">' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</button>' : '') +
+    var foto = (fotoInUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoInUrl) + '\', \'' + escJsStr(capIn) + '\')" class="text-xs font-semibold text-[#0F2942] dark:text-blue-400 hover:underline mr-2">' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</button>' : '') +
                (fotoOutUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoOutUrl) + '\', \'' + escJsStr(capOut) + '\')" class="text-xs font-semibold text-[#0D9488] dark:text-teal-400 hover:underline">Pulang</button>' : '');
-    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+    var rowWarnCls = isNoFaceAtt(a)
+      ? 'bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 transition-colors'
+      : 'hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors';
+
+    html += '<tr class="' + rowWarnCls + '">' +
       '<td class="py-3 px-4"><div class="flex items-center gap-3">' +
         '<div class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700">' + getInitials(emp.nama_lengkap) + '</div>' +
-        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p></div>' +
+        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:underline">' + esc(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p></div>' +
       '</div></td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">' + esc(loc) + '</td>' +
+      '<td class="py-3 px-4">' + locCellHtml + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs tabular-nums">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : dash) + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs tabular-nums">' + formatPulangCell(a, !!emp.is_shift_24h) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(st) + '</td>' +
@@ -604,7 +660,7 @@ function renderAttendanceTable() {
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">' + (a.keterangan ? esc(a.keterangan) : dash) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + (foto || dash) + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
-        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors">Detail</button>' +
         '<button type="button" onclick="openAttModal(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Koreksi</button>' +
         '<button type="button" onclick="deleteAttendance(\'' + a.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
       '</div></td></tr>';
@@ -709,7 +765,7 @@ function openManualAttModal(preEmpId) {
         '<label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="mn-nextday" /> Jam pulang lewat tengah malam (+1 hari / shift 24 jam)</label>' +
       '</div>' +
       '<div><label class="' + LBL_CLS + '">Keterangan</label><input id="mn-ket" placeholder="Contoh: Input manual HR / Izin via WA" class="' + INP_CLS + '" /></div>' +
-      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button><button type="submit" id="btn-mn-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Presensi</button></div>' +
+      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button><button type="submit" id="btn-mn-save" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Presensi</button></div>' +
     '</form>'
   );
 }
@@ -788,7 +844,7 @@ function openAttModal(attId) {
       '</div>' +
       '<label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="ma-nextday" ' + (isNextDay ? 'checked' : '') + ' /> Jam pulang lewat tengah malam (+1 hari / shift 24 jam)</label>' +
       '<div><label class="' + LBL_CLS + '">Keterangan</label><input id="ma-ket" value="' + esc(a.keterangan || '') + '" class="' + INP_CLS + '" /></div>' +
-      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Koreksi</button></div>' +
+      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Koreksi</button></div>' +
     '</form>'
   );
 }
@@ -1315,7 +1371,7 @@ function openPrintMatrixModal() {
       '<p class="text-[11px] text-slate-500 leading-relaxed">Tips: Di dialog Print browser, pastikan orientasi <b>Landscape</b> dan ukuran kertas sesuai pilihan. Pola 5 Hari (Sabtu–Minggu libur), 6 Hari, dan Shift otomatis dihormati.</p>' +
       '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Batal</button>' +
-        '<button type="button" onclick="confirmPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">🖨 Buka Pratinjau Cetak</button>' +
+        '<button type="button" onclick="confirmPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">🖨 Buka Pratinjau Cetak</button>' +
       '</div>' +
     '</div>'
   );
@@ -1855,7 +1911,7 @@ function openBpjsModal(bpjsId) {
         '<div><label class="' + LBL_CLS + '">Nomor KPJ</label><input id="mb-kpj-no" value="' + esc(b.no_kpj || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
       '</div>' +
       '<div><label class="' + LBL_CLS + '">Catatan HR</label><input id="mb-cat" value="' + esc(b.catatan_hr || '') + '" class="' + INP_CLS + '" /></div>' +
-      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan BPJS</button></div>' +
+      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan BPJS</button></div>' +
     '</form>'
   );
 }
@@ -2087,7 +2143,7 @@ function openEmployeeDrawer(empId) {
     (bpjs && (typeof window.hrCanMenu !== 'function' || window.hrCanMenu('bpjs'))
       ? '<button type="button" onclick="window.hrDrawer.close(); openBpjsModal(\'' + bpjs.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0D9488] dark:text-teal-300 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors">Update BPJS</button>'
       : '') +
-    '<button type="button" onclick="window.hrDrawer.close(); openEmpModal(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">Edit Data</button>';
+    '<button type="button" onclick="window.hrDrawer.close(); openEmpModal(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Edit Data</button>';
 
   window.hrDrawer.open({
     title: e.nama_lengkap || 'Profil Karyawan',
@@ -2222,7 +2278,7 @@ function openAddEmpModal() {
       '</div>' +
       '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Batal</button>' +
-        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Karyawan</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Karyawan</button>' +
       '</div>' +
     '</form>'
   );
@@ -2247,7 +2303,7 @@ function openImportCsvModal() {
       '<div id="import-status" class="text-xs font-semibold"></div>' +
       '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Tutup</button>' +
-        '<button type="button" id="btn-import-csv" onclick="importEmpCSV()" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Import Sekarang</button>' +
+        '<button type="button" id="btn-import-csv" onclick="importEmpCSV()" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Import Sekarang</button>' +
       '</div>' +
     '</div>'
   );
@@ -2360,7 +2416,7 @@ function openEmpModal(empId) {
           toggleStatusBtn +
           deleteBtnHtml +
         '</div>' +
-        '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Perubahan</button>' +
+        '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Perubahan</button>' +
       '</div>' +
     '</form>'
   );
@@ -2544,7 +2600,7 @@ function openBulkPatternModal() {
       '</div>' +
       '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
-        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Terapkan Pola</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white">Terapkan Pola</button>' +
       '</div>' +
     '</form>'
   );
@@ -2596,7 +2652,7 @@ function openBulkLocationModal() {
       '<div><label class="' + LBL_CLS + '">Lokasi Penempatan Baru <span class="text-rose-600">*</span></label><select id="bl-loc" required class="' + INP_CLS + '">' + opts + '</select></div>' +
       '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
-        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Pindahkan Lokasi</button>' +
+        '<button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white">Pindahkan Lokasi</button>' +
       '</div>' +
     '</form>'
   );
@@ -2878,7 +2934,7 @@ function openLocModal(locId) {
         '<div><label class="' + LBL_CLS + '">Latitude</label><input id="ml-lat" type="number" step="any" value="' + l.latitude + '" required class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Longitude</label><input id="ml-lng" type="number" step="any" value="' + l.longitude + '" required class="' + INP_CLS + ' font-mono" /></div>' +
       '</div>' +
-      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Lokasi</button></div>' +
+      '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Lokasi</button></div>' +
     '</form>'
   );
 }

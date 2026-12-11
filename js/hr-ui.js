@@ -215,7 +215,7 @@
       badge.title = 'Penyimpanan Foto: Cloudflare R2 Aktif';
     } else {
       badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700';
-      if (dotEl) dotEl.className = 'w-1.5 h-1.5 rounded-full bg-[#1D5BD6] dark:bg-blue-400 shrink-0';
+      if (dotEl) dotEl.className = 'w-1.5 h-1.5 rounded-full bg-[#0F2942] dark:bg-slate-300 shrink-0';
       if (textEl) textEl.textContent = 'Apps Script';
       badge.title = 'Penyimpanan Foto: Google Apps Script';
     }
@@ -701,9 +701,9 @@
       iconWrap.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3.75m0 3.75h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>';
       okBtn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 transition-colors shadow-sm';
     } else {
-      iconWrap.className = 'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30';
+      iconWrap.className = 'w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700';
       iconWrap.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
-      okBtn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#1D5BD6] hover:bg-[#1649B0] transition-colors shadow-sm';
+      okBtn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] transition-colors shadow-sm';
     }
 
     bg.classList.remove('hidden');
@@ -1017,6 +1017,39 @@
         btnHtml +
       '</div>' +
     '</td></tr>';
+  };
+
+  // ===========================================================================
+  // 9B. INDONESIAN DATE PICKER DISPLAY HELPER (DD Mmm YYYY)
+  // ===========================================================================
+  window.syncIndoDateDisplay = function(inputId, displayId) {
+    var inp = document.getElementById(inputId);
+    var disp = document.getElementById(displayId || (inputId + '-display'));
+    if (!inp || !disp) return;
+    var val = String(inp.value || '').trim();
+    if (!val) {
+      disp.textContent = 'Pilih Tanggal';
+      return;
+    }
+    var d = new Date(val + 'T00:00:00');
+    if (isNaN(d.getTime())) {
+      disp.textContent = val;
+      return;
+    }
+    disp.textContent = d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+
+  window.openIndoDatePicker = function(inputId) {
+    var inp = document.getElementById(inputId);
+    if (!inp) return;
+    try {
+      if (typeof inp.showPicker === 'function') {
+        inp.showPicker();
+        return;
+      }
+    } catch (e) {}
+    inp.focus();
+    try { inp.click(); } catch (e2) {}
   };
 
   // ===========================================================================
