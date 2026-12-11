@@ -97,6 +97,8 @@ function openModal(html) {
 }
 
 function closeModal() {
+  var mbx = document.getElementById('modal-body');
+  if (mbx) { mbx.classList.remove('max-w-5xl'); mbx.classList.add('max-w-2xl'); }
   var bg = document.getElementById('modal-bg');
   bg.classList.add('hidden');
   bg.classList.remove('flex');
@@ -634,6 +636,66 @@ function getDuplicateDeviceMap(rows) {
   return dupMap;
 }
 
+var presViewMode = 'table';
+function setPresView(mode) {
+  presViewMode = (mode === 'gallery') ? 'gallery' : 'table';
+  var on = 'px-3 h-8 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-sm';
+  var off = 'px-3 h-8 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300';
+  var bt = document.getElementById('pres-view-table'), bg = document.getElementById('pres-view-gallery');
+  if (bt) bt.className = presViewMode === 'table' ? on : off;
+  if (bg) bg.className = presViewMode === 'gallery' ? on : off;
+  renderAttendanceTable();
+}
+
+function renderAttendanceGallery(rows, dupDevMap) {
+  var g = document.getElementById('absen-gallery');
+  var tw = document.getElementById('absen-table-wrap');
+  if (!g || !tw) return;
+  if (presViewMode !== 'gallery') { g.classList.add('hidden'); tw.classList.remove('hidden'); return; }
+  tw.classList.add('hidden'); g.classList.remove('hidden');
+  if (!rows.length) {
+    g.innerHTML = '<div class="py-10 text-center text-sm text-slate-400">Tidak ada data presensi sesuai filter.</div>';
+    return;
+  }
+  var camOff = '<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 9a2 2 0 012-2h1.5l1-2h7l1 2H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3.5" stroke-width="1.5"/></svg>';
+  var out = '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">';
+  rows.forEach(function(a) {
+    var emp = a.hris_employees || {};
+    var isDL = a.status === 'DINAS_LUAR';
+    var locMain = (emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-';
+    var loc = isDL ? 'Dinas Luar' : ((a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : locMain);
+    var inUrl = resolveAdminPhotoUrl(a.foto_masuk_url);
+    var outUrl = resolveAdminPhotoUrl(a.foto_pulang_url);
+    var cap = (emp.nama_lengkap || '-') + ' • Masuk • ' + (a.tanggal || '');
+    var capOut = (emp.nama_lengkap || '-') + ' • Pulang • ' + (a.tanggal || '');
+    var badges = [];
+    if (isDL) badges.push(['bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30', 'Dinas Luar']);
+    else if (isNonWorkStatus(a.status)) badges.push(['bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30', String(a.status || '').replace(/_/g, ' ')]);
+    else if (a.status === 'TERLAMBAT') badges.push(['bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30', 'Terlambat']);
+    else badges.push(['bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30', 'Tepat Waktu']);
+    if (isNoFaceAtt(a)) badges.push(['bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/40', 'TANPA WAJAH']);
+    if (a.device_id && dupDevMap && dupDevMap[a.device_id]) badges.push(['bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/40', 'Perangkat Ganda']);
+    var bHtml = badges.map(function(b) { return '<span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ' + b[0] + '">' + esc(b[1]) + '</span>'; }).join('');
+    var img = inUrl
+      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(inUrl) + '\', \'' + escJsStr(cap) + '\')" class="block w-full h-full" aria-label="Lihat foto masuk"><img src="' + esc(inUrl) + '" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.outerHTML=&quot;<span class=&#39;flex items-center justify-center w-full h-full text-[11px] font-semibold text-slate-400&#39;>Foto tidak tersedia</span>&quot;" /></button>'
+      : '<div class="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-slate-500">' + camOff + '<span class="text-[11px] font-semibold">Tanpa foto</span></div>';
+    var outThumb = outUrl
+      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(outUrl) + '\', \'' + escJsStr(capOut) + '\')" title="Foto Pulang" class="absolute bottom-1.5 right-1.5 w-12 h-12 rounded-lg overflow-hidden border-2 border-white dark:border-slate-900 shadow bg-slate-200"><img src="' + esc(outUrl) + '" alt="" loading="lazy" class="w-full h-full object-cover" /><span class="absolute inset-x-0 bottom-0 bg-[#0F2942] text-white text-[9px] font-bold text-center leading-tight py-0.5">Pulang</span></button>'
+      : '';
+    out += '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">' +
+      '<div class="relative aspect-square bg-slate-100 dark:bg-slate-950">' + img + outThumb + '</div>' +
+      '<div class="p-2.5 space-y-1.5 min-w-0">' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="block max-w-full text-left text-sm font-bold text-[#0F2942] dark:text-white hover:underline truncate">' + esc(emp.nama_lengkap || '-') + '</button>' +
+        '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + esc(loc) + '</p>' +
+        '<div class="flex items-center justify-between gap-2"><span class="font-mono text-xs font-semibold tabular-nums text-[#0F2942] dark:text-slate-100">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : '—') + '</span>' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">Detail</button></div>' +
+        '<div class="flex flex-wrap gap-1">' + bHtml + '</div>' +
+      '</div></div>';
+  });
+  out += '</div>';
+  g.innerHTML = out;
+}
+
 function renderAttendanceTable() {
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
   if (typeof window.syncIndoDateDisplay === 'function') window.syncIndoDateDisplay('filter-date');
@@ -738,6 +800,7 @@ function renderAttendanceTable() {
       })
     : '<tr><td colspan="9" class="py-8 px-4 text-center text-sm text-slate-400">Tidak ada data presensi sesuai filter.</td></tr>';
 
+  renderAttendanceGallery(rows, dupDevMap);
   document.getElementById('absen-body').innerHTML = html || emptyHtml;
   document.getElementById('table-count-info').textContent = 'Menampilkan ' + rows.length + ' dari ' + locRows.length + ' catatan presensi';
   renderMissingAttendance();
@@ -2224,6 +2287,169 @@ function resetEmpFilters() {
   renderEmployees();
 }
 
+// ===== PROFIL 360° (lazy, paralel, hanya saat drawer dibuka) =====
+var emp360State = { empId: null };
+
+function emp360SwitchTab(name) {
+  ['ringkasan', 'hadir', 'eval', 'jejak'].forEach(function(t) {
+    var p = document.getElementById('emp360-pane-' + t);
+    if (p) p.classList.toggle('hidden', t !== name);
+  });
+  document.querySelectorAll('#emp360-tabs [data-emp360-tab]').forEach(function(b) {
+    var on = b.getAttribute('data-emp360-tab') === name;
+    b.className = 'px-3 py-1.5 rounded-lg text-xs ' + (on ? 'font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-sm' : 'font-semibold text-slate-600 dark:text-slate-300');
+  });
+}
+
+function emp360Section(title, inner) {
+  return '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">' + title + '</p>' + inner;
+}
+
+function emp360Empty(msg) {
+  return '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-xs text-slate-500 dark:text-slate-400">' + esc(msg) + '</div>';
+}
+
+function emp360Load(e) {
+  emp360State.empId = e.id;
+  var cid = activeCompany.id;
+  var now = new Date();
+  var startY = now.getFullYear(), startM = now.getMonth() - 5;
+  var startD = new Date(startY, startM, 1);
+  var startStr = startD.getFullYear() + '-' + String(startD.getMonth() + 1).padStart(2, '0') + '-01';
+
+  var pAtt = sb.from('hris_attendance')
+    .select('tanggal, status, location_id, hris_locations(nama_lokasi)')
+    .eq('company_id', cid).eq('employee_id', e.id).gte('tanggal', startStr).order('tanggal', { ascending: true }).limit(1000)
+    .then(function(r) { return r; }, function(err) { return { error: err }; });
+  var pEval = sb.from('os_evaluations')
+    .select('avg_score, evaluator_type, submitted_at, os_eval_periods(nama_periode)')
+    .eq('company_id', cid).eq('employee_id', e.id).order('submitted_at', { ascending: false }).limit(60)
+    .then(function(r) { return r; }, function(err) { return { error: err }; });
+  var pInc = sb.from('os_incidents')
+    .select('id, incident_date, category, severity, title')
+    .eq('company_id', cid).eq('employee_id', e.id).order('incident_date', { ascending: false }).limit(8)
+    .then(function(r) { return r; }, function(err) { return { error: err }; });
+  var pAud = sb.from('hris_audit_logs')
+    .select('created_at, action, target_label, details')
+    .eq('company_id', cid).eq('module', 'KARYAWAN').ilike('target_label', '%' + String(e.nama_lengkap || '').replace(/[%,]/g, '') + '%')
+    .order('created_at', { ascending: false }).limit(40)
+    .then(function(r) { return r; }, function(err) { return { error: err }; });
+
+  Promise.all([pAtt, pEval, pInc, pAud]).then(function(res) {
+    if (emp360State.empId !== e.id) return;
+    var set = function(id, html) { var el = document.getElementById('emp360-pane-' + id); if (el) el.innerHTML = html; };
+    set('hadir', emp360RenderAttendance(res[0]));
+    set('eval', emp360RenderEval(res[1], res[2]));
+    set('jejak', emp360RenderTrail(res[0], res[3], e));
+  });
+}
+
+function emp360RenderAttendance(r) {
+  if (!r || r.error) return emp360Empty('Data kehadiran tidak dapat dimuat.');
+  var rows = r.data || [];
+  var now = new Date();
+  var months = [];
+  for (var i = 5; i >= 0; i--) {
+    var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ key: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), label: d.toLocaleDateString('id-ID', { month: 'short' }), hadir: 0 });
+  }
+  var tot = { hadir: 0, telat: 0, dl: 0, izin: 0 };
+  rows.forEach(function(a) {
+    var m = months.filter(function(x) { return x.key === String(a.tanggal || '').slice(0, 7); })[0];
+    var st = a.status;
+    if (st === 'DINAS_LUAR') { tot.dl++; if (m) m.hadir++; }
+    else if (st === 'IZIN' || st === 'SAKIT' || st === 'CUTI') tot.izin++;
+    else if (st === 'HADIR' || st === 'TERLAMBAT') { tot.hadir++; if (st === 'TERLAMBAT') tot.telat++; if (m) m.hadir++; }
+  });
+  var max = Math.max.apply(null, months.map(function(m) { return m.hadir; }).concat([1]));
+  var kpi = [['Total Hadir', tot.hadir], ['Terlambat', tot.telat], ['Dinas Luar', tot.dl], ['Izin/Sakit', tot.izin]].map(function(k) {
+    return '<div class="rounded-xl p-3 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80"><p class="text-[11px] text-slate-500 dark:text-slate-400">' + k[0] + '</p><p class="text-xl font-extrabold tabular-nums text-[#0F2942] dark:text-white">' + k[1] + '</p></div>';
+  }).join('');
+  var bars = months.map(function(m) {
+    var h = Math.round((m.hadir / max) * 100);
+    return '<div class="flex-1 flex flex-col items-center justify-end gap-1 min-w-0"><span class="text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-300">' + m.hadir + '</span>' +
+      '<div class="w-full max-w-[34px] rounded-t-md bg-[#0F2942] dark:bg-[#4A7DB8]" style="height:' + Math.max(h, m.hadir ? 4 : 1) + '%"></div>' +
+      '<span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">' + esc(m.label) + '</span></div>';
+  }).join('');
+  return emp360Section('Tren Kehadiran 6 Bulan Terakhir',
+    '<div class="grid grid-cols-2 gap-2.5 mb-3">' + kpi + '</div>' +
+    '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-3"><div class="flex items-end gap-2 h-36">' + bars + '</div><p class="text-[10px] text-slate-400 mt-2">Jumlah hari hadir (termasuk dinas luar) per bulan</p></div>');
+}
+
+function emp360RenderEval(rEval, rInc) {
+  var html = '';
+  if (!rEval || rEval.error) html += emp360Section('Skor Evaluasi OS', emp360Empty('Data evaluasi tidak dapat dimuat.'));
+  else {
+    var rows = rEval.data || [];
+    if (!rows.length) html += emp360Section('Skor Evaluasi OS', emp360Empty('Belum ada penilaian untuk karyawan ini.'));
+    else {
+      var by = {}, all = [];
+      rows.forEach(function(x) {
+        var v = parseFloat(x.avg_score);
+        if (isNaN(v)) return;
+        all.push(v);
+        (by[x.evaluator_type] = by[x.evaluator_type] || []).push(v);
+      });
+      var avg = function(a) { return a.length ? (a.reduce(function(s, v) { return s + v; }, 0) / a.length) : null; };
+      var fmt = function(v) { return v == null ? '—' : v.toFixed(2).replace('.', ','); };
+      var cells = [['Rata-rata', avg(all)], ['Korlap', avg(by.KORLAP || [])], ['Pejabat', avg(by.PEJABAT || [])], ['HRD', avg(by.HRD || [])]].map(function(c) {
+        return '<div class="rounded-xl p-3 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80"><p class="text-[11px] text-slate-500 dark:text-slate-400">' + c[0] + '</p><p class="text-xl font-extrabold tabular-nums text-[#0F2942] dark:text-white">' + fmt(c[1]) + '<span class="text-xs font-semibold text-slate-400"> /5</span></p></div>';
+      }).join('');
+      html += emp360Section('Skor Evaluasi OS', '<div class="grid grid-cols-2 gap-2.5">' + cells + '</div><p class="text-[10px] text-slate-400 mt-1.5">Dari ' + all.length + ' penilaian terbaru</p>');
+    }
+  }
+  var inc = '';
+  if (!rInc || rInc.error) inc = emp360Empty('Log insiden tidak dapat dimuat.');
+  else if (!(rInc.data || []).length) inc = emp360Empty('Tidak ada catatan insiden.');
+  else {
+    inc = '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' + rInc.data.map(function(x) {
+      var pos = x.severity === 'POSITIF' || x.category === 'APRESIASI';
+      var cls = pos ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+        : (x.severity === 'TINGGI' ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30' : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30');
+      return '<div class="px-3.5 py-2.5"><div class="flex items-center justify-between gap-2"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ' + cls + '">' + esc(String(x.category || '').replace(/_/g, ' ')) + '</span><span class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + esc(x.incident_date ? formatIndoDate(x.incident_date) : '-') + '</span></div><p class="text-xs font-semibold text-[#0F2942] dark:text-slate-100 mt-1">' + esc(x.title || '-') + '</p></div>';
+    }).join('') + '</div>';
+  }
+  html += '<div class="mt-5">' + emp360Section('Log Insiden Terbaru', inc) + '</div>';
+  return html;
+}
+
+function emp360RenderTrail(rAtt, rAud, e) {
+  var items = [];
+  // 1) Urutan lokasi presensi unik berurutan dari hris_attendance (6 bulan)
+  if (rAtt && !rAtt.error) {
+    var last = null;
+    (rAtt.data || []).forEach(function(a) {
+      if (!a.location_id || a.status === 'DINAS_LUAR') return;
+      if (a.location_id !== last) {
+        items.push({ date: a.tanggal, text: 'Presensi di ' + ((a.hris_locations && a.hris_locations.nama_lokasi) || 'lokasi lain'), kind: 'ATT' });
+        last = a.location_id;
+      }
+    });
+  }
+  // 2) Catatan audit terkait perpindahan lokasi
+  if (rAud && !rAud.error) {
+    (rAud.data || []).forEach(function(x) {
+      var act = String(x.action || '').toUpperCase();
+      if (/LOK|LOC|MUTASI|PINDAH/.test(act)) {
+        items.push({ date: String(x.created_at || '').slice(0, 10), text: 'Audit: ' + act.replace(/_/g, ' ') + (x.target_label ? ' — ' + x.target_label : ''), kind: 'AUD' });
+      }
+    });
+  }
+  items.sort(function(a, b) { return String(a.date).localeCompare(String(b.date)); });
+  var attLocs = items.filter(function(i) { return i.kind === 'ATT'; });
+  var body;
+  if (!items.length || (attLocs.length <= 1 && items.length === attLocs.length)) {
+    body = emp360Empty('Belum ada riwayat mutasi lokasi. Karyawan tercatat konsisten di penempatan saat ini.');
+    if (attLocs.length === 1) body += '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2">Lokasi presensi 6 bulan terakhir: ' + esc(attLocs[0].text.replace('Presensi di ', '')) + '</p>';
+  } else {
+    body = '<ol class="relative border-l-2 border-slate-200 dark:border-slate-700 ml-2 space-y-3">' + items.map(function(i) {
+      return '<li class="pl-4 relative"><span class="absolute -left-[7px] top-1 w-3 h-3 rounded-full ' + (i.kind === 'AUD' ? 'bg-amber-500' : 'bg-[#0F2942] dark:bg-[#4A7DB8]') + ' border-2 border-white dark:border-slate-900"></span>' +
+        '<p class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + esc(i.date ? formatIndoDate(i.date) : '-') + '</p><p class="text-xs font-semibold text-[#0F2942] dark:text-slate-100">' + esc(i.text) + '</p></li>';
+    }).join('') + '</ol>';
+  }
+  return emp360Section('Jejak Lokasi / Mutasi', body);
+}
+
 function openEmployeeDrawer(empId) {
   if (!window.hrDrawer) return;
   var e = hrCache.employees.find(function(x) { return x.id === empId; });
@@ -2306,6 +2532,18 @@ function openEmployeeDrawer(empId) {
       : '') +
     '<button type="button" onclick="window.hrDrawer.close(); openEmpModal(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Edit Data</button>';
 
+  var tabDefs = [['ringkasan', 'Ringkasan'], ['hadir', 'Kehadiran 6 Bln'], ['eval', 'Evaluasi & Insiden'], ['jejak', 'Jejak Lokasi']];
+  var tabBar = '<div id="emp360-tabs" class="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60">' +
+    tabDefs.map(function(t, i) {
+      return '<button type="button" data-emp360-tab="' + t[0] + '" onclick="emp360SwitchTab(\'' + t[0] + '\')" class="px-3 py-1.5 rounded-lg text-xs ' + (i === 0 ? 'font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-sm' : 'font-semibold text-slate-600 dark:text-slate-300') + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+  var loadingPane = '<div class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">Memuat data...</div>';
+  bodyHtml = tabBar +
+    '<div id="emp360-pane-ringkasan" class="space-y-5 mt-4">' + bodyHtml + '</div>' +
+    '<div id="emp360-pane-hadir" class="hidden mt-4">' + loadingPane + '</div>' +
+    '<div id="emp360-pane-eval" class="hidden mt-4">' + loadingPane + '</div>' +
+    '<div id="emp360-pane-jejak" class="hidden mt-4">' + loadingPane + '</div>';
+
   window.hrDrawer.open({
     title: e.nama_lengkap || 'Profil Karyawan',
     subtitle: 'NIK ' + nik,
@@ -2314,6 +2552,7 @@ function openEmployeeDrawer(empId) {
     footerHtml: footerHtml,
     widthClass: 'max-w-xl'
   });
+  emp360Load(e);
 }
 
 function renderEmployees() {
@@ -2447,6 +2686,9 @@ function openAddEmpModal() {
 
 function openImportCsvModal() {
   if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
+  var mb = document.getElementById('modal-body');
+  if (mb) { mb.classList.remove('max-w-2xl'); mb.classList.add('max-w-5xl'); }
+  csvImportState.rows = [];
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
       '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Sekali upload: Biodata (KTP, KK, Tgl Lahir, Alamat, HP, Bank, Rekening, Shift 24 Jam) + PIN otomatis + BPJS.</p></div>' +
@@ -2459,12 +2701,12 @@ function openImportCsvModal() {
       '</div>' +
       '<div>' +
         '<label class="' + LBL_CLS + '">Pilih File CSV</label>' +
-        '<input type="file" id="csv-file" accept=".csv" class="w-full text-xs text-slate-600 dark:text-slate-300 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-2 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-[#1D5BD6] dark:file:bg-blue-500/20 dark:file:text-blue-300 hover:file:bg-blue-100 cursor-pointer" />' +
+        '<input type="file" id="csv-file" accept=".csv" onchange="importEmpCSV()" class="w-full text-xs text-slate-600 dark:text-slate-300 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-2 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-[#1D5BD6] dark:file:bg-blue-500/20 dark:file:text-blue-300 hover:file:bg-blue-100 cursor-pointer" />' +
       '</div>' +
       '<div id="import-status" class="text-xs font-semibold"></div>' +
+      '<div id="import-preview"></div>' +
       '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Tutup</button>' +
-        '<button type="button" id="btn-import-csv" onclick="importEmpCSV()" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Import Sekarang</button>' +
       '</div>' +
     '</div>'
   );
@@ -2961,72 +3203,280 @@ function parseCSVLine(line, delim) {
   return res;
 }
 
+var csvImportState = { rows: [], onlyBad: false, uid: 0, importing: false };
+
+function csvAllowedLocations() {
+  return (hrCache.locations || []).filter(function(l) {
+    return typeof window.hrIsLocationAllowed !== 'function' || window.hrIsLocationAllowed(l.id);
+  });
+}
+
+function csvNormPhone(raw) {
+  var d = String(raw || '').replace(/[^\d+]/g, '').replace(/\+/g, '');
+  if (!d) return '';
+  if (d.indexOf('62') === 0) d = '0' + d.slice(2);
+  else if (d.charAt(0) === '8') d = '0' + d;
+  return d;
+}
+
+function csvValidateAll() {
+  var nikCount = {};
+  csvImportState.rows.forEach(function(r) { if (r.nik) nikCount[r.nik] = (nikCount[r.nik] || 0) + 1; });
+  var existing = {};
+  (hrCache.employees || []).forEach(function(e) { if (e.nik_ktp) existing[e.nik_ktp] = true; if (e.nik_karyawan) existing[e.nik_karyawan] = true; });
+  var locs = csvAllowedLocations();
+  csvImportState.rows.forEach(function(r) {
+    var er = { nama: [], nik: [], hp: [], loc: [] }, wr = { nik: [], hp: [], loc: [] };
+    if (!String(r.nama || '').trim()) er.nama.push('Nama wajib diisi');
+    if (!r.nik) er.nik.push('NIK kosong');
+    else if (!/^\d{16}$/.test(r.nik)) er.nik.push('NIK harus 16 digit (kini ' + r.nik.length + ')');
+    if (r.nik && nikCount[r.nik] > 1) er.nik.push('NIK duplikat di dalam file');
+    if (r.nik && existing[r.nik]) wr.nik.push('Sudah ada di database (akan diperbarui)');
+    if (r.hp) {
+      if (!/^08\d{8,11}$/.test(r.hp)) er.hp.push('Format HP tidak valid, gunakan 08xxxxxxxxxx (10–13 digit)');
+    }
+    if (r.hpFixedFrom) wr.hp.push('Diformat otomatis dari "' + r.hpFixedFrom + '"');
+    if (!r.locId) er.loc.push(r.locRaw ? 'Lokasi "' + r.locRaw + '" tidak ditemukan / di luar akses' : 'Lokasi wajib dipilih');
+    else if (!locs.some(function(l) { return l.id === r.locId; })) er.loc.push('Lokasi di luar akses Anda');
+    r.errs = er; r.warns = wr;
+    r.valid = !(er.nama.length || er.nik.length || er.hp.length || er.loc.length);
+  });
+}
+
+function csvCellBadges(r, f) {
+  var out = '';
+  (r.errs[f] || []).forEach(function(m) { out += '<span class="block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40">' + esc(m) + '</span>'; });
+  if (!(r.errs[f] || []).length) (r.warns[f] || []).forEach(function(m) { out += '<span class="block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200 border border-amber-200 dark:border-amber-500/30">' + esc(m) + '</span>'; });
+  return out;
+}
+
+function csvSummaryHtml() {
+  var rows = csvImportState.rows;
+  var ok = rows.filter(function(r) { return r.valid; }).length;
+  var bad = rows.length - ok;
+  var chip = function(label, n, cls) { return '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ' + cls + '">' + label + ' <span class="font-mono tabular-nums">' + n + '</span></span>'; };
+  return chip('Total Baris', rows.length, 'bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700') +
+    chip('Valid', ok, 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30') +
+    chip('Perlu Perbaikan', bad, 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30');
+}
+
+function csvRowHtml(r) {
+  var inp = 'w-full min-w-[110px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]';
+  var locOpts = '<option value="">-- Pilih lokasi --</option>' + csvAllowedLocations().map(function(l) {
+    return '<option value="' + l.id + '"' + (r.locId === l.id ? ' selected' : '') + '>' + esc(l.nama_lokasi) + (l.kode_lokasi ? ' (' + esc(l.kode_lokasi) + ')' : '') + '</option>';
+  }).join('');
+  var u = r.uid;
+  return '<td class="py-2 px-2 align-top font-mono tabular-nums text-[11px] text-slate-500">' + r.line + '</td>' +
+    '<td class="py-2 px-2 align-top"><input value="' + esc(r.nama) + '" oninput="csvEdit(' + u + ',\'nama\',this.value)" class="' + inp + '" /><div data-csv-b="nama">' + csvCellBadges(r, 'nama') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><input value="' + esc(r.nik) + '" inputmode="numeric" oninput="csvEdit(' + u + ',\'nik\',this.value)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="nik">' + csvCellBadges(r, 'nik') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><input value="' + esc(r.hp) + '" inputmode="tel" oninput="csvEdit(' + u + ',\'hp\',this.value)" onchange="csvEditCommit(' + u + ',\'hp\',this)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="hp">' + csvCellBadges(r, 'hp') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><select onchange="csvEdit(' + u + ',\'locId\',this.value)" class="' + inp + '">' + locOpts + '</select><div data-csv-b="loc">' + csvCellBadges(r, 'loc') + '</div></td>' +
+    '<td class="py-2 px-2 align-top text-right"><button type="button" onclick="csvDelRow(' + u + ')" title="Hapus baris" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>';
+}
+
+function csvRowClass(r) {
+  return r.valid ? '' : 'bg-rose-50/70 dark:bg-rose-950/25';
+}
+
+function csvRenderPreview() {
+  var box = document.getElementById('import-preview');
+  if (!box) return;
+  var rows = csvImportState.rows;
+  if (!rows.length) { box.innerHTML = ''; return; }
+  csvValidateAll();
+  var shown = rows.filter(function(r) { return !csvImportState.onlyBad || !r.valid; });
+  var body = shown.map(function(r) { return '<tr id="csv-row-' + r.uid + '" class="' + csvRowClass(r) + '">' + csvRowHtml(r) + '</tr>'; }).join('');
+  if (!shown.length) body = '<tr><td colspan="6" class="py-6 text-center text-xs text-slate-500">Tidak ada baris bermasalah. 🎉</td></tr>';
+  var ok = rows.filter(function(r) { return r.valid; }).length;
+  box.innerHTML =
+    '<div class="space-y-3">' +
+      '<div class="flex flex-wrap items-center justify-between gap-2.5">' +
+        '<div id="csv-summary" class="flex flex-wrap items-center gap-2">' + csvSummaryHtml() + '</div>' +
+        '<label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer text-[#0F2942] dark:text-slate-200"><input type="checkbox" ' + (csvImportState.onlyBad ? 'checked' : '') + ' onchange="csvToggleBad(this.checked)" class="rounded border-slate-300" /> Tampilkan Hanya yang Bermasalah</label>' +
+      '</div>' +
+      '<div class="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[46vh]">' +
+        '<table class="w-full text-left border-collapse text-sm"><thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-2.5 px-2 w-10">#</th><th class="py-2.5 px-2">Nama Lengkap</th><th class="py-2.5 px-2">NIK (16 digit)</th><th class="py-2.5 px-2">No. HP</th><th class="py-2.5 px-2">Lokasi</th><th class="py-2.5 px-2"></th></tr></thead>' +
+        '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + body + '</tbody></table>' +
+      '</div>' +
+      '<div class="flex items-center justify-end gap-2 pt-1">' +
+        '<button type="button" id="btn-import-csv" onclick="csvCommit()" ' + (ok ? '' : 'disabled ') + 'class="px-5 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Import ' + ok + ' Data Valid</button>' +
+      '</div>' +
+    '</div>';
+}
+
+function csvRefreshStatus() {
+  csvValidateAll();
+  csvImportState.rows.forEach(function(r) {
+    var tr = document.getElementById('csv-row-' + r.uid);
+    if (!tr) return;
+    tr.className = csvRowClass(r);
+    ['nama', 'nik', 'hp', 'loc'].forEach(function(f) {
+      var d = tr.querySelector('[data-csv-b="' + f + '"]');
+      if (d) d.innerHTML = csvCellBadges(r, f);
+    });
+  });
+  var sum = document.getElementById('csv-summary');
+  if (sum) sum.innerHTML = csvSummaryHtml();
+  var ok = csvImportState.rows.filter(function(r) { return r.valid; }).length;
+  var btn = document.getElementById('btn-import-csv');
+  if (btn && !csvImportState.importing) { btn.textContent = 'Import ' + ok + ' Data Valid'; btn.disabled = !ok; }
+}
+
+function csvFindRow(uid) {
+  return csvImportState.rows.filter(function(r) { return r.uid === uid; })[0];
+}
+
+function csvEdit(uid, field, val) {
+  var r = csvFindRow(uid);
+  if (!r) return;
+  if (field === 'nik') r.nik = String(val || '').replace(/[^0-9]/g, '');
+  else if (field === 'hp') { r.hp = String(val || '').trim(); r.hpFixedFrom = ''; }
+  else if (field === 'locId') { r.locId = val || ''; r.locRaw = ''; }
+  else r.nama = val;
+  csvRefreshStatus();
+  if (field === 'locId' && csvImportState.onlyBad) csvRenderPreview();
+}
+
+function csvEditCommit(uid, field, el) {
+  var r = csvFindRow(uid);
+  if (!r) return;
+  if (field === 'hp') {
+    var n = csvNormPhone(r.hp);
+    if (n !== r.hp) { r.hpFixedFrom = r.hp; r.hp = n; if (el) el.value = n; }
+  }
+  csvRefreshStatus();
+  if (csvImportState.onlyBad) csvRenderPreview();
+}
+
+function csvDelRow(uid) {
+  csvImportState.rows = csvImportState.rows.filter(function(r) { return r.uid !== uid; });
+  csvRenderPreview();
+}
+
+function csvToggleBad(on) {
+  csvImportState.onlyBad = !!on;
+  csvRenderPreview();
+}
+
 function importEmpCSV() {
   if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
-  var file = document.getElementById('csv-file').files[0];
+  var fileEl = document.getElementById('csv-file');
+  var file = fileEl && fileEl.files[0];
   var st = document.getElementById('import-status');
   if (!file) { st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'Pilih file CSV terlebih dahulu.'; return; }
-
-  var btn = document.getElementById('btn-import-csv');
-  btn.disabled = true; btn.textContent = 'Memproses...';
-  st.className = 'text-xs font-semibold mt-2 text-blue-600'; st.textContent = 'Membaca file CSV...';
+  st.className = 'text-xs font-semibold mt-2 text-blue-600'; st.textContent = 'Membaca & memvalidasi file CSV...';
 
   var reader = new FileReader();
   reader.onload = function(e) {
-    var lines = e.target.result.split(/\r?\n/).filter(function(l) { return l.trim() !== ''; });
-    if (lines.length < 2) { btn.disabled = false; btn.textContent = 'Import Sekarang'; st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'File CSV kosong.'; return; }
+    var text = String(e.target.result || '').replace(/^\uFEFF/, '');
+    var lines = text.split(/\r?\n/).filter(function(l) { return l.trim() !== ''; });
+    if (lines.length < 2) { st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'File CSV kosong.'; return; }
 
     var delim = lines[0].indexOf(';') !== -1 ? ';' : ',';
     var headers = parseCSVLine(lines[0], delim).map(function(h) { return h.toLowerCase().replace(/[^a-z0-9_]/g, ''); });
-    var locByKode = {};
-    hrCache.locations.forEach(function(l) { locByKode[l.kode_lokasi.toUpperCase()] = l.id; locByKode[l.nama_lokasi.toUpperCase()] = l.id; });
+    var locs = csvAllowedLocations();
+    var locByKey = {};
+    locs.forEach(function(l) {
+      if (l.kode_lokasi) locByKey[String(l.kode_lokasi).trim().toUpperCase()] = l.id;
+      if (l.nama_lokasi) locByKey[String(l.nama_lokasi).trim().toUpperCase()] = l.id;
+    });
 
-    var empRows = [], bpjsMeta = {};
+    var rows = [];
     for (var i = 1; i < lines.length; i++) {
       var cols = parseCSVLine(lines[i], delim), obj = {};
       headers.forEach(function(h, idx) { obj[h] = (cols[idx] || '').trim(); });
-      var nikKtp = (obj.nik_ktp || obj.nik || '').replace(/[^0-9]/g, '');
-      var nama = obj.nama_lengkap || obj.nama || '';
-      if (!nikKtp || !nama) continue;
-
-      var pinAuto = nikKtp.length >= 6 ? nikKtp.slice(-6) : '123456';
-      var locKey = (obj.kode_lokasi || obj.lokasi || '').toUpperCase();
-      var keyId = obj.id_karyawan ? obj.id_karyawan.toUpperCase() : nikKtp;
-      var s24Raw = (obj.shift_24_jam || obj.is_shift_24h || '').toUpperCase();
-      var is24h = (s24Raw === 'YA' || s24Raw === 'YES' || s24Raw === 'TRUE' || s24Raw === '1' || s24Raw === '24');
-
-      empRows.push({
-        company_id: activeCompany.id, nik_karyawan: keyId, nik_ktp: nikKtp, no_kk: (obj.no_kk || '').replace(/[^0-9]/g, ''),
-        nama_lengkap: nama, tanggal_lahir: parseCsvDate(obj.tanggal_lahir || obj.tgl_lahir),
-        kategori: (obj.kategori || 'OS').toUpperCase() === 'INTERNAL' ? 'INTERNAL' : 'OS',
-        jabatan: obj.jabatan || '', location_id: locByKode[locKey] || null,
-        no_hp: obj.no_hp || '', alamat: obj.alamat || '', nama_bank: obj.nama_bank || '', no_rekening: obj.no_rekening || '',
-        is_shift_24h: is24h, pin: pinAuto, pin_code: pinAuto
+      var nik = (obj.nik_ktp || obj.nik || '').replace(/[^0-9]/g, '');
+      var locRaw = (obj.kode_lokasi || obj.lokasi || '').trim();
+      var hpRaw = obj.no_hp || '';
+      var hpNorm = csvNormPhone(hpRaw);
+      csvImportState.uid++;
+      rows.push({
+        uid: csvImportState.uid, line: i + 1, x: obj,
+        nama: obj.nama_lengkap || obj.nama || '', nik: nik,
+        hp: hpNorm, hpFixedFrom: (hpNorm && hpNorm !== hpRaw.trim()) ? hpRaw.trim() : '',
+        locId: locByKey[locRaw.toUpperCase()] || '', locRaw: locRaw,
+        errs: {}, warns: {}, valid: false
       });
-      bpjsMeta[keyId] = { no_jkn: obj.no_jkn || '', faskes_tk1: obj.faskes_tk1 || '', no_kpj: obj.no_kpj || '' };
     }
-
-    if (!empRows.length) { btn.disabled = false; btn.textContent = 'Import Sekarang'; st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'Tidak ada baris valid.'; return; }
-
-    sb.from('hris_employees').upsert(empRows, { onConflict: 'company_id,nik_karyawan' }).select('id, nik_karyawan').then(function(res) {
-      if (res.error) { btn.disabled = false; btn.textContent = 'Import Sekarang'; st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'Gagal: ' + res.error.message; return; }
-      var bpjsRows = (res.data || []).map(function(emp) {
-        var m = bpjsMeta[emp.nik_karyawan] || {};
-        return { company_id: activeCompany.id, employee_id: emp.id, no_jkn: m.no_jkn || null, faskes_tk1: m.faskes_tk1 || null, status_jkn: m.no_jkn ? 'AKTIF' : 'BELUM_DAFTAR', no_kpj: m.no_kpj || null, status_kpj: m.no_kpj ? 'AKTIF' : 'BELUM_DAFTAR' };
-      });
-      sb.from('hris_bpjs').upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true }).then(function() {
-        var btnNow = document.getElementById('btn-import-csv');
-        if (btnNow) { btnNow.disabled = false; btnNow.textContent = 'Import Sekarang'; }
-        var csvEl = document.getElementById('csv-file');
-        if (csvEl) csvEl.value = '';
-        var stNow = document.getElementById('import-status');
-        if (stNow) { stNow.className = 'text-xs font-semibold mt-2 text-emerald-600'; stNow.textContent = '✓ Berhasil import ' + empRows.length + ' karyawan lengkap!'; }
-        loadHrData();
-        showToast('Berhasil import ' + empRows.length + ' karyawan');
-      });
-    });
+    csvImportState.rows = rows;
+    csvImportState.onlyBad = false;
+    st.className = 'text-xs font-semibold mt-2 text-slate-600 dark:text-slate-300';
+    st.textContent = 'Periksa hasil validasi di bawah. Perbaiki sel yang bermasalah langsung di tabel, lalu klik Import.';
+    csvRenderPreview();
   };
   reader.readAsText(file);
+}
+
+function csvCommit() {
+  if (csvImportState.importing) return;
+  if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
+  csvValidateAll();
+  var valid = csvImportState.rows.filter(function(r) { return r.valid; });
+  if (!valid.length) { showToast('Tidak ada baris valid untuk diimpor.', true); return; }
+  var skipped = csvImportState.rows.length - valid.length;
+  var empRows = [], bpjsMeta = {};
+  valid.forEach(function(r) {
+    var obj = r.x || {};
+    var pinAuto = r.nik.length >= 6 ? r.nik.slice(-6) : '123456';
+    var keyId = obj.id_karyawan ? obj.id_karyawan.toUpperCase() : r.nik;
+    var s24Raw = (obj.shift_24_jam || obj.is_shift_24h || '').toUpperCase();
+    var is24h = (s24Raw === 'YA' || s24Raw === 'YES' || s24Raw === 'TRUE' || s24Raw === '1' || s24Raw === '24');
+    empRows.push({
+      company_id: activeCompany.id, nik_karyawan: keyId, nik_ktp: r.nik, no_kk: (obj.no_kk || '').replace(/[^0-9]/g, ''),
+      nama_lengkap: String(r.nama).trim(), tanggal_lahir: parseCsvDate(obj.tanggal_lahir || obj.tgl_lahir),
+      kategori: (obj.kategori || 'OS').toUpperCase() === 'INTERNAL' ? 'INTERNAL' : 'OS',
+      jabatan: obj.jabatan || '', location_id: r.locId,
+      no_hp: r.hp || '', alamat: obj.alamat || '', nama_bank: obj.nama_bank || '', no_rekening: obj.no_rekening || '',
+      is_shift_24h: is24h, pin: pinAuto, pin_code: pinAuto
+    });
+    bpjsMeta[keyId] = { no_jkn: obj.no_jkn || '', faskes_tk1: obj.faskes_tk1 || '', no_kpj: obj.no_kpj || '' };
+  });
+
+  csvImportState.importing = true;
+  var btn = document.getElementById('btn-import-csv');
+  if (btn) btn.disabled = true;
+  var st = document.getElementById('import-status');
+  var CH = 100, done = 0, failMsg = '';
+  var setProg = function() {
+    var txt = 'Menyimpan ' + Math.min(done, empRows.length) + '/' + empRows.length + ' karyawan...';
+    if (btn) btn.textContent = txt;
+    if (st) { st.className = 'text-xs font-semibold mt-2 text-blue-600'; st.textContent = txt; }
+  };
+  setProg();
+
+  var chain = Promise.resolve();
+  for (var k = 0; k < empRows.length; k += CH) {
+    (function(chunk) {
+      chain = chain.then(function() {
+        if (failMsg) return;
+        return sb.from('hris_employees').upsert(chunk, { onConflict: 'company_id,nik_karyawan' }).select('id, nik_karyawan').then(function(res) {
+          if (res.error) { failMsg = res.error.message; return; }
+          var bpjsRows = (res.data || []).map(function(emp) {
+            var m = bpjsMeta[emp.nik_karyawan] || {};
+            return { company_id: activeCompany.id, employee_id: emp.id, no_jkn: m.no_jkn || null, faskes_tk1: m.faskes_tk1 || null, status_jkn: m.no_jkn ? 'AKTIF' : 'BELUM_DAFTAR', no_kpj: m.no_kpj || null, status_kpj: m.no_kpj ? 'AKTIF' : 'BELUM_DAFTAR' };
+          });
+          done += chunk.length;
+          setProg();
+          return sb.from('hris_bpjs').upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true });
+        });
+      });
+    })(empRows.slice(k, k + CH));
+  }
+  chain.catch(function(err) { failMsg = (err && err.message) || 'Kesalahan jaringan'; }).then(function() {
+    csvImportState.importing = false;
+    if (failMsg) {
+      showToast('Gagal import: ' + failMsg + (done ? ' (' + done + ' data sempat tersimpan)' : ''), true);
+      if (st) { st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'Gagal: ' + failMsg; }
+      if (done) loadHrData();
+      csvRefreshStatus();
+      return;
+    }
+    loadHrData();
+    showToast('Berhasil import ' + done + ' karyawan' + (skipped ? ' (' + skipped + ' baris dilewati)' : ''));
+    if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'IMPORT_CSV', done + ' karyawan', { imported: done, skipped: skipped });
+    csvImportState.rows = [];
+    closeModal();
+  });
 }
 
 // ===== 06 / LOKASI PENEMPATAN =====

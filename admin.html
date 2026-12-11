@@ -46,6 +46,17 @@
     })();
   </script>
   <style>
+    /* ===== MODE TV / WALLBOARD ===== */
+    #hr-tv-header { display: none; }
+    body.hr-tv-mode #sidebar, body.hr-tv-mode #hr-topbar, body.hr-tv-mode #sidebar-backdrop, body.hr-tv-mode #dash-head-actions-normal { display: none !important; }
+    body.hr-tv-mode #hr-tv-header { display: flex; }
+    body.hr-tv-mode #hr-content-pad { max-width: none; padding: 1rem 1.5rem; }
+    body.hr-tv-mode #page-dash .text-3xl { font-size: 3.75rem; line-height: 1; }
+    body.hr-tv-mode #page-dash .h-64 { height: 24rem; }
+    body.hr-tv-mode #page-dash .dash-geomap-box { height: 64vh !important; }
+    body.hr-tv-mode #page-dash #dash-geomap-card { order: -1; }
+    /* Leaflet: basemap OSM gelap via filter CSS (pin & popup tetap berwarna normal) */
+    html.dark .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%); }
     :root { --primary: #0F2942; }
     .nav-btn.active { background-color: #0F2942; color: #FFFFFF; font-weight: 700; }
     .dark .nav-btn.active { background-color: #1E3A5F; color: #FFFFFF; border: 1px solid rgba(148, 163, 184, 0.25); }
@@ -286,7 +297,7 @@
     <!-- MAIN CONTENT -->
     <main class="flex-1 min-w-0 flex flex-col">
       <!-- STICKY TOPBAR ENTERPRISE (SOLID, TANPA BLUR) -->
-      <header id="hr-topbar" class="sticky top-0 z-20 h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0">
+      <header id="hr-topbar" class="sticky top-0 z-20 h-14 overflow-x-hidden min-w-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-2.5 min-w-0">
           <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0F2942] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0" aria-label="Buka menu">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -301,7 +312,7 @@
           </nav>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-2 shrink-0 min-w-0">
           <!-- QUICK SEARCH TRIGGER (Ctrl+K) -->
           <button id="btn-quick-search" type="button" onclick="window.hrOpenQuickSearch()" title="Pencarian Cepat (Ctrl+K)" class="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 text-slate-500 dark:text-slate-300 transition-colors">
             <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
@@ -310,7 +321,7 @@
           </button>
 
           <!-- STORAGE PROVIDER STATUS BADGE -->
-          <button id="hr-storage-badge" type="button" onclick="window.hrUiOnStorageBadgeClick()" title="Status Penyimpanan Foto" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700">
+          <button id="hr-storage-badge" type="button" onclick="window.hrUiOnStorageBadgeClick()" title="Status Penyimpanan Foto" class="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700">
             <span id="hr-storage-dot" class="w-1.5 h-1.5 rounded-full bg-[#0F2942] dark:bg-slate-300 shrink-0"></span>
             <span id="hr-storage-text">Apps Script</span>
           </button>
@@ -322,7 +333,24 @@
         </div>
       </header>
 
-      <div class="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+      <!-- HEADER WALLBOARD (hanya tampil di Mode TV) -->
+      <header id="hr-tv-header" class="sticky top-0 z-20 h-14 bg-[#0F2942] text-white px-5 items-center justify-between gap-4 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <img id="hr-tv-logo" class="h-8 max-w-[120px] object-contain hidden" alt="Logo" />
+          <span id="hr-tv-initials" class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center font-bold text-xs shrink-0">VP</span>
+          <span id="hr-tv-company" class="text-base font-extrabold truncate">-</span>
+        </div>
+        <div class="flex items-center gap-5 shrink-0">
+          <div class="text-right leading-tight">
+            <div id="hr-tv-clock" class="text-2xl font-extrabold font-mono tabular-nums">--:--:--</div>
+            <div id="hr-tv-date" class="text-[11px] font-semibold text-slate-300 tabular-nums">-</div>
+          </div>
+          <span id="hr-tv-countdown" class="text-xs font-mono tabular-nums px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 whitespace-nowrap">Auto-refresh 90d</span>
+          <button type="button" onclick="window.hrDashTvExit()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-[#0F2942] hover:bg-slate-200 whitespace-nowrap">Keluar Mode TV (Esc)</button>
+        </div>
+      </header>
+
+      <div id="hr-content-pad" class="p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
 
         <!-- 01 / DASHBOARD — EXECUTIVE COMMAND CENTER -->
         <section id="page-dash" class="space-y-6">
@@ -336,6 +364,7 @@
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Dashboard Operasional HRIS</h2>
             </div>
             <div class="flex items-center gap-3 self-start sm:self-auto">
+              <button id="dash-tv-btn" type="button" onclick="window.hrDashTvEnter()" title="Mode TV / Wallboard" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors"><svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" stroke-width="2"/><path stroke-linecap="round" stroke-width="2" d="M8 20h8M12 16v4"/></svg><span>Mode TV / Wallboard</span></button>
               <span id="dash-last-updated" class="hidden sm:inline text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400"></span>
               <button id="dash-refresh-btn" type="button" onclick="window.hrDashRefresh(true)" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors shadow-sm">↻ Muat Ulang Data</button>
             </div>
@@ -488,7 +517,7 @@
                 <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#94A3B8]"></span>Kosong</span>
               </div>
             </div>
-            <div class="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-950" style="height:340px; isolation:isolate;">
+            <div class="dash-geomap-box relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-950" style="height:340px; isolation:isolate;">
               <div id="dash-geomap-canvas" class="w-full h-full z-0"></div>
               <div id="dash-geomap-empty" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-4 bg-[#F7F9FC]/95 dark:bg-slate-950/95 text-xs text-slate-500 dark:text-slate-400"></div>
             </div>
@@ -655,9 +684,14 @@
                     <option value="DINAS_LUAR">Dinas Luar</option>
                     <option value="NON_HADIR">Izin / Cuti / Sakit</option>
                   </select>
+                  <div class="inline-flex p-0.5 h-10 items-center rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700" role="group" aria-label="Mode tampilan presensi">
+                    <button id="pres-view-table" type="button" onclick="setPresView('table')" class="px-3 h-8 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-sm">Tabel</button>
+                    <button id="pres-view-gallery" type="button" onclick="setPresView('gallery')" class="px-3 h-8 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300">Galeri Foto</button>
+                  </div>
                 </div>
               </div>
-              <div class="hr-table-scroll">
+              <div id="absen-gallery" class="hidden p-4"></div>
+              <div id="absen-table-wrap" class="hr-table-scroll">
                 <table class="hr-table-sticky w-full text-left border-collapse text-sm">
                   <thead class="sticky top-0 z-10">
                     <tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">

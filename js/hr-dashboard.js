@@ -10,8 +10,7 @@
   var CHARTJS_CDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
   var LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
   var LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-  var CARTO_LIGHT_TILE = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-  var CARTO_DARK_TILE = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  var OSM_TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var STATUS_PRIORITY = { DINAS_LUAR: 6, HADIR: 5, TERLAMBAT: 4, SAKIT: 3, IZIN: 2, CUTI: 2, ALPA: 1, ALPHA: 1 };
 
   var chartJsPromise = null;
@@ -1710,7 +1709,7 @@
   };
 
   // ===========================================================================
-  // 5B. LIVE GEO-MAP OPERASIONAL LOKASI (LEAFLET.JS + CARTODB POSITRON / DARK)
+  // 5B. LIVE GEO-MAP OPERASIONAL LOKASI (LEAFLET.JS + OPENSTREETMAP)
   // ===========================================================================
   function syncGeoMapTileLayer() {
     if (!dashMap.instance || typeof window.L === 'undefined') return;
@@ -1719,10 +1718,9 @@
     if (dashMap.tileLayer) {
       dashMap.instance.removeLayer(dashMap.tileLayer);
     }
-    var url = dark ? CARTO_DARK_TILE : CARTO_LIGHT_TILE;
+    var url = OSM_TILE;
     dashMap.tileLayer = window.L.tileLayer(url, {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19
     }).addTo(dashMap.instance);
     dashMap.isDark = dark;
@@ -1854,6 +1852,98 @@
       renderAttendanceTable();
     }
   };
+
+
+  // ===========================================================================
+  // MODE TV / WALLBOARD (fullscreen + auto-refresh 90 detik, interval selalu dibersihkan)
+  // ===========================================================================
+  var TV_REFRESH_SEC = 90;
+  var tvState = { active: false, timer: null, remaining: TV_REFRESH_SEC, refreshing: false };
+
+  function tvTick() {
+    var now = new Date();
+    var clk = document.getElementById('hr-tv-clock');
+    var dt = document.getElementById('hr-tv-date');
+    var cd = document.getElementById('hr-tv-countdown');
+    if (clk) clk.textContent = now.toLocaleTimeString('id-ID', { hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
+    if (dt) dt.textContent = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+    tvState.remaining--;
+    if (tvState.remaining <= 0) {
+      tvState.remaining = TV_REFRESH_SEC;
+      if (!tvState.refreshing && typeof window.hrDashRefresh === 'function') {
+        tvState.refreshing = true;
+        Promise.resolve(window.hrDashRefresh(false)).catch(function() {}).then(function() { tvState.refreshing = false; });
+      }
+    }
+    if (cd) cd.textContent = 'Auto-refresh ' + tvState.remaining + 'd';
+  }
+
+  function tvResizeViews() {
+    setTimeout(function() {
+      if (dashMap.instance && dashMap.instance.invalidateSize) dashMap.instance.invalidateSize();
+      ['trend', 'comp', 'loc'].forEach(function(k) { if (dashCharts[k] && dashCharts[k].resize) dashCharts[k].resize(); });
+    }, 250);
+  }
+
+  function tvOnFsChange() {
+    if (tvState.active && !document.fullscreenElement) window.hrDashTvExit();
+  }
+
+  function tvOnKey(e) {
+    if (e.key === 'Escape' && tvState.active) window.hrDashTvExit();
+  }
+
+  window.hrDashTvEnter = function() {
+    if (tvState.active) return;
+    if (!canMenu('dash')) return;
+    if (typeof showHrPage === 'function' && !isDashboardVisible()) showHrPage('dash', document.getElementById('nav-dash'));
+    tvState.active = true;
+    document.body.classList.add('hr-tv-mode');
+    var comp = document.getElementById('hr-company');
+    var tvc = document.getElementById('hr-tv-company');
+    if (tvc && comp) tvc.textContent = comp.textContent;
+    var logo = document.getElementById('hr-logo');
+    var tvl = document.getElementById('hr-tv-logo');
+    var tvi = document.getElementById('hr-tv-initials');
+    var ini = document.getElementById('hr-initials');
+    if (tvl && logo && logo.src && !logo.classList.contains('hidden')) { tvl.src = logo.src; tvl.classList.remove('hidden'); if (tvi) tvi.classList.add('hidden'); }
+    else { if (tvl) tvl.classList.add('hidden'); if (tvi) { tvi.classList.remove('hidden'); if (ini) tvi.textContent = ini.textContent; } }
+    try {
+      var el = document.documentElement;
+      if (el.requestFullscreen && !document.fullscreenElement) {
+        var pr = el.requestFullscreen();
+        if (pr && pr.catch) pr.catch(function() {});
+      }
+    } catch (err) {}
+    document.addEventListener('fullscreenchange', tvOnFsChange);
+    document.addEventListener('keydown', tvOnKey);
+    tvState.remaining = TV_REFRESH_SEC;
+    tvState.refreshing = false;
+    if (tvState.timer) clearInterval(tvState.timer);
+    tvTick(); tvState.remaining = TV_REFRESH_SEC;
+    tvState.timer = setInterval(tvTick, 1000);
+    tvResizeViews();
+    if (typeof window.hrToast === 'function') window.hrToast('Mode TV aktif — data diperbarui otomatis tiap 90 detik', 'success');
+  };
+
+  window.hrDashTvExit = function() {
+    if (tvState.timer) { clearInterval(tvState.timer); tvState.timer = null; }
+    document.removeEventListener('fullscreenchange', tvOnFsChange);
+    document.removeEventListener('keydown', tvOnKey);
+    var wasActive = tvState.active;
+    tvState.active = false;
+    tvState.refreshing = false;
+    document.body.classList.remove('hr-tv-mode');
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        var pr = document.exitFullscreen();
+        if (pr && pr.catch) pr.catch(function() {});
+      }
+    } catch (err) {}
+    if (wasActive) tvResizeViews();
+  };
+
+  window.hrDashTvIsActive = function() { return tvState.active; };
 
   window.hrDashRefresh = function(notify) {
     var pCore = (typeof loadHrData === 'function') ? loadHrData(false) : Promise.resolve();

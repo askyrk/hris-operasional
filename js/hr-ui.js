@@ -177,6 +177,7 @@
   // 3. STICKY TOPBAR: BREADCRUMB & STORAGE BADGE
   // ===========================================================================
   window.hrUiSyncPage = function(pageId) {
+    if (pageId !== 'dash' && typeof window.hrDashTvExit === 'function') window.hrDashTvExit();
     var meta = HR_PAGES[pageId] || HR_PAGES.dash;
     uiState.currentPage = meta.id;
 
@@ -209,12 +210,12 @@
     var textEl = document.getElementById('hr-storage-text');
 
     if (isR2) {
-      badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-teal-50 text-[#0D9488] border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30';
+      badge.className = 'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-teal-50 text-[#0D9488] border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30';
       if (dotEl) dotEl.className = 'w-1.5 h-1.5 rounded-full bg-[#0D9488] dark:bg-teal-400 shrink-0';
       if (textEl) textEl.textContent = 'R2 Aktif';
       badge.title = 'Penyimpanan Foto: Cloudflare R2 Aktif';
     } else {
-      badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700';
+      badge.className = 'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700';
       if (dotEl) dotEl.className = 'w-1.5 h-1.5 rounded-full bg-[#0F2942] dark:bg-slate-300 shrink-0';
       if (textEl) textEl.textContent = 'Apps Script';
       badge.title = 'Penyimpanan Foto: Google Apps Script';
@@ -339,6 +340,15 @@
         subtitle: 'Buka 08 Pengaturan → Tab 4 Integrasi, R2 & Webhook',
         keywords: 'r2 arsip storage integrasi cloudflare webhook drive foto',
         actionHint: 'Buka Tab'
+      },
+      {
+        id: 'tv_mode',
+        allowed: isMenuAllowed('dash'),
+        badge: '> tv',
+        title: 'Mode TV / Wallboard',
+        subtitle: 'Tampilkan Dashboard layar penuh dengan auto-refresh 90 detik',
+        keywords: 'tv wallboard fullscreen layar penuh monitor kantor',
+        actionHint: 'Aktifkan'
       },
       {
         id: 'toggle_theme',
@@ -575,6 +585,11 @@
 
     if (item.type === 'action') {
       var actId = item.actionId;
+      if (actId === 'tv_mode') {
+        if (typeof showHrPage === 'function') showHrPage('dash', document.getElementById('nav-dash'));
+        if (typeof window.hrDashTvEnter === 'function') window.hrDashTvEnter();
+        return;
+      }
       if (actId === 'toggle_theme') {
         if (typeof window.hrToggleTheme === 'function') window.hrToggleTheme();
         return;
