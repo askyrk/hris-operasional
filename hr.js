@@ -3727,18 +3727,39 @@ function canManageMonitorLink(link) {
   return ids.some(function(id) { return allowed.indexOf(id) !== -1; });
 }
 
+function notifyMonitorError(msg) {
+  var text = msg || 'Terjadi kesalahan saat memproses Link Monitoring.';
+  if (typeof window.hrToast === 'function') {
+    window.hrToast(text, 'error');
+  } else if (typeof showToast === 'function') {
+    showToast(text, true);
+  }
+}
+
 function openMonitoringLinksModal() {
-  if (!activeCompany || !activeCompany.id) {
-    showToast('Perusahaan aktif tidak ditemukan.', true);
-    return;
+  try {
+    if (window.HR_ACCESS && window.HR_ACCESS.is_active === false) {
+      notifyMonitorError('Akun Anda tidak aktif.');
+      return;
+    }
+    _monEditingId = null;
+    // Buka modal segera dengan state loading sebelum memanggil query Supabase
+    renderMonitoringLinksModalShell();
+
+    if (!activeCompany || !activeCompany.id) {
+      var errMsg = 'Perusahaan aktif belum dimuat. Mohon tunggu sebentar atau muat ulang halaman.';
+      var el = document.getElementById('mon-link-list');
+      if (el) {
+        el.innerHTML = '<div class="p-4 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-xs font-semibold text-amber-800 dark:text-amber-200">' + esc(errMsg) + '</div>';
+      }
+      notifyMonitorError(errMsg);
+      return;
+    }
+
+    loadMonitoringLinksList();
+  } catch (err) {
+    notifyMonitorError('Gagal membuka modal Link Monitoring: ' + (err && err.message ? err.message : String(err)));
   }
-  if (window.HR_ACCESS && window.HR_ACCESS.is_active === false) {
-    showToast('Akun Anda tidak aktif.', true);
-    return;
-  }
-  _monEditingId = null;
-  renderMonitoringLinksModalShell();
-  loadMonitoringLinksList();
 }
 
 function renderMonitoringLinksModalShell() {
@@ -3759,10 +3780,13 @@ function renderMonitoringLinksModalShell() {
       '<div class="space-y-2.5">' +
         '<div class="flex items-center justify-between gap-2">' +
           '<h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Daftar Link Monitoring</h4>' +
-          '<button type="button" onclick="openMonitorLinkForm(null)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">+ Buat Link Baru</button>' +
+          '<button type="button" onclick="window.openMonitorLinkForm(null)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">+ Buat Link Baru</button>' +
         '</div>' +
         '<div id="mon-link-list" class="space-y-2.5">' +
-          '<div class="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-[#F7F9FC] dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">Memuat daftar link monitoring...</div>' +
+          '<div class="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-[#F7F9FC] dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">' +
+            '<div class="w-6 h-6 mx-auto mb-2 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-[#0F2942] animate-spin"></div>' +
+            '<span>Memuat daftar link monitoring...</span>' +
+          '</div>' +
         '</div>' +
       '</div>' +
     '</div>';
@@ -3771,25 +3795,48 @@ function renderMonitoringLinksModalShell() {
 
 function loadMonitoringLinksList() {
   if (!activeCompany || !activeCompany.id) return;
-  sb.from('os_monitoring_links')
-    .select('*')
-    .eq('company_id', activeCompany.id)
-    .order('created_at', { ascending: false })
-    .then(function(res) {
-      if (res.error) {
+  try {
+    sb.from('os_monitoring_links')
+      .select('*')
+      .eq('company_id', activeCompany.id)
+      .order('created_at', { ascending: false })
+      .then(function(res) {
+        if (res && res.error) {
+          var errMsg = res.error.message || 'Gagal memuat tabel os_monitoring_links.';
+          var elErr = document.getElementById('mon-link-list');
+          if (elErr) {
+            elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
+              'Gagal memuat data: ' + esc(errMsg) +
+              '<div class="mt-1 font-normal opacity-85">Pastikan migrasi <code>sql/standalone_monitoring_links.sql</code> sudah dijalankan di Supabase.</div>' +
+            '</div>';
+          }
+          notifyMonitorError('Gagal memuat Link Monitoring: ' + errMsg);
+          return;
+        }
+        var rows = (res && res.data) || [];
+        _monLinksCache = rows.filter(canManageMonitorLink);
+        renderMonitoringLinksList();
+      })
+      .catch(function(err) {
+        var errMsg = (err && err.message) ? err.message : 'Koneksi ke Supabase bermasalah.';
         var elErr = document.getElementById('mon-link-list');
         if (elErr) {
           elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
-            'Gagal memuat data: ' + esc(res.error.message) +
-            '<div class="mt-1 font-normal opacity-85">Pastikan migrasi <code>sql/standalone_monitoring_links.sql</code> sudah dijalankan di Supabase.</div>' +
+            'Gagal memuat data: ' + esc(errMsg) +
           '</div>';
         }
-        return;
-      }
-      var rows = res.data || [];
-      _monLinksCache = rows.filter(canManageMonitorLink);
-      renderMonitoringLinksList();
-    });
+        notifyMonitorError('Gagal memuat Link Monitoring: ' + errMsg);
+      });
+  } catch (err) {
+    var errMsg = (err && err.message) ? err.message : String(err);
+    var elErr = document.getElementById('mon-link-list');
+    if (elErr) {
+      elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
+        'Gagal memuat data: ' + esc(errMsg) +
+      '</div>';
+    }
+    notifyMonitorError('Gagal memuat Link Monitoring: ' + errMsg);
+  }
 }
 
 function renderMonitoringLinksList() {
@@ -4001,6 +4048,10 @@ function saveMonitorLink(ev) {
         closeMonitorLinkForm();
         loadMonitoringLinksList();
         showToast('Link monitoring berhasil diperbarui');
+      })
+      .catch(function(err) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Perubahan'; }
+        notifyMonitorError('Gagal memperbarui link: ' + (err && err.message ? err.message : String(err)));
       });
   } else {
     var newToken = generateSecureMonitorToken();
@@ -4017,7 +4068,7 @@ function saveMonitorLink(ev) {
       .then(function(res) {
         if (res.error) {
           if (btn) { btn.disabled = false; btn.textContent = 'Buat & Salin Link'; }
-          showToast('Gagal membuat link: ' + res.error.message, true);
+          notifyMonitorError('Gagal membuat link: ' + res.error.message);
           return;
         }
         var url = buildMonitorPublicUrl(newToken);
@@ -4027,24 +4078,35 @@ function saveMonitorLink(ev) {
         closeMonitorLinkForm();
         loadMonitoringLinksList();
         showToast('Link monitoring dibuat & disalin ke clipboard');
+      })
+      .catch(function(err) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Buat & Salin Link'; }
+        notifyMonitorError('Gagal membuat link: ' + (err && err.message ? err.message : String(err)));
       });
   }
 }
 
 function toggleMonitorLinkActive(id, nextActive) {
   if (!activeCompany || !activeCompany.id || !id) return;
-  sb.from('os_monitoring_links')
-    .update({ is_active: !!nextActive })
-    .eq('id', id)
-    .eq('company_id', activeCompany.id)
-    .then(function(res) {
-      if (res.error) {
-        showToast('Gagal mengubah status link: ' + res.error.message, true);
-        return;
-      }
-      loadMonitoringLinksList();
-      showToast(nextActive ? 'Link monitoring diaktifkan' : 'Link monitoring dinonaktifkan');
-    });
+  try {
+    sb.from('os_monitoring_links')
+      .update({ is_active: !!nextActive })
+      .eq('id', id)
+      .eq('company_id', activeCompany.id)
+      .then(function(res) {
+        if (res.error) {
+          notifyMonitorError('Gagal mengubah status link: ' + res.error.message);
+          return;
+        }
+        loadMonitoringLinksList();
+        showToast(nextActive ? 'Link monitoring diaktifkan' : 'Link monitoring dinonaktifkan');
+      })
+      .catch(function(err) {
+        notifyMonitorError('Gagal mengubah status link: ' + (err && err.message ? err.message : String(err)));
+      });
+  } catch (err) {
+    notifyMonitorError('Gagal mengubah status link: ' + (err && err.message ? err.message : String(err)));
+  }
 }
 
 function copyMonitorLinkUrl(id) {
@@ -4071,19 +4133,37 @@ function deleteMonitorLink(id) {
     confirmText: 'Ya, Hapus',
     danger: true
   }, function() {
-    sb.from('os_monitoring_links')
-      .delete()
-      .eq('id', id)
-      .eq('company_id', activeCompany.id)
-      .then(function(res) {
-        if (res.error) {
-          showToast('Gagal menghapus link: ' + res.error.message, true);
-          return;
-        }
-        if (_monEditingId === id) closeMonitorLinkForm();
-        loadMonitoringLinksList();
-        showToast('Link monitoring dihapus');
-      });
+    try {
+      sb.from('os_monitoring_links')
+        .delete()
+        .eq('id', id)
+        .eq('company_id', activeCompany.id)
+        .then(function(res) {
+          if (res.error) {
+            notifyMonitorError('Gagal menghapus link: ' + res.error.message);
+            return;
+          }
+          if (_monEditingId === id) closeMonitorLinkForm();
+          loadMonitoringLinksList();
+          showToast('Link monitoring dihapus');
+        })
+        .catch(function(err) {
+          notifyMonitorError('Gagal menghapus link: ' + (err && err.message ? err.message : String(err)));
+        });
+    } catch (err) {
+      notifyMonitorError('Gagal menghapus link: ' + (err && err.message ? err.message : String(err)));
+    }
   });
 }
+
+// Ekspos eksplisit ke window agar handler onclick selalu tersedia lintas scope
+window.openMonitoringLinksModal = openMonitoringLinksModal;
+window.openMonitorLinkForm = openMonitorLinkForm;
+window.closeMonitorLinkForm = closeMonitorLinkForm;
+window.toggleAllMonitorLocCheckboxes = toggleAllMonitorLocCheckboxes;
+window.saveMonitorLink = saveMonitorLink;
+window.toggleMonitorLinkActive = toggleMonitorLinkActive;
+window.copyMonitorLinkUrl = copyMonitorLinkUrl;
+window.deleteMonitorLink = deleteMonitorLink;
+
 
