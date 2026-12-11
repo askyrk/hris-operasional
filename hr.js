@@ -46,6 +46,10 @@ function formatIndoDate(ymd) {
 }
 
 function toggleTheme() {
+  if (typeof window.hrToggleTheme === 'function') {
+    window.hrToggleTheme();
+    return;
+  }
   var html = document.documentElement;
   var toDark = !html.classList.contains('dark');
   html.classList.toggle('dark', toDark);
@@ -59,13 +63,30 @@ function toggleMobileSidebar() {
 }
 
 function showToast(msg, isErr) {
+  if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
+  if (typeof window.hrToast === 'function') {
+    window.hrToast(msg, isErr ? 'error' : 'success');
+    return;
+  }
   var el = document.getElementById('toast');
+  if (!el) return;
   var dot = el.querySelector('span');
   document.getElementById('toast-msg').textContent = msg;
   if (dot) dot.className = 'w-2 h-2 rounded-full ' + (isErr ? 'bg-rose-500' : 'bg-emerald-400 dark:bg-emerald-600');
   el.classList.remove('translate-y-16', 'opacity-0');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(function() { el.classList.add('translate-y-16', 'opacity-0'); }, 2800);
+}
+
+function hrConfirmAction(opts, onConfirmed) {
+  if (typeof window.hrConfirm === 'function') {
+    window.hrConfirm(opts).then(function(ok) {
+      if (ok && typeof onConfirmed === 'function') onConfirmed();
+    });
+    return;
+  }
+  var msg = (typeof opts === 'string') ? opts : (opts && opts.message ? opts.message : 'Lanjutkan tindakan ini?');
+  if (confirm(msg) && typeof onConfirmed === 'function') onConfirmed();
 }
 
 function openModal(html) {
@@ -184,6 +205,7 @@ function setActiveCompany(comp) {
     }
     applyFeatureVisibility();
     if (typeof window.hrSettingsInitCompany === 'function') window.hrSettingsInitCompany(comp);
+    if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
     var firstPage = (typeof window.hrGetFirstAllowedPage === 'function') ? window.hrGetFirstAllowedPage() : 'dash';
     showHrPage(firstPage, document.getElementById('nav-' + firstPage));
     loadHrData();
@@ -206,6 +228,8 @@ function showHrPage(id, btn) {
   if (btn) btn.classList.add('active');
   document.getElementById('sidebar').classList.add('-translate-x-full');
   document.getElementById('sidebar-backdrop').classList.add('hidden');
+  if (typeof window.hrUiSyncPage === 'function') window.hrUiSyncPage(id);
+  if (id === 'dash' && typeof window.hrDashOnPageOpen === 'function') window.hrDashOnPageOpen();
   if (id === 'eval' && typeof window.hrEvalOnPageOpen === 'function') window.hrEvalOnPageOpen();
   if (id === 'set' && typeof window.hrSettingsOnPageOpen === 'function') window.hrSettingsOnPageOpen();
 }
@@ -239,9 +263,9 @@ function logoutHr() {
 }
 
 function loadHrData(notify) {
-  if (!activeCompany) return;
+  if (!activeCompany) return Promise.resolve();
   var cid = activeCompany.id;
-  Promise.all([
+  return Promise.all([
     sb.from('hris_locations').select('*').eq('company_id', cid).order('kota'),
     sb.from('hris_employees').select('*, hris_locations(nama_lokasi, kota)').eq('company_id', cid).order('nama_lengkap'),
     sb.from('hris_bpjs').select('*, hris_employees(id, nik_karyawan, nama_lengkap, nik_ktp, no_kk, status_kerja, location_id)').eq('company_id', cid),
@@ -268,6 +292,8 @@ function loadHrData(notify) {
 
     renderLocations(); renderEmployees(); renderBpjs(); renderRequests(); loadAttendance();
     if (typeof window.hrApplyRbacToUI === 'function') window.hrApplyRbacToUI();
+    if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
+    if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(!!notify);
     if (typeof window.hrEvalOnDataLoaded === 'function') window.hrEvalOnDataLoaded();
     if (notify) showToast('Data dashboard diperbarui');
   });
@@ -347,7 +373,10 @@ function loadAttendance() {
         });
       }
       hrCache.attendance = rows;
-      if (tgl === getTodayWIB()) document.getElementById('k-hadir').textContent = hrCache.attendance.length;
+      if (tgl === getTodayWIB() && typeof window.hrDashOnDataLoaded !== 'function') {
+        var kHadirEl = document.getElementById('k-hadir');
+        if (kHadirEl) kHadirEl.textContent = hrCache.attendance.length;
+      }
       renderAttendanceTable();
     });
 }
@@ -554,7 +583,7 @@ function saveManualAttModal(ev) {
   sb.from('hris_attendance').insert(rows).then(function(r) {
     btn.disabled = false; btn.textContent = 'Simpan Presensi';
     if (r.error) showToast('Gagal: ' + r.error.message, true);
-    else { closeModal(); loadAttendance(); showToast('Presensi manual disimpan'); }
+    else { closeModal(); loadAttendance(); if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(true); showToast('Presensi manual disimpan'); }
   });
 }
 
@@ -602,15 +631,21 @@ function saveAttModal(ev, id, tgl) {
     keterangan: document.getElementById('ma-ket').value.trim()
   }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) showToast('Gagal: ' + r.error.message, true);
-    else { closeModal(); loadAttendance(); showToast('Presensi dikoreksi'); }
+    else { closeModal(); loadAttendance(); if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(true); showToast('Presensi dikoreksi'); }
   });
 }
 
 function deleteAttendance(id) {
-  if (!confirm('Hapus permanen data presensi ini?')) return;
-  sb.from('hris_attendance').delete().eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
-    if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-    else { loadAttendance(); showToast('Catatan presensi dihapus'); }
+  hrConfirmAction({
+    title: 'Hapus Catatan Presensi',
+    message: 'Hapus permanen data presensi ini? Tindakan ini tidak dapat dibatalkan.',
+    confirmText: 'Ya, Hapus',
+    danger: true
+  }, function() {
+    sb.from('hris_attendance').delete().eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
+      else { loadAttendance(); if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(true); showToast('Catatan presensi dihapus'); }
+    });
   });
 }
 
@@ -1420,7 +1455,8 @@ function printMonthlyMatrix(paperSize, printMode) {
 function renderRequests() {
   var mode = document.getElementById('filter-req').value;
   var pendingCount = hrCache.requests.filter(function(x) { return x.status === 'PENDING'; }).length;
-  document.getElementById('k-req').textContent = pendingCount;
+  var kReqEl = document.getElementById('k-req');
+  if (kReqEl) kReqEl.textContent = pendingCount;
   var nb = document.getElementById('nav-req-badge');
   nb.textContent = pendingCount; nb.classList.toggle('hidden', pendingCount === 0);
 
@@ -1445,32 +1481,45 @@ function renderRequests() {
 }
 
 function decideReq(id, decision) {
-  if (!confirm('Yakin ' + decision + ' pengajuan ini?')) return;
-  var reqObj = hrCache.requests.find(function(x) { return x.id === id; });
-  var reqTarget = reqObj
-    ? (((reqObj.hris_employees && reqObj.hris_employees.nama_lengkap) || 'Karyawan') + ' (' + (reqObj.jenis || 'PENGAJUAN') + ')')
-    : id;
-  sb.rpc('hris_hr_decide_request', { p_req_id: id, p_decision: decision }).then(function(res) {
-    if (res.error || !res.data || !res.data.ok) showToast(res.data ? res.data.message : 'Gagal memproses.', true);
-    else {
-      if (typeof window.hrLogAudit === 'function') {
-        window.hrLogAudit('PENGAJUAN', decision === 'DISETUJUI' ? 'APPROVE_REQUEST' : 'REJECT_REQUEST', reqTarget, {
-          request_id: id,
-          decision: decision,
-          tanggal: reqObj ? reqObj.tanggal_mulai : null
-        });
+  var isReject = decision === 'DITOLAK';
+  hrConfirmAction({
+    title: isReject ? 'Tolak Pengajuan' : 'Setujui Pengajuan',
+    message: 'Yakin ' + decision + ' pengajuan ini?',
+    confirmText: isReject ? 'Ya, Tolak' : 'Ya, Setujui',
+    danger: isReject
+  }, function() {
+    var reqObj = hrCache.requests.find(function(x) { return x.id === id; });
+    var reqTarget = reqObj
+      ? (((reqObj.hris_employees && reqObj.hris_employees.nama_lengkap) || 'Karyawan') + ' (' + (reqObj.jenis || 'PENGAJUAN') + ')')
+      : id;
+    sb.rpc('hris_hr_decide_request', { p_req_id: id, p_decision: decision }).then(function(res) {
+      if (res.error || !res.data || !res.data.ok) showToast(res.data ? res.data.message : 'Gagal memproses.', true);
+      else {
+        if (typeof window.hrLogAudit === 'function') {
+          window.hrLogAudit('PENGAJUAN', decision === 'DISETUJUI' ? 'APPROVE_REQUEST' : 'REJECT_REQUEST', reqTarget, {
+            request_id: id,
+            decision: decision,
+            tanggal: reqObj ? reqObj.tanggal_mulai : null
+          });
+        }
+        loadHrData();
+        showToast('Pengajuan ' + decision.toLowerCase());
       }
-      loadHrData();
-      showToast('Pengajuan ' + decision.toLowerCase());
-    }
+    });
   });
 }
 
 function deleteRequest(id) {
-  if (!confirm('Hapus permanen data pengajuan ini?')) return;
-  sb.from('hris_requests').delete().eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
-    if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-    else { loadHrData(); showToast('Pengajuan dihapus'); }
+  hrConfirmAction({
+    title: 'Hapus Pengajuan',
+    message: 'Hapus permanen data pengajuan ini?',
+    confirmText: 'Ya, Hapus',
+    danger: true
+  }, function() {
+    sb.from('hris_requests').delete().eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
+      else { loadHrData(); showToast('Pengajuan dihapus'); }
+    });
   });
 }
 
@@ -1500,8 +1549,10 @@ function renderBpjs() {
       '<td class="py-3 px-4 text-xs">' + (b.jumlah_tanggungan || 0) + ' org</td>' +
       '<td class="py-3 px-4 text-right"><button onclick="openBpjsModal(\'' + b.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Update</button></td></tr>';
   });
-  document.getElementById('k-bpjs').textContent = alertCount;
-  document.getElementById('dash-bpjs-body').innerHTML = dashHtml || '<tr><td colspan="5" class="py-6 px-4 text-emerald-600 dark:text-emerald-400 font-medium">Semua BPJS aman.</td></tr>';
+  var kBpjsEl = document.getElementById('k-bpjs');
+  if (kBpjsEl) kBpjsEl.textContent = alertCount;
+  var dashBpjsEl = document.getElementById('dash-bpjs-body');
+  if (dashBpjsEl) dashBpjsEl.innerHTML = dashHtml || '<tr><td colspan="5" class="py-6 px-4 text-emerald-600 dark:text-emerald-400 font-medium">Semua BPJS aman.</td></tr>';
   document.getElementById('bpjs-body').innerHTML = bodyHtml || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada data BPJS sesuai filter.</td></tr>';
 }
 
@@ -1986,28 +2037,34 @@ function toggleEmployeeActiveStatus(id, activate) {
   var msg = activate
     ? ('Aktifkan kembali "' + nm + '"?')
     : ('Nonaktifkan "' + nm + '"?\nData presensi & riwayat evaluasi tetap tersimpan aman (tidak dihapus permanen).');
-  if (!confirm(msg)) return;
-  var payload = activate
-    ? { status_kerja: 'AKTIF', tanggal_keluar: null }
-    : { status_kerja: 'NONAKTIF', tanggal_keluar: getTodayWIB() };
-  sb.from('hris_employees').update(payload).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
-    if (r.error) { showToast(r.error.message, true); return; }
-    empSelectedIds.delete(id);
-    if (typeof window.hrLogAudit === 'function') {
-      window.hrLogAudit('KARYAWAN', activate ? 'ACTIVATE_EMP' : 'DEACTIVATE_EMP', nm, { employee_id: id, status_kerja: payload.status_kerja });
-    }
-    function done(toastMsg) {
-      closeModal();
-      loadHrData();
-      showToast(toastMsg);
-    }
-    if (!activate && hasFeature('people_bpjs')) {
-      sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).eq('employee_id', id).eq('company_id', activeCompany.id).then(function() {
-        done(nm + ' dinonaktifkan & status BPJS ditandai perlu nonaktif');
-      });
-    } else {
-      done(activate ? (nm + ' diaktifkan kembali') : (nm + ' dinonaktifkan'));
-    }
+  hrConfirmAction({
+    title: activate ? 'Aktifkan Karyawan' : 'Nonaktifkan Karyawan',
+    message: msg,
+    confirmText: activate ? 'Ya, Aktifkan' : 'Ya, Nonaktifkan',
+    danger: !activate
+  }, function() {
+    var payload = activate
+      ? { status_kerja: 'AKTIF', tanggal_keluar: null }
+      : { status_kerja: 'NONAKTIF', tanggal_keluar: getTodayWIB() };
+    sb.from('hris_employees').update(payload).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) { showToast(r.error.message, true); return; }
+      empSelectedIds.delete(id);
+      if (typeof window.hrLogAudit === 'function') {
+        window.hrLogAudit('KARYAWAN', activate ? 'ACTIVATE_EMP' : 'DEACTIVATE_EMP', nm, { employee_id: id, status_kerja: payload.status_kerja });
+      }
+      function done(toastMsg) {
+        closeModal();
+        loadHrData();
+        showToast(toastMsg);
+      }
+      if (!activate && hasFeature('people_bpjs')) {
+        sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).eq('employee_id', id).eq('company_id', activeCompany.id).then(function() {
+          done(nm + ' dinonaktifkan & status BPJS ditandai perlu nonaktif');
+        });
+      } else {
+        done(activate ? (nm + ' diaktifkan kembali') : (nm + ' dinonaktifkan'));
+      }
+    });
   });
 }
 
@@ -2174,41 +2231,59 @@ function bulkDeactivateEmployees() {
   if (typeof window.hrCanAction === 'function' && !window.hrCanAction('deactivate_emp')) { showToast('Anda tidak memiliki izin menonaktifkan karyawan.', true); return; }
   var ids = Array.from(empSelectedIds);
   if (!ids.length) return;
-  if (!confirm('Nonaktifkan ' + ids.length + ' karyawan terpilih?\nData presensi & riwayat evaluasi mereka tetap tersimpan aman (tidak dihapus permanen).')) return;
-  var cid = activeCompany.id;
-  sb.from('hris_employees').update({ status_kerja: 'NONAKTIF', tanggal_keluar: getTodayWIB() }).in('id', ids).eq('company_id', cid).then(function(r) {
-    if (r.error) { showToast(r.error.message, true); return; }
-    if (typeof window.hrLogAudit === 'function') {
-      window.hrLogAudit('KARYAWAN', 'BULK_DEACTIVATE', ids.length + ' karyawan', { count: ids.length });
-    }
-    function done() {
-      clearEmpSelection();
-      loadHrData();
-      showToast(ids.length + ' karyawan berhasil dinonaktifkan');
-    }
-    if (hasFeature('people_bpjs')) {
-      sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).in('employee_id', ids).eq('company_id', cid).then(done);
-    } else {
-      done();
-    }
+  hrConfirmAction({
+    title: 'Nonaktifkan Massal Karyawan',
+    message: 'Nonaktifkan ' + ids.length + ' karyawan terpilih?\nData presensi & riwayat evaluasi mereka tetap tersimpan aman (tidak dihapus permanen).',
+    confirmText: 'Ya, Nonaktifkan',
+    danger: true
+  }, function() {
+    var cid = activeCompany.id;
+    sb.from('hris_employees').update({ status_kerja: 'NONAKTIF', tanggal_keluar: getTodayWIB() }).in('id', ids).eq('company_id', cid).then(function(r) {
+      if (r.error) { showToast(r.error.message, true); return; }
+      if (typeof window.hrLogAudit === 'function') {
+        window.hrLogAudit('KARYAWAN', 'BULK_DEACTIVATE', ids.length + ' karyawan', { count: ids.length });
+      }
+      function done() {
+        clearEmpSelection();
+        loadHrData();
+        showToast(ids.length + ' karyawan berhasil dinonaktifkan');
+      }
+      if (hasFeature('people_bpjs')) {
+        sb.from('hris_bpjs').update({ status_jkn: 'PERLU_NONAKTIF', status_kpj: 'PERLU_NONAKTIF' }).in('employee_id', ids).eq('company_id', cid).then(done);
+      } else {
+        done();
+      }
+    });
   });
 }
 
 function resetEmpFace(id) {
-  if (!confirm('Hapus data wajah tersimpan agar terekam ulang saat selfie berikutnya?')) return;
-  sb.from('hris_employees').update({ face_descriptor: null }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
-    if (r.error) showToast(r.error.message, true);
-    else { closeModal(); loadHrData(); showToast('Data wajah berhasil direset'); }
+  hrConfirmAction({
+    title: 'Reset Data Wajah',
+    message: 'Hapus data wajah tersimpan agar terekam ulang saat selfie berikutnya?',
+    confirmText: 'Ya, Reset Wajah',
+    danger: true
+  }, function() {
+    sb.from('hris_employees').update({ face_descriptor: null }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) showToast(r.error.message, true);
+      else { closeModal(); loadHrData(); showToast('Data wajah berhasil direset'); }
+    });
   });
 }
 
 function resetEmpPin(id, nik) {
   var clean = String(nik || '').replace(/\D/g, '');
   var newPin = clean.length >= 6 ? clean.slice(-6) : '123456';
-  if (!confirm('Reset PIN karyawan ini kembali ke: ' + newPin + '?')) return;
-  sb.from('hris_employees').update({ pin: newPin, pin_code: newPin }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
-    if (r.error) showToast(r.error.message, true);
-    else { closeModal(); loadHrData(); showToast('PIN direset ke ' + newPin); }
+  hrConfirmAction({
+    title: 'Reset PIN Karyawan',
+    message: 'Reset PIN karyawan ini kembali ke: ' + newPin + '?',
+    confirmText: 'Ya, Reset PIN',
+    danger: false
+  }, function() {
+    sb.from('hris_employees').update({ pin: newPin, pin_code: newPin }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+      if (r.error) showToast(r.error.message, true);
+      else { closeModal(); loadHrData(); showToast('PIN direset ke ' + newPin); }
+    });
   });
 }
 
@@ -2216,23 +2291,29 @@ function deleteEmployee(id) {
   if (typeof window.hrCanAction === 'function' && !window.hrCanAction('deactivate_emp')) { showToast('Anda tidak memiliki izin menghapus karyawan.', true); return; }
   var e = hrCache.employees.find(function(x) { return x.id === id; });
   var nm = e ? e.nama_lengkap : 'karyawan ini';
-  if (!confirm('Hapus permanen "' + nm + '" beserta seluruh riwayat presensi & BPJS-nya? (Gunakan "Nonaktifkan" jika ingin mempertahankan riwayat)')) return;
-  var cid = activeCompany.id;
-  Promise.all([
-    sb.from('hris_attendance').delete().eq('employee_id', id).eq('company_id', cid),
-    sb.from('hris_requests').delete().eq('employee_id', id).eq('company_id', cid),
-    sb.from('hris_bpjs').delete().eq('employee_id', id).eq('company_id', cid)
-  ]).then(function() {
-    return sb.from('hris_employees').delete().eq('id', id).eq('company_id', cid);
-  }).then(function(r) {
-    if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-    else {
-      if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'DELETE_EMP_PERMANENT', nm, { employee_id: id });
-      empSelectedIds.delete(id);
-      closeModal();
-      loadHrData();
-      showToast('Karyawan dihapus permanen');
-    }
+  hrConfirmAction({
+    title: 'Hapus Permanen Karyawan',
+    message: 'Hapus permanen "' + nm + '" beserta seluruh riwayat presensi & BPJS-nya?\n(Gunakan "Nonaktifkan" jika ingin mempertahankan riwayat)',
+    confirmText: 'Ya, Hapus Permanen',
+    danger: true
+  }, function() {
+    var cid = activeCompany.id;
+    Promise.all([
+      sb.from('hris_attendance').delete().eq('employee_id', id).eq('company_id', cid),
+      sb.from('hris_requests').delete().eq('employee_id', id).eq('company_id', cid),
+      sb.from('hris_bpjs').delete().eq('employee_id', id).eq('company_id', cid)
+    ]).then(function() {
+      return sb.from('hris_employees').delete().eq('id', id).eq('company_id', cid);
+    }).then(function(r) {
+      if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
+      else {
+        if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'DELETE_EMP_PERMANENT', nm, { employee_id: id });
+        empSelectedIds.delete(id);
+        closeModal();
+        loadHrData();
+        showToast('Karyawan dihapus permanen');
+      }
+    });
   });
 }
 
@@ -2414,16 +2495,22 @@ function saveLocModal(ev, id) {
 
 function deleteLocation(id) {
   var l = hrCache.locations.find(function(x) { return x.id === id; });
-  if (!confirm('Hapus lokasi "' + (l ? l.nama_lokasi : 'ini') + '"?')) return;
-  var cid = activeCompany.id;
-  Promise.all([
-    sb.from('hris_employees').update({ location_id: null }).eq('location_id', id).eq('company_id', cid),
-    sb.from('hris_attendance').update({ location_id: null }).eq('location_id', id).eq('company_id', cid)
-  ]).then(function() {
-    return sb.from('hris_locations').delete().eq('id', id).eq('company_id', cid);
-  }).then(function(r) {
-    if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-    else { loadHrData(); showToast('Lokasi dihapus'); }
+  hrConfirmAction({
+    title: 'Hapus Lokasi Penempatan',
+    message: 'Hapus lokasi "' + (l ? l.nama_lokasi : 'ini') + '"?\nKaryawan di lokasi ini akan dilepas dari penempatan tersebut.',
+    confirmText: 'Ya, Hapus Lokasi',
+    danger: true
+  }, function() {
+    var cid = activeCompany.id;
+    Promise.all([
+      sb.from('hris_employees').update({ location_id: null }).eq('location_id', id).eq('company_id', cid),
+      sb.from('hris_attendance').update({ location_id: null }).eq('location_id', id).eq('company_id', cid)
+    ]).then(function() {
+      return sb.from('hris_locations').delete().eq('id', id).eq('company_id', cid);
+    }).then(function(r) {
+      if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
+      else { loadHrData(); showToast('Lokasi dihapus'); }
+    });
   });
 }
 
