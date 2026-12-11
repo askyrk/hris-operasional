@@ -57,6 +57,25 @@
     .dark table thead tr { border-color: rgba(51, 65, 85, 0.85); }
     .dark table tbody tr { border-color: rgba(30, 41, 59, 0.9); }
 
+    /* Sticky Table Header (Solid Background, Light & Dark Mode) */
+    .hr-table-scroll {
+      max-height: 68vh;
+      overflow: auto;
+    }
+    .hr-table-sticky thead {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .hr-table-sticky thead th {
+      background-color: #F7F9FC;
+      box-shadow: inset 0 -1px 0 0 #E2E8F0;
+    }
+    .dark .hr-table-sticky thead th {
+      background-color: #1E293B;
+      box-shadow: inset 0 -1px 0 0 #334155;
+    }
+
     /* Desktop Collapsible Sidebar (mobile tetap drawer penuh) */
     @media (min-width: 1024px) {
       #sidebar {
@@ -557,14 +576,15 @@
             </div>
 
             <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-              <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center gap-3">
-                <div class="relative flex-1">
-                  <input id="search-pres" oninput="renderAttendanceTable()" type="text" placeholder="Cari nama karyawan atau NIK..." class="w-full px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />
+              <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+                <div class="relative flex-1 min-w-0">
+                  <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
+                  <input id="search-pres" oninput="renderAttendanceTable()" type="text" placeholder="Cari nama karyawan atau NIK..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#1D5BD6]" />
                 </div>
-                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                  <input id="filter-date" onchange="loadAttendance()" type="date" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
-                  <select id="filter-pres-loc" onchange="renderAttendanceTable()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Lokasi</option></select>
-                  <select id="filter-pres-anomali" onchange="renderAttendanceTable()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <div class="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2.5 shrink-0">
+                  <input id="filter-date" onchange="loadAttendance()" type="date" class="h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]" />
+                  <select id="filter-pres-loc" onchange="renderAttendanceTable()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
+                  <select id="filter-pres-anomali" onchange="renderAttendanceTable()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
                     <option value="ALL">Semua Kondisi</option>
                     <option value="LUPA_PULANG">Lupa Pulang</option>
                     <option value="FACE_WARN">Wajah Bermasalah</option>
@@ -573,19 +593,19 @@
                   </select>
                 </div>
               </div>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <div class="hr-table-scroll">
+                <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                  <thead class="sticky top-0 z-10">
+                    <tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                       <th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">Lokasi Aktual</th><th class="py-3.5 px-4">Masuk</th><th class="py-3.5 px-4">Pulang</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4">Verifikasi Wajah</th><th class="py-3.5 px-4">Keterangan</th><th class="py-3.5 px-4">Foto</th><th class="py-3.5 px-4 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody id="absen-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
                 </table>
               </div>
-              <div class="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 bg-[#F7F9FC] dark:bg-slate-900">
-                <span id="table-count-info">Menampilkan 0 catatan presensi</span>
-                <span id="active-date-badge" class="font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-300">-</span>
+              <div class="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 bg-[#F7F9FC] dark:bg-slate-900">
+                <span id="table-count-info" class="tabular-nums">Menampilkan 0 catatan presensi</span>
+                <span id="active-date-badge" class="font-mono tabular-nums text-[11px] font-semibold text-slate-600 dark:text-slate-300">-</span>
               </div>
             </div>
 
@@ -596,7 +616,7 @@
                 <div>
                   <div class="flex items-center gap-2">
                     <h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Belum Presensi (<span id="belum-date-zero">-</span>)</h3>
-                    <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">0 orang</span>
+                    <span class="px-2.5 py-0.5 text-[11px] font-bold font-mono tabular-nums rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">0 orang</span>
                   </div>
                   <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Semua karyawan aktif pada filter ini sudah tercatat presensinya.</p>
                 </div>
@@ -609,16 +629,16 @@
                     <div>
                       <div class="flex items-center gap-2">
                         <h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Belum Presensi (<span id="belum-date-active">-</span>)</h3>
-                        <span id="belum-count-badge" class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">0 orang</span>
+                        <span id="belum-count-badge" class="px-2.5 py-0.5 text-[11px] font-bold font-mono tabular-nums rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">0 orang</span>
                       </div>
                       <p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Karyawan berikut belum tercatat presensinya pada tanggal ini.</p>
                     </div>
                   </div>
                   <button onclick="document.getElementById('missing-wrap').classList.toggle('hidden')" class="self-start sm:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Tampilkan / Sembunyikan</button>
                 </div>
-                <div id="missing-wrap" class="overflow-x-auto bg-white dark:bg-slate-900">
-                  <table class="w-full text-left text-sm">
-                    <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3 px-4">Nama Karyawan</th><th class="py-3 px-4">Jabatan</th><th class="py-3 px-4">Penempatan Utama</th><th class="py-3 px-4">No. HP</th><th class="py-3 px-4 text-right">Aksi Cepat</th></tr></thead>
+                <div id="missing-wrap" class="hr-table-scroll bg-white dark:bg-slate-900">
+                  <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                    <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3 px-4">Nama Karyawan</th><th class="py-3 px-4">Jabatan</th><th class="py-3 px-4">Penempatan Utama</th><th class="py-3 px-4">No. HP</th><th class="py-3 px-4 text-right">Aksi Cepat</th></tr></thead>
                     <tbody id="missing-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
                   </table>
                 </div>
@@ -629,14 +649,14 @@
           <!-- SUB-TAB: REKAP BULANAN -->
           <div id="pres-bulanan" class="hidden">
             <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-              <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2.5">
-                <input type="month" id="filter-month" onchange="loadMonthlyRecap()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
-                <select id="filter-recap-loc" onchange="renderMonthlyRecap()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Lokasi</option></select>
-                <button onclick="loadMonthlyRecap()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Muat Rekap</button>
+              <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-wrap items-center gap-2.5">
+                <input type="month" id="filter-month" onchange="loadMonthlyRecap()" class="h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]" />
+                <select id="filter-recap-loc" onchange="renderMonthlyRecap()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
+                <button onclick="loadMonthlyRecap()" class="h-10 px-4 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Muat Rekap</button>
               </div>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-sm">
-                  <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama Karyawan</th><th class="py-3.5 px-4">Lokasi Utama</th><th class="py-3.5 px-4">Hadir</th><th class="py-3.5 px-4">Dinas Luar</th><th class="py-3.5 px-4">Izin</th><th class="py-3.5 px-4">Cuti</th><th class="py-3.5 px-4">Sakit</th><th class="py-3.5 px-4">Lupa Pulang</th><th class="py-3.5 px-4">Total Masuk</th></tr></thead>
+              <div class="hr-table-scroll">
+                <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                  <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama Karyawan</th><th class="py-3.5 px-4">Lokasi Utama</th><th class="py-3.5 px-4 text-right">Hadir</th><th class="py-3.5 px-4 text-right">Dinas Luar</th><th class="py-3.5 px-4 text-right">Izin</th><th class="py-3.5 px-4 text-right">Cuti</th><th class="py-3.5 px-4 text-right">Sakit</th><th class="py-3.5 px-4 text-right">Lupa Pulang</th><th class="py-3.5 px-4 text-right">Total Masuk</th></tr></thead>
                   <tbody id="recap-body" class="divide-y divide-slate-100 dark:divide-slate-800"><tr><td colspan="10" class="py-6 px-4 text-slate-500">Pilih bulan untuk melihat rekap.</td></tr></tbody>
                 </table>
               </div>
@@ -651,15 +671,17 @@
               <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"><span class="font-mono text-[#0D9488]">03</span><span>/</span><span>Persetujuan</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Pengajuan & Izin</h2>
             </div>
-            <select id="filter-req" onchange="renderRequests()" class="self-start sm:self-auto px-3.5 py-2 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-              <option value="PENDING">Menunggu Persetujuan</option>
-              <option value="ALL">Semua Riwayat</option>
-            </select>
+            <div class="flex items-center gap-2.5 self-start sm:self-auto">
+              <select id="filter-req" onchange="renderRequests()" class="h-10 px-3.5 text-sm font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
+                <option value="PENDING">Menunggu Persetujuan</option>
+                <option value="ALL">Semua Riwayat</option>
+              </select>
+            </div>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-sm">
-                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">Jenis</th><th class="py-3.5 px-4">Tanggal</th><th class="py-3.5 px-4">Jam</th><th class="py-3.5 px-4">Alasan</th><th class="py-3.5 px-4">Bukti</th><th class="py-3.5 px-4 text-right">Status / Aksi</th></tr></thead>
+            <div class="hr-table-scroll">
+              <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">Jenis</th><th class="py-3.5 px-4">Tanggal</th><th class="py-3.5 px-4">Jam</th><th class="py-3.5 px-4">Alasan</th><th class="py-3.5 px-4">Bukti</th><th class="py-3.5 px-4 text-right">Status / Aksi</th></tr></thead>
                 <tbody id="req-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
               </table>
             </div>
@@ -676,15 +698,15 @@
             <button data-rbac-action="export_sensitive" onclick="exportBpjsCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV BPJS</button>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2.5">
-              <select id="filter-bpjs-mode" onchange="renderBpjs()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <select id="filter-bpjs-mode" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
                 <option value="ALL">Semua Karyawan</option><option value="ALERT">Perlu Tindakan Saja</option><option value="AKTIF">Aktif Semua</option>
               </select>
-              <select id="filter-bpjs-loc" onchange="renderBpjs()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Lokasi</option></select>
+              <select id="filter-bpjs-loc" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
             </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-sm">
-                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">NIK / No. KK</th><th class="py-3.5 px-4">Status Kerja</th><th class="py-3.5 px-4">JKN (Kesehatan)</th><th class="py-3.5 px-4">KPJ (Ketenagakerjaan)</th><th class="py-3.5 px-4">Tanggungan</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
+            <div class="hr-table-scroll">
+              <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">Karyawan</th><th class="py-3.5 px-4">NIK / No. KK</th><th class="py-3.5 px-4">Status Kerja</th><th class="py-3.5 px-4">JKN (Kesehatan)</th><th class="py-3.5 px-4">KPJ (Ketenagakerjaan)</th><th class="py-3.5 px-4">Tanggungan</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
                 <tbody id="bpjs-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
               </table>
             </div>
@@ -719,21 +741,26 @@
           </datalist>
 
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2.5">
-              <input id="search-emp" oninput="renderEmployees()" placeholder="Cari nama, NIK, atau HP..." class="flex-1 min-w-[200px] px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />
-              <select id="filter-emp-status" onchange="renderEmployees()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-[#0F2942] dark:text-slate-100">
-                <option value="AKTIF" selected>Status: Aktif</option>
-                <option value="NONAKTIF">Status: Non-Aktif / Resign</option>
-                <option value="ALL">Semua Status</option>
-              </select>
-              <select id="filter-emp-loc" onchange="renderEmployees()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Lokasi</option></select>
-              <select id="filter-emp-pattern" onchange="renderEmployees()" class="px-3.5 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><option value="">Semua Pola Kerja</option><option value="5_HARI">5 Hari Kerja</option><option value="6_HARI">6 Hari Kerja</option><option value="SHIFT">Shift / Security</option></select>
+            <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+              <div class="relative flex-1 min-w-0">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
+                <input id="search-emp" oninput="renderEmployees()" placeholder="Cari nama, NIK, atau HP..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#1D5BD6]" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2.5 shrink-0">
+                <select id="filter-emp-status" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">
+                  <option value="AKTIF" selected>Status: Aktif</option>
+                  <option value="NONAKTIF">Status: Non-Aktif / Resign</option>
+                  <option value="ALL">Semua Status</option>
+                </select>
+                <select id="filter-emp-loc" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Lokasi</option></select>
+                <select id="filter-emp-pattern" onchange="renderEmployees()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]"><option value="">Semua Pola Kerja</option><option value="5_HARI">5 Hari Kerja</option><option value="6_HARI">6 Hari Kerja</option><option value="SHIFT">Shift / Security</option></select>
+              </div>
             </div>
 
             <!-- BULK ACTION BAR (tampil otomatis saat >= 1 karyawan dipilih) -->
             <div id="emp-bulk-bar" class="hidden px-4 py-3 bg-blue-50/90 dark:bg-blue-950/35 border-b border-blue-200 dark:border-blue-800/60 flex flex-wrap items-center justify-between gap-2.5">
               <div class="flex items-center gap-2.5 text-xs font-bold text-[#0F2942] dark:text-blue-100">
-                <span><span id="emp-bulk-count" class="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-[#1D5BD6] text-white font-mono text-[11px]">0</span> karyawan dipilih</span>
+                <span><span id="emp-bulk-count" class="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-[#1D5BD6] text-white font-mono tabular-nums text-[11px]">0</span> karyawan dipilih</span>
                 <button type="button" onclick="clearEmpSelection()" class="text-[#1D5BD6] dark:text-blue-300 underline font-semibold hover:opacity-80">Batal Pilih</button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -744,9 +771,9 @@
               </div>
             </div>
 
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-sm">
-                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 pl-4 pr-2 w-10"><input type="checkbox" id="emp-select-all" onchange="toggleSelectAllVisibleEmployees(this.checked)" title="Pilih semua yang tampil" class="rounded border-slate-300 cursor-pointer" /></th><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama &amp; Jabatan</th><th class="py-3.5 px-4">Penempatan</th><th class="py-3.5 px-4">No. HP</th><th class="py-3.5 px-4">Bank / Rekening</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
+            <div class="hr-table-scroll">
+              <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 pl-4 pr-2 w-10"><input type="checkbox" id="emp-select-all" onchange="toggleSelectAllVisibleEmployees(this.checked)" title="Pilih semua yang tampil" class="rounded border-slate-300 cursor-pointer" /></th><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama &amp; Jabatan</th><th class="py-3.5 px-4">Penempatan</th><th class="py-3.5 px-4">No. HP</th><th class="py-3.5 px-4">Bank / Rekening</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
                 <tbody id="emp-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
               </table>
             </div>
@@ -765,16 +792,16 @@
               <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kode Lokasi (CSV)</label><input id="l-kode" placeholder="MJK-01" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nama Lokasi</label><input id="l-nama" placeholder="Nama Kantor / Site" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
               <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kota</label><input id="l-kota" placeholder="Nama Kota" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Latitude</label><input id="l-lat" type="number" step="any" placeholder="-7.4726" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Longitude</label><input id="l-lng" type="number" step="any" placeholder="112.4341" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Radius (Meter)</label><input id="l-rad" type="number" value="100" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono" /></div>
+              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Latitude</label><input id="l-lat" type="number" step="any" placeholder="-7.4726" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
+              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Longitude</label><input id="l-lng" type="number" step="any" placeholder="112.4341" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
+              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Radius (Meter)</label><input id="l-rad" type="number" value="100" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
               <div class="sm:col-span-2 lg:col-span-3 flex justify-end pt-1"><button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Lokasi</button></div>
             </form>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-sm">
-                <thead><tr class="border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">Kode</th><th class="py-3.5 px-4">Nama Lokasi</th><th class="py-3.5 px-4">Kota</th><th class="py-3.5 px-4">Koordinat</th><th class="py-3.5 px-4">Radius</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
+            <div class="hr-table-scroll">
+              <table class="hr-table-sticky w-full text-left border-collapse text-sm">
+                <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">Kode</th><th class="py-3.5 px-4">Nama Lokasi</th><th class="py-3.5 px-4">Kota</th><th class="py-3.5 px-4">Koordinat</th><th class="py-3.5 px-4">Radius</th><th class="py-3.5 px-4 text-right">Aksi</th></tr></thead>
                 <tbody id="loc-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
               </table>
             </div>
@@ -791,6 +818,53 @@
   <!-- MODAL UNIVERSAL (SOLID, TANPA BLUR) -->
   <div id="modal-bg" onclick="if(event.target===this) closeModal()" class="fixed inset-0 z-50 bg-[#0F2942]/55 hidden items-center justify-center p-4">
     <div id="modal-body" class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow p-5"></div>
+  </div>
+
+  <!-- GLOBAL SLIDE-OVER DRAWER (SOLID, TANPA BLUR) -->
+  <div id="hr-drawer-backdrop" class="fixed inset-0 z-[65] bg-[#0F2942]/55 hidden transition-opacity duration-200" aria-hidden="true"></div>
+  <aside id="hr-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="hr-drawer-title" class="fixed top-0 right-0 bottom-0 z-[66] w-full max-w-xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl hidden flex-col transform translate-x-full transition-transform duration-200">
+    <div id="hr-drawer-header" class="shrink-0 sticky top-0 z-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-4 flex items-start justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <div id="hr-drawer-badge-wrap" class="hidden mb-1.5 flex items-center gap-2 flex-wrap"></div>
+        <h3 id="hr-drawer-title" class="text-base sm:text-lg font-extrabold tracking-tight text-[#0F2942] dark:text-white leading-snug truncate">Detail</h3>
+        <p id="hr-drawer-subtitle" class="hidden text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate"></p>
+      </div>
+      <button type="button" id="hr-drawer-close-btn" onclick="window.hrDrawer && window.hrDrawer.close()" aria-label="Tutup panel detail" class="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-[#0F2942] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-colors shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="hr-drawer-body" class="flex-1 overflow-y-auto px-5 py-5 space-y-5 text-sm text-[#0F2942] dark:text-slate-100"></div>
+    <div id="hr-drawer-footer" class="hidden shrink-0 sticky bottom-0 z-10 bg-[#F7F9FC] dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 px-5 py-3.5 flex items-center justify-end gap-2.5 flex-wrap"></div>
+  </aside>
+
+  <!-- GLOBAL PHOTO LIGHTBOX (SOLID, TANPA BLUR) -->
+  <div id="hr-lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Pratinjau Foto" class="fixed inset-0 z-[85] bg-[#0F2942]/85 hidden flex-col">
+    <div class="shrink-0 bg-[#0F2942] dark:bg-slate-950 border-b border-slate-700/80 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p id="hr-lightbox-caption" class="text-xs sm:text-sm font-bold text-white truncate">Pratinjau Foto</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <a id="hr-lightbox-open" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition-colors">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+          <span class="hidden sm:inline">Buka Tab Baru</span>
+        </a>
+        <button id="hr-lightbox-download" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <span class="hidden sm:inline">Unduh Foto</span>
+        </button>
+        <button type="button" onclick="window.hrClosePhotoPreview && window.hrClosePhotoPreview()" aria-label="Tutup pratinjau foto" class="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700 transition-colors">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="hr-lightbox-stage" class="flex-1 flex items-center justify-center p-4 sm:p-6 overflow-auto">
+      <img id="hr-lightbox-img" src="" alt="Pratinjau Foto" class="max-w-full max-h-[82vh] rounded-xl border border-slate-700 bg-slate-950 object-contain shadow-2xl" />
+      <div id="hr-lightbox-error" class="hidden max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-6 text-center shadow-xl">
+        <p class="text-sm font-bold text-[#0F2942] dark:text-white">Gambar tidak dapat dimuat langsung</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Tautan foto dari penyimpanan eksternal mungkin memerlukan pembukaan langsung di tab baru.</p>
+        <a id="hr-lightbox-error-link" href="#" target="_blank" rel="noopener noreferrer" class="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white">Buka Foto di Tab Baru ↗</a>
+      </div>
+    </div>
   </div>
 
   <!-- TOAST -->

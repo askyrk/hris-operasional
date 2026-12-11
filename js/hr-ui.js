@@ -725,7 +725,302 @@
   };
 
   // ===========================================================================
-  // 7. GLOBAL KEYBOARD SHORTCUTS & INITIALIZATION
+  // 7. GLOBAL SLIDE-OVER DRAWER: window.hrDrawer.open(...) / .close()
+  // ===========================================================================
+  var DRAWER_WIDTH_CLASSES = ['max-w-md', 'max-w-lg', 'max-w-xl', 'max-w-2xl', 'max-w-3xl'];
+  var drawerState = {
+    open: false,
+    closeTimer: null
+  };
+
+  function syncBodyScrollLock() {
+    var locked = drawerState.open || lightboxState.open;
+    document.body.style.overflow = locked ? 'hidden' : '';
+  }
+
+  function ensureDrawerBound() {
+    var bg = document.getElementById('hr-drawer-backdrop');
+    if (bg && bg.dataset.bound !== '1') {
+      bg.dataset.bound = '1';
+      bg.addEventListener('click', function() {
+        window.hrDrawer.close();
+      });
+    }
+  }
+
+  window.hrDrawer = {
+    isOpen: function() {
+      return !!drawerState.open;
+    },
+    open: function(opts) {
+      var cfg = opts || {};
+      var bg = document.getElementById('hr-drawer-backdrop');
+      var panel = document.getElementById('hr-drawer-panel');
+      var titleEl = document.getElementById('hr-drawer-title');
+      var subEl = document.getElementById('hr-drawer-subtitle');
+      var badgeWrap = document.getElementById('hr-drawer-badge-wrap');
+      var bodyEl = document.getElementById('hr-drawer-body');
+      var footerEl = document.getElementById('hr-drawer-footer');
+      if (!bg || !panel || !bodyEl) return;
+
+      ensureDrawerBound();
+      if (drawerState.closeTimer) {
+        clearTimeout(drawerState.closeTimer);
+        drawerState.closeTimer = null;
+      }
+
+      // Reset & apply widthClass
+      DRAWER_WIDTH_CLASSES.forEach(function(cls) { panel.classList.remove(cls); });
+      var wCls = String(cfg.widthClass || 'max-w-xl').trim();
+      wCls.split(/\s+/).forEach(function(c) { if (c) panel.classList.add(c); });
+
+      if (titleEl) titleEl.textContent = cfg.title || 'Detail';
+
+      if (subEl) {
+        if (cfg.subtitle) {
+          subEl.textContent = cfg.subtitle;
+          subEl.classList.remove('hidden');
+        } else {
+          subEl.textContent = '';
+          subEl.classList.add('hidden');
+        }
+      }
+
+      if (badgeWrap) {
+        if (cfg.badge) {
+          var badgeStr = String(cfg.badge);
+          badgeWrap.innerHTML = badgeStr.indexOf('<') !== -1
+            ? badgeStr
+            : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30">' + safeEsc(badgeStr) + '</span>';
+          badgeWrap.classList.remove('hidden');
+        } else {
+          badgeWrap.innerHTML = '';
+          badgeWrap.classList.add('hidden');
+        }
+      }
+
+      bodyEl.innerHTML = cfg.bodyHtml || '';
+      bodyEl.scrollTop = 0;
+
+      if (footerEl) {
+        if (cfg.footerHtml) {
+          footerEl.innerHTML = cfg.footerHtml;
+          footerEl.classList.remove('hidden');
+          footerEl.classList.add('flex');
+        } else {
+          footerEl.innerHTML = '';
+          footerEl.classList.add('hidden');
+          footerEl.classList.remove('flex');
+        }
+      }
+
+      drawerState.open = true;
+      bg.classList.remove('hidden');
+      panel.classList.remove('hidden');
+      panel.classList.add('flex');
+      syncBodyScrollLock();
+
+      requestAnimationFrame(function() {
+        panel.classList.remove('translate-x-full');
+        panel.classList.add('translate-x-0');
+      });
+    },
+    close: function() {
+      var bg = document.getElementById('hr-drawer-backdrop');
+      var panel = document.getElementById('hr-drawer-panel');
+      if (!bg || !panel) return;
+
+      drawerState.open = false;
+      panel.classList.remove('translate-x-0');
+      panel.classList.add('translate-x-full');
+      syncBodyScrollLock();
+
+      if (drawerState.closeTimer) clearTimeout(drawerState.closeTimer);
+      drawerState.closeTimer = setTimeout(function() {
+        if (!drawerState.open) {
+          bg.classList.add('hidden');
+          panel.classList.add('hidden');
+          panel.classList.remove('flex');
+        }
+      }, 200);
+    }
+  };
+
+  // ===========================================================================
+  // 8. GLOBAL PHOTO LIGHTBOX: window.hrPreviewPhoto(url, caption)
+  // ===========================================================================
+  var lightboxState = {
+    open: false,
+    url: '',
+    caption: ''
+  };
+
+  function resolvePreviewUrl(rawUrl) {
+    var u = String(rawUrl || '').trim();
+    if (!u) return '';
+    if (typeof window.hrisResolvePhotoUrl === 'function') {
+      var resolved = window.hrisResolvePhotoUrl(u);
+      if (resolved) return resolved;
+    }
+    return u;
+  }
+
+  function sanitizeFilename(name) {
+    var base = String(name || 'foto-hris').trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+    return (base || 'foto-hris') + '.jpg';
+  }
+
+  function triggerPhotoDownload(url, caption) {
+    if (!url) return;
+    var fname = sanitizeFilename(caption);
+    var isSameOrigin = url.charAt(0) === '/' || url.indexOf(window.location.origin) === 0;
+    if (isSameOrigin && typeof fetch === 'function') {
+      fetch(url)
+        .then(function(res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.blob();
+        })
+        .then(function(blob) {
+          var objUrl = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = objUrl;
+          a.download = fname;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function() {
+            if (a.parentNode) a.parentNode.removeChild(a);
+            URL.revokeObjectURL(objUrl);
+          }, 250);
+        })
+        .catch(function() {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        });
+      return;
+    }
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = fname;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(function() {
+      if (link.parentNode) link.parentNode.removeChild(link);
+    }, 150);
+  }
+
+  function ensureLightboxBound() {
+    var bg = document.getElementById('hr-lightbox-backdrop');
+    var stage = document.getElementById('hr-lightbox-stage');
+    var dlBtn = document.getElementById('hr-lightbox-download');
+    var imgEl = document.getElementById('hr-lightbox-img');
+    var errEl = document.getElementById('hr-lightbox-error');
+    if (bg && bg.dataset.bound !== '1') {
+      bg.dataset.bound = '1';
+      if (stage) {
+        stage.addEventListener('click', function(e) {
+          if (e.target === stage) window.hrClosePhotoPreview();
+        });
+      }
+      if (dlBtn) {
+        dlBtn.addEventListener('click', function() {
+          triggerPhotoDownload(lightboxState.url, lightboxState.caption);
+        });
+      }
+      if (imgEl) {
+        imgEl.addEventListener('error', function() {
+          if (!lightboxState.open) return;
+          imgEl.classList.add('hidden');
+          if (errEl) errEl.classList.remove('hidden');
+        });
+        imgEl.addEventListener('load', function() {
+          if (!lightboxState.open) return;
+          imgEl.classList.remove('hidden');
+          if (errEl) errEl.classList.add('hidden');
+        });
+      }
+    }
+  }
+
+  window.hrPreviewPhoto = function(url, caption) {
+    var resolved = resolvePreviewUrl(url);
+    if (!resolved) {
+      if (typeof window.hrToast === 'function') window.hrToast('Tautan foto tidak tersedia.', 'warning');
+      return;
+    }
+    var bg = document.getElementById('hr-lightbox-backdrop');
+    var imgEl = document.getElementById('hr-lightbox-img');
+    var capEl = document.getElementById('hr-lightbox-caption');
+    var openEl = document.getElementById('hr-lightbox-open');
+    var errEl = document.getElementById('hr-lightbox-error');
+    var errLink = document.getElementById('hr-lightbox-error-link');
+    if (!bg || !imgEl) {
+      window.open(resolved, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    ensureLightboxBound();
+    lightboxState.open = true;
+    lightboxState.url = resolved;
+    lightboxState.caption = caption || 'Pratinjau Foto';
+
+    if (capEl) capEl.textContent = lightboxState.caption;
+    if (openEl) openEl.href = resolved;
+    if (errLink) errLink.href = resolved;
+    if (errEl) errEl.classList.add('hidden');
+    imgEl.classList.remove('hidden');
+    imgEl.alt = lightboxState.caption;
+    imgEl.src = resolved;
+
+    bg.classList.remove('hidden');
+    bg.classList.add('flex');
+    syncBodyScrollLock();
+  };
+
+  window.hrClosePhotoPreview = function() {
+    var bg = document.getElementById('hr-lightbox-backdrop');
+    var imgEl = document.getElementById('hr-lightbox-img');
+    lightboxState.open = false;
+    if (bg) {
+      bg.classList.add('hidden');
+      bg.classList.remove('flex');
+    }
+    if (imgEl) imgEl.src = '';
+    syncBodyScrollLock();
+  };
+
+  // ===========================================================================
+  // 9. REUSABLE TABLE EMPTY STATE HELPER
+  // ===========================================================================
+  window.hrEmptyStateHtml = function(opts) {
+    var cfg = opts || {};
+    var colspan = parseInt(cfg.colspan, 10) || 1;
+    var title = cfg.title || 'Tidak ada data ditemukan';
+    var description = cfg.description || 'Coba ubah kata kunci pencarian atau reset filter yang aktif.';
+    var resetOnclick = cfg.resetOnclick || '';
+    var resetLabel = cfg.resetLabel || 'Reset Filter';
+    var iconSvg = cfg.iconSvg ||
+      '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>';
+
+    var btnHtml = resetOnclick
+      ? '<button type="button" onclick="' + resetOnclick + '" class="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#1D5BD6] dark:text-blue-400 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] dark:hover:border-blue-500 transition-colors shadow-sm">' + safeEsc(resetLabel) + '</button>'
+      : '';
+
+    return '<tr><td colspan="' + colspan + '" class="py-12 px-4 text-center">' +
+      '<div class="max-w-sm mx-auto flex flex-col items-center">' +
+        '<div class="w-11 h-11 rounded-2xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-400 flex items-center justify-center mb-3">' + iconSvg + '</div>' +
+        '<p class="text-sm font-bold text-[#0F2942] dark:text-slate-100">' + safeEsc(title) + '</p>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">' + safeEsc(description) + '</p>' +
+        btnHtml +
+      '</div>' +
+    '</td></tr>';
+  };
+
+  // ===========================================================================
+  // 10. GLOBAL KEYBOARD SHORTCUTS & INITIALIZATION
   // ===========================================================================
   function initShell() {
     // Restore dark mode state cleanly (tanpa flicker, sinkron colorScheme)
@@ -746,13 +1041,33 @@
       kbdEl.textContent = isMac ? '⌘ K' : 'Ctrl K';
     }
 
-    // Global Ctrl+K / Cmd+K shortcut
+    // Global Ctrl+K / Cmd+K & Escape handler (prioritas: Lightbox > Confirm > QuickSearch > Drawer)
     document.addEventListener('keydown', function(e) {
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         if (!isHrLoggedIn()) return;
         e.preventDefault();
         if (uiState.qsOpen) window.hrCloseQuickSearch();
         else window.hrOpenQuickSearch();
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (lightboxState.open) {
+          e.preventDefault();
+          window.hrClosePhotoPreview();
+          return;
+        }
+        if (uiState.confirmResolve) {
+          return; // ditangani oleh confirmEscHandler
+        }
+        if (uiState.qsOpen) {
+          e.preventDefault();
+          window.hrCloseQuickSearch();
+          return;
+        }
+        if (drawerState.open) {
+          e.preventDefault();
+          window.hrDrawer.close();
+        }
       }
     });
   }

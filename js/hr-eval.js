@@ -1353,36 +1353,51 @@
       '</tr>';
     }).join('');
 
-    return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
-      '<div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2.5">' +
-        '<input id="eval-search-q" value="' + esc(f.q) + '" oninput="window._hrEvalSetFilter(\'q\', this.value)" placeholder="Cari nama, NIK, atau jabatan..." class="flex-1 min-w-[180px] px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />' +
-        '<select onchange="window._hrEvalSetFilter(\'loc\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' + locOpts + '</select>' +
-        '<select onchange="window._hrEvalSetFilter(\'role\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' +
-          '<option value="ALL" ' + (f.role === 'ALL' ? 'selected' : '') + '>Semua Peran</option>' +
-          '<option value="OS" ' + (f.role === 'OS' ? 'selected' : '') + '>Tenaga OS</option>' +
-          '<option value="KORLAP" ' + (f.role === 'KORLAP' ? 'selected' : '') + '>Khusus Korlap</option>' +
-        '</select>' +
-        '<select onchange="window._hrEvalSetFilter(\'cond\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' +
-          '<option value="ALL" ' + (f.cond === 'ALL' ? 'selected' : '') + '>Semua Kondisi</option>' +
-          '<option value="RED_FLAG" ' + (f.cond === 'RED_FLAG' ? 'selected' : '') + '>⚑ Red Flag (Δ≥1.5)</option>' +
-          '<option value="PENDING" ' + (f.cond === 'PENDING' ? 'selected' : '') + '>Menunggu Penilai</option>' +
-          '<option value="PEMBINAAN" ' + ((f.cond === 'PEMBINAAN' || f.cond === 'PEMBINAAN_SP') ? 'selected' : '') + '>Perlu Pembinaan</option>' +
-          '<option value="EVALUASI_KONTRAK" ' + (f.cond === 'EVALUASI_KONTRAK' ? 'selected' : '') + '>Evaluasi Kontrak / SP</option>' +
-        '</select>' +
+    var hasEvalFilter = !!(f.q || f.loc || f.role !== 'ALL' || f.cond !== 'ALL');
+    var emptyRingkasanHtml = (typeof window.hrEmptyStateHtml === 'function')
+      ? window.hrEmptyStateHtml({
+          colspan: 9,
+          title: hasEvalFilter ? 'Tidak ada personel yang sesuai filter' : 'Belum ada personel untuk dievaluasi',
+          description: hasEvalFilter ? 'Coba ubah kata kunci pencarian, lokasi, peran, atau kondisi evaluasi.' : 'Pastikan karyawan aktif sudah terdaftar di Master Karyawan.',
+          resetOnclick: hasEvalFilter ? 'window._hrEvalResetFilters()' : ''
+        })
+      : '<tr><td colspan="9" class="py-8 px-4 text-center text-slate-400">Tidak ada personel yang sesuai filter.</td></tr>';
+
+    return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+      '<div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">' +
+        '<div class="relative flex-1 min-w-0">' +
+          '<svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>' +
+          '<input id="eval-search-q" value="' + esc(f.q) + '" oninput="window._hrEvalSetFilter(\'q\', this.value)" placeholder="Cari nama, NIK, atau jabatan..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#1D5BD6]" />' +
+        '</div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2.5 shrink-0">' +
+          '<select onchange="window._hrEvalSetFilter(\'loc\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' + locOpts + '</select>' +
+          '<select onchange="window._hrEvalSetFilter(\'role\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' +
+            '<option value="ALL" ' + (f.role === 'ALL' ? 'selected' : '') + '>Semua Peran</option>' +
+            '<option value="OS" ' + (f.role === 'OS' ? 'selected' : '') + '>Tenaga OS</option>' +
+            '<option value="KORLAP" ' + (f.role === 'KORLAP' ? 'selected' : '') + '>Khusus Korlap</option>' +
+          '</select>' +
+          '<select onchange="window._hrEvalSetFilter(\'cond\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' +
+            '<option value="ALL" ' + (f.cond === 'ALL' ? 'selected' : '') + '>Semua Kondisi</option>' +
+            '<option value="RED_FLAG" ' + (f.cond === 'RED_FLAG' ? 'selected' : '') + '>⚑ Red Flag (Δ≥1.5)</option>' +
+            '<option value="PENDING" ' + (f.cond === 'PENDING' ? 'selected' : '') + '>Menunggu Penilai</option>' +
+            '<option value="PEMBINAAN" ' + ((f.cond === 'PEMBINAAN' || f.cond === 'PEMBINAAN_SP') ? 'selected' : '') + '>Perlu Pembinaan</option>' +
+            '<option value="EVALUASI_KONTRAK" ' + (f.cond === 'EVALUASI_KONTRAK' ? 'selected' : '') + '>Evaluasi Kontrak / SP</option>' +
+          '</select>' +
+        '</div>' +
       '</div>' +
-      '<div class="overflow-x-auto">' +
-        '<table class="w-full text-left border-collapse text-sm">' +
-          '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-            '<th class="py-3 px-4">Personel</th><th class="py-3 px-4">Presensi</th><th class="py-3 px-4">Korlap / Kepatuhan</th><th class="py-3 px-4">Pejabat</th><th class="py-3 px-4">Feedback Anggota</th><th class="py-3 px-4">± HR</th><th class="py-3 px-4">Skor Akhir</th><th class="py-3 px-4">Rekomendasi & Tren</th><th class="py-3 px-4 text-right">Aksi</th>' +
+      '<div class="hr-table-scroll">' +
+        '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
+          '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+            '<th class="py-3.5 px-4">Personel</th><th class="py-3.5 px-4">Presensi</th><th class="py-3.5 px-4">Korlap / Kepatuhan</th><th class="py-3.5 px-4">Pejabat</th><th class="py-3.5 px-4">Feedback Anggota</th><th class="py-3.5 px-4">± HR</th><th class="py-3.5 px-4">Skor Akhir</th><th class="py-3.5 px-4">Rekomendasi &amp; Tren</th><th class="py-3.5 px-4 text-right">Aksi</th>' +
           '</tr></thead>' +
           '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-            (bodyHtml || '<tr><td colspan="9" class="py-8 px-4 text-center text-slate-400">Tidak ada personel yang sesuai filter.</td></tr>') +
+            (bodyHtml || emptyRingkasanHtml) +
           '</tbody>' +
         '</table>' +
       '</div>' +
-      '<div class="px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">' +
-        '<span>Menampilkan <b>' + filtered.length + '</b> dari <b>' + rows.length + '</b> personel.</span>' +
-        '<span class="font-mono">Normalisasi Dinamis • OS (30/35/35) • Korlap (25/25/30/20) • ± Penyesuaian HR Opsional (Clamp 1–5)</span>' +
+      '<div class="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC] dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">' +
+        '<span class="tabular-nums">Menampilkan <b>' + filtered.length + '</b> dari <b>' + rows.length + '</b> personel.</span>' +
+        '<span class="font-mono tabular-nums">Normalisasi Dinamis • OS (30/35/35) • Korlap (25/25/30/20) • ± Penyesuaian HR Opsional (Clamp 1–5)</span>' +
       '</div>' +
     '</div>';
   }
@@ -1427,15 +1442,15 @@
         ? '<button onclick="window._hrEvalOpenAdjModal(\'' + k.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">± HR</button>'
         : '';
 
-      return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-        '<td class="py-3 px-4"><div class="font-semibold">' + esc(k.nama_lengkap) + '</div><div class="text-xs text-slate-500">' + esc(getEmpLocName(k)) + ' • ' + esc(k.no_hp || 'No HP belum diisi') + '</div></td>' +
-        '<td class="py-3 px-4 font-mono text-xs font-bold">' + c.totalMembers + ' org</td>' +
+      return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+        '<td class="py-3 px-4"><div class="font-semibold text-[#0F2942] dark:text-white">' + esc(k.nama_lengkap) + '</div><div class="text-xs text-slate-500 dark:text-slate-400">' + esc(getEmpLocName(k)) + ' • <span class="font-mono tabular-nums">' + esc(k.no_hp || 'No HP belum diisi') + '</span></div></td>' +
+        '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold">' + c.totalMembers + ' org</td>' +
         '<td class="py-3 px-4">' +
           '<div class="flex items-center gap-2"><span class="font-mono text-xs font-bold tabular-nums">' + c.doneCount + '/' + c.totalMembers + '</span><div class="w-20 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="h-full bg-emerald-500" style="width:' + pct + '%"></div></div></div>' +
         '</td>' +
         '<td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ' + stCls + '">' + esc(c.statusLabel) + '</span></td>' +
         '<td class="py-3 px-4 font-mono text-xs font-bold tabular-nums ' + scoreColorCls(c.score) + '">' + (c.score !== null ? c.score.toFixed(2) : '—') + '</td>' +
-        '<td class="py-3 px-4">' + (fbAvg !== null ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(fbAvg) + '">' + fbAvg.toFixed(2) + '</span> <span class="text-[10px] text-slate-400">(' + fbList.length + ')</span>' : '<span class="text-xs text-slate-400">—</span>') + '</td>' +
+        '<td class="py-3 px-4">' + (fbAvg !== null ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(fbAvg) + '">' + fbAvg.toFixed(2) + '</span> <span class="text-[10px] font-mono tabular-nums text-slate-400">(' + fbList.length + ')</span>' : '<span class="text-xs text-slate-400">—</span>') + '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
           waBtn +
           '<button onclick="window.openKorlapMembersModal(\'' + k.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Atur Anggota</button>' +
@@ -1447,10 +1462,10 @@
     var unassignedCard = '';
     if (unassigned.length > 0) {
       var uRows = unassigned.map(function(e) {
-        return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+        return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
           '<td class="py-2.5 px-4 font-semibold text-sm">' + esc(e.nama_lengkap) + '</td>' +
-          '<td class="py-2.5 px-4 text-xs text-slate-500">' + esc(e.jabatan || '-') + '</td>' +
-          '<td class="py-2.5 px-4 text-xs text-slate-500">' + esc(getEmpLocName(e)) + '</td>' +
+          '<td class="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400">' + esc(e.jabatan || '-') + '</td>' +
+          '<td class="py-2.5 px-4 text-xs text-slate-500 dark:text-slate-400">' + esc(getEmpLocName(e)) + '</td>' +
           '<td class="py-2.5 px-4 text-right"><button onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Pilih Korlap</button></td>' +
         '</tr>';
       }).join('');
@@ -1460,22 +1475,30 @@
           '<h3 class="text-sm font-bold text-amber-900 dark:text-amber-200">' + unassigned.length + ' OS Aktif Belum Punya Korlap</h3>' +
           '<span class="text-xs text-amber-700 dark:text-amber-300">Tugaskan via Edit Karyawan atau Atur Anggota Korlap</span>' +
         '</div>' +
-        '<div class="overflow-x-auto"><table class="w-full text-left text-sm"><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + uRows + '</tbody></table></div>' +
+        '<div class="hr-table-scroll"><table class="w-full text-left text-sm"><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + uRows + '</tbody></table></div>' +
       '</div>';
     }
 
+    var emptyKorlapHtml = (typeof window.hrEmptyStateHtml === 'function')
+      ? window.hrEmptyStateHtml({
+          colspan: 7,
+          title: isPeriodScoped(period) ? 'Tidak ada Korlap pada cakupan periode ini' : 'Belum ada karyawan berstatus Korlap',
+          description: isPeriodScoped(period) ? 'Cek cakupan lokasi periode atau atur Korlap pada Master Karyawan.' : 'Aktifkan status Korlap di menu 06 Master Karyawan untuk mulai memantau kepatuhan.'
+        })
+      : '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">' + (isPeriodScoped(period) ? 'Tidak ada Korlap pada cakupan lokasi periode ini.' : 'Belum ada karyawan berstatus Korlap. Aktifkan di Master Karyawan.') + '</td></tr>';
+
     return '<div class="space-y-4">' +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
-        '<div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">' +
-          '<div><h3 class="text-sm font-bold">Dashboard Kepatuhan Korlap</h3><p class="text-xs text-slate-500">Bobot Korlap: Presensi 25% • Kepatuhan Evaluasi 25% • Pejabat 30% • Feedback Anggota Anonim 20%.</p></div>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">' +
+          '<div><h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Dashboard Kepatuhan Korlap</h3><p class="text-xs text-slate-500 dark:text-slate-400">Bobot Korlap: Presensi 25% • Kepatuhan Evaluasi 25% • Pejabat 30% • Feedback Anggota Anonim 20%.</p></div>' +
         '</div>' +
-        '<div class="overflow-x-auto">' +
-          '<table class="w-full text-left border-collapse text-sm">' +
-            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-              '<th class="py-3 px-4">Korlap</th><th class="py-3 px-4">Anggota</th><th class="py-3 px-4">Progres Nilai</th><th class="py-3 px-4">Ketepatan Waktu</th><th class="py-3 px-4">Skor Kepatuhan</th><th class="py-3 px-4">Feedback Anonim</th><th class="py-3 px-4 text-right">Aksi</th>' +
+        '<div class="hr-table-scroll">' +
+          '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
+            '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+              '<th class="py-3.5 px-4">Korlap</th><th class="py-3.5 px-4">Anggota</th><th class="py-3.5 px-4">Progres Nilai</th><th class="py-3.5 px-4">Ketepatan Waktu</th><th class="py-3.5 px-4">Skor Kepatuhan</th><th class="py-3.5 px-4">Feedback Anonim</th><th class="py-3.5 px-4 text-right">Aksi</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (korlapRows || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">' + (isPeriodScoped(period) ? 'Tidak ada Korlap pada cakupan lokasi periode ini.' : 'Belum ada karyawan berstatus Korlap. Aktifkan di Master Karyawan.') + '</td></tr>') +
+              (korlapRows || emptyKorlapHtml) +
             '</tbody>' +
           '</table>' +
         '</div>' +
@@ -1487,7 +1510,7 @@
   // ===== SUB-TAB 3: LINK PEJABAT LOKASI =====
   function renderSubTabPejabat(period) {
     if (!period) {
-      return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-8 text-center text-sm text-slate-400">Buat periode penilaian terlebih dahulu untuk membuat link Pejabat Lokasi.</div>';
+      return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500 dark:text-slate-400">Buat periode penilaian terlebih dahulu untuk membuat link Pejabat Lokasi.</div>';
     }
 
     var defaultExp = addDaysStr(getTodayWIB(), 7);
@@ -1498,15 +1521,15 @@
     }).join('');
 
     var genForm = period.status === 'open'
-      ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">' +
-          '<h3 class="text-sm font-bold mb-1">+ Generate Link Penilaian Pejabat Lokasi</h3>' +
-          '<p class="text-xs text-slate-500 mb-4">Pejabat menilai langsung tanpa login memakai indikator dinamis (membedakan indikator OS vs Korlap). Link otomatis nonaktif setelah disubmit.</p>' +
+      ? '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white mb-1">+ Generate Link Penilaian Pejabat Lokasi</h3>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Pejabat menilai langsung tanpa login memakai indikator dinamis (membedakan indikator OS vs Korlap). Link otomatis nonaktif setelah disubmit.</p>' +
           '<form onsubmit="window._hrEvalCreateToken(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
             '<div><label class="' + LBL_CLS + '">Lokasi Penempatan</label><select id="tok-loc" required class="' + INP_CLS + '">' + (locOpts || '<option value="">Belum ada lokasi pada periode ini</option>') + '</select></div>' +
             '<div><label class="' + LBL_CLS + '">Nama Pejabat (Opsional)</label><input id="tok-name" placeholder="Bpk/Ibu ..." class="' + INP_CLS + '" /></div>' +
             '<div><label class="' + LBL_CLS + '">Jabatan (Opsional)</label><input id="tok-jab" placeholder="Kasubag / PIC" class="' + INP_CLS + '" /></div>' +
-            '<div><label class="' + LBL_CLS + '">No. WA Pejabat (Opsional)</label><input id="tok-wa" placeholder="08..." class="' + INP_CLS + ' font-mono" /></div>' +
-            '<div><label class="' + LBL_CLS + '">Berlaku Sampai</label><input type="date" id="tok-exp" value="' + defaultExp + '" required class="' + INP_CLS + '" /></div>' +
+            '<div><label class="' + LBL_CLS + '">No. WA Pejabat (Opsional)</label><input id="tok-wa" placeholder="08..." class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+            '<div><label class="' + LBL_CLS + '">Berlaku Sampai</label><input type="date" id="tok-exp" value="' + defaultExp + '" required class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
             '<div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1"><button type="submit" id="btn-gen-tok" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Generate Link Unik</button></div>' +
           '</form>' +
         '</div>'
@@ -1524,7 +1547,7 @@
       var isActive = !isRevoked && !isUsed && !isExpired;
 
       var stHtml = isUsed
-        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">✓ Sudah Diisi</span><div class="text-[10px] text-slate-400 mt-0.5 font-mono">' + formatDateTimeWIB(t.used_at) + '</div>'
+        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">✓ Sudah Diisi</span><div class="text-[10px] text-slate-400 mt-0.5 font-mono tabular-nums">' + formatDateTimeWIB(t.used_at) + '</div>'
         : (isRevoked
             ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 whitespace-nowrap">Dibatalkan</span>'
             : (isExpired
@@ -1542,10 +1565,10 @@
         ? '<a href="https://wa.me/' + (waNum.length >= 9 ? waNum : '') + '?text=' + encodeURIComponent(waDraft) + '" target="_blank" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300">💬 WA</a>'
         : '';
 
-      return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-        '<td class="py-3 px-4 font-semibold">' + esc(locName) + '</td>' +
-        '<td class="py-3 px-4"><div class="font-medium text-xs">' + esc(t.pejabat_name || 'Belum diisi') + (t.pejabat_jabatan ? (' • ' + esc(t.pejabat_jabatan)) : '') + '</div><div class="text-[11px] font-mono text-slate-400">' + esc(t.pejabat_wa || '—') + '</div></td>' +
-        '<td class="py-3 px-4 font-mono text-xs">' + formatDateTimeWIB(t.expires_at) + '</td>' +
+      return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+        '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(locName) + '</td>' +
+        '<td class="py-3 px-4"><div class="font-medium text-xs">' + esc(t.pejabat_name || 'Belum diisi') + (t.pejabat_jabatan ? (' • ' + esc(t.pejabat_jabatan)) : '') + '</div><div class="text-[11px] font-mono tabular-nums text-slate-400">' + esc(t.pejabat_wa || '—') + '</div></td>' +
+        '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + formatDateTimeWIB(t.expires_at) + '</td>' +
         '<td class="py-3 px-4">' + stHtml + '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
           (isActive ? '<button onclick="window._hrEvalCopyLink(\'' + esc(url) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">📋 Salin Link</button>' : '') +
@@ -1555,17 +1578,25 @@
       '</tr>';
     }).join('');
 
+    var emptyTokHtml = (typeof window.hrEmptyStateHtml === 'function')
+      ? window.hrEmptyStateHtml({
+          colspan: 5,
+          title: 'Belum ada link Pejabat untuk periode ini',
+          description: 'Gunakan formulir di atas untuk membuat tautan penilaian unik tanpa login bagi Pejabat Lokasi.'
+        })
+      : '<tr><td colspan="5" class="py-8 px-4 text-center text-slate-400">Belum ada link Pejabat yang dibuat untuk periode ini.</td></tr>';
+
     return '<div class="space-y-4">' +
       genForm +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
-        '<div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 font-bold text-sm">Daftar Link Pejabat — ' + esc(period.nama_periode) + '</div>' +
-        '<div class="overflow-x-auto">' +
-          '<table class="w-full text-left border-collapse text-sm">' +
-            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-              '<th class="py-3 px-4">Lokasi</th><th class="py-3 px-4">Pejabat / PIC</th><th class="py-3 px-4">Berlaku Sampai</th><th class="py-3 px-4">Status</th><th class="py-3 px-4 text-right">Aksi</th>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 font-bold text-sm text-[#0F2942] dark:text-white">Daftar Link Pejabat — ' + esc(period.nama_periode) + '</div>' +
+        '<div class="hr-table-scroll">' +
+          '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
+            '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+              '<th class="py-3.5 px-4">Lokasi</th><th class="py-3.5 px-4">Pejabat / PIC</th><th class="py-3.5 px-4">Berlaku Sampai</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (tokRows || '<tr><td colspan="5" class="py-8 px-4 text-center text-slate-400">Belum ada link Pejabat yang dibuat untuk periode ini.</td></tr>') +
+              (tokRows || emptyTokHtml) +
             '</tbody>' +
           '</table>' +
         '</div>' +
@@ -1592,16 +1623,32 @@
       return true;
     });
 
-    function renderEvidenceThumbHtml(photoUrl, label) {
-      var safeUrl = (typeof window.hrisResolvePhotoUrl === 'function')
-        ? window.hrisResolvePhotoUrl(photoUrl)
-        : (photoUrl && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(photoUrl).trim())) ? String(photoUrl).trim() : '');
+    function escEvalJsStr(s) {
+      return String(s == null ? '' : s)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, '\\\'')
+        .replace(/"/g, '&quot;')
+        .replace(/\r/g, '')
+        .replace(/\n/g, ' ');
+    }
+
+    function resolveEvalPhotoUrl(photoUrl) {
+      if (typeof window.hrisResolvePhotoUrl === 'function') {
+        var r = window.hrisResolvePhotoUrl(photoUrl);
+        if (r) return r;
+      }
+      return (photoUrl && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(photoUrl).trim()))) ? String(photoUrl).trim() : '';
+    }
+
+    function renderEvidenceThumbHtml(photoUrl, label, caption) {
+      var safeUrl = resolveEvalPhotoUrl(photoUrl);
       if (!safeUrl) return '';
+      var cap = caption || label || 'Bukti Foto';
       return '<div class="mt-1.5 inline-flex items-center gap-2">' +
-        '<a href="' + esc(safeUrl) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">' +
+        '<button type="button" onclick="window.hrPreviewPhoto(\'' + escEvalJsStr(safeUrl) + '\', \'' + escEvalJsStr(cap) + '\')" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400 transition-colors">' +
           '<img src="' + esc(safeUrl) + '" alt="Bukti" loading="lazy" class="w-6 h-6 rounded object-cover border border-slate-200 dark:border-slate-700" onerror="this.style.display=\'none\'" />' +
           '<span>' + esc(label || 'Lihat Bukti Foto') + '</span>' +
-        '</a>' +
+        '</button>' +
       '</div>';
     }
 
@@ -1609,24 +1656,38 @@
       var m = INCIDENT_META[inc.category] || INCIDENT_META.LAINNYA;
       var empName = (inc.hris_employees && inc.hris_employees.nama_lengkap) || (getEmpById(inc.employee_id) ? getEmpById(inc.employee_id).nama_lengkap : '-');
       var locName = (inc.hris_locations && inc.hris_locations.nama_lokasi) || (getLocById(inc.location_id) ? getLocById(inc.location_id).nama_lokasi : '-');
-      return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-        '<td class="py-3 px-4 font-mono text-xs whitespace-nowrap">' + formatIndoDate(inc.incident_date) + '</td>' +
-        '<td class="py-3 px-4"><div class="font-semibold">' + esc(empName) + '</div><div class="text-[11px] text-slate-400">Lokasi kejadian: ' + esc(locName) + '</div></td>' +
+      var capInc = 'Bukti Insiden — ' + empName + ' (' + formatIndoDate(inc.incident_date) + ')';
+      return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+        '<td class="py-3 px-4 font-mono tabular-nums text-xs whitespace-nowrap">' + formatIndoDate(inc.incident_date) + '</td>' +
+        '<td class="py-3 px-4"><div class="font-semibold text-[#0F2942] dark:text-white">' + esc(empName) + '</div><div class="text-[11px] text-slate-500 dark:text-slate-400">Lokasi: ' + esc(locName) + '</div></td>' +
         '<td class="py-3 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ' + m.cls + '">' + esc(m.label) + '</span></td>' +
-        '<td class="py-3 px-4"><div class="font-semibold text-xs">' + esc(inc.title) + '</div><div class="text-xs text-slate-500 mt-0.5">' + esc(inc.description || '') + '</div>' + renderEvidenceThumbHtml(inc.photo_url, 'Lihat Bukti') + '</td>' +
-        '<td class="py-3 px-4 text-xs text-slate-500">' + esc(inc.reported_by || 'HR') + '</td>' +
-        '<td class="py-3 px-4 text-right"><button onclick="window._hrEvalDeleteIncident(\'' + inc.id + '\')" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>' +
+        '<td class="py-3 px-4 max-w-md"><button type="button" onclick="window._hrEvalOpenIncidentDrawer(\'' + inc.id + '\')" class="text-left font-semibold text-xs text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(inc.title) + '</button><div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">' + esc(inc.description || '') + '</div>' + renderEvidenceThumbHtml(inc.photo_url, 'Lihat Bukti', capInc) + '</td>' +
+        '<td class="py-3 px-4 text-xs text-slate-500 dark:text-slate-400">' + esc(inc.reported_by || 'HR') + '</td>' +
+        '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
+          '<button type="button" onclick="window._hrEvalOpenIncidentDrawer(\'' + inc.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>' +
+          '<button type="button" onclick="window._hrEvalDeleteIncident(\'' + inc.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
+        '</div></td>' +
       '</tr>';
     }).join('');
 
+    var hasIncFilter = !!(evalCache.incFilter.empId || evalCache.incFilter.cat);
+    var emptyIncHtml = (typeof window.hrEmptyStateHtml === 'function')
+      ? window.hrEmptyStateHtml({
+          colspan: 6,
+          title: hasIncFilter ? 'Tidak ada log insiden sesuai filter' : 'Belum ada log insiden / apresiasi tercatat',
+          description: hasIncFilter ? 'Coba pilih karyawan atau kategori lain untuk melihat catatan.' : 'Gunakan formulir di atas untuk mencatat komplain klien, teguran, SP, atau apresiasi.',
+          resetOnclick: hasIncFilter ? 'window._hrEvalResetIncFilters()' : ''
+        })
+      : '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada log insiden / apresiasi tercatat.</td></tr>';
+
     return '<div class="space-y-4">' +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">' +
-        '<h3 class="text-sm font-bold mb-1">+ Catat Insiden / Apresiasi Real-Time</h3>' +
-        '<p class="text-xs text-slate-500 mb-4">Terkait langsung ke profil karyawan (aman saat rotasi lokasi) dan tampil otomatis di samping profil saat evaluasi &amp; rapor cetak.</p>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">' +
+        '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white mb-1">+ Catat Insiden / Apresiasi Real-Time</h3>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Terkait langsung ke profil karyawan (aman saat rotasi lokasi) dan tampil otomatis di samping profil saat evaluasi &amp; rapor cetak.</p>' +
         '<form onsubmit="window._hrEvalAddIncident(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">' +
           '<div><label class="' + LBL_CLS + '">Filter Lokasi</label><select id="inc-loc" onchange="window._hrEvalFilterIncidentEmps(this.value)" class="' + INP_CLS + '">' + incLocOpts + '</select></div>' +
           '<div><label class="' + LBL_CLS + '">Karyawan</label><select id="inc-emp" required class="' + INP_CLS + '">' + (empOpts || '<option value="">Tidak ada karyawan</option>') + '</select></div>' +
-          '<div><label class="' + LBL_CLS + '">Tanggal Kejadian</label><input type="date" id="inc-date" value="' + getTodayWIB() + '" required class="' + INP_CLS + '" /></div>' +
+          '<div><label class="' + LBL_CLS + '">Tanggal Kejadian</label><input type="date" id="inc-date" value="' + getTodayWIB() + '" required class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
           '<div><label class="' + LBL_CLS + '">Kategori</label><select id="inc-cat" class="' + INP_CLS + '">' +
             '<option value="KOMPLAIN_KLIEN">Komplain Klien</option>' +
             '<option value="TEGURAN">Teguran Lisan/Tertulis</option>' +
@@ -1641,21 +1702,21 @@
           '<div class="sm:col-span-2 lg:col-span-2 flex items-end justify-end pt-1"><button id="btn-inc-save" type="submit" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors">Simpan Catatan</button></div>' +
         '</form>' +
       '</div>' +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
-        '<div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap gap-2.5">' +
-          '<select onchange="window._hrEvalSetIncFilter(\'empId\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' + filterEmpOpts + '</select>' +
-          '<select onchange="window._hrEvalSetIncFilter(\'cat\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center gap-2.5">' +
+          '<select onchange="window._hrEvalSetIncFilter(\'empId\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' + filterEmpOpts + '</select>' +
+          '<select onchange="window._hrEvalSetIncFilter(\'cat\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' +
             '<option value="">Semua Kategori</option>' +
             Object.keys(INCIDENT_META).map(function(k) { return '<option value="' + k + '" ' + (evalCache.incFilter.cat === k ? 'selected' : '') + '>' + INCIDENT_META[k].label + '</option>'; }).join('') +
           '</select>' +
         '</div>' +
-        '<div class="overflow-x-auto">' +
-          '<table class="w-full text-left border-collapse text-sm">' +
-            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-              '<th class="py-3 px-4">Tanggal</th><th class="py-3 px-4">Karyawan & Lokasi</th><th class="py-3 px-4">Kategori</th><th class="py-3 px-4">Detail Kejadian</th><th class="py-3 px-4">Pelapor</th><th class="py-3 px-4 text-right">Hapus</th>' +
+        '<div class="hr-table-scroll">' +
+          '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
+            '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+              '<th class="py-3.5 px-4">Tanggal</th><th class="py-3.5 px-4">Karyawan &amp; Lokasi</th><th class="py-3.5 px-4">Kategori</th><th class="py-3.5 px-4">Detail Kejadian</th><th class="py-3.5 px-4">Pelapor</th><th class="py-3.5 px-4 text-right">Aksi</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (rowsHtml || '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada log insiden / apresiasi tercatat.</td></tr>') +
+              (rowsHtml || emptyIncHtml) +
             '</tbody>' +
           '</table>' +
         '</div>' +
@@ -1694,73 +1755,93 @@
 
     var newCnt = (evalCache.publicFeedback || []).filter(function(x) { return x.status === 'BARU'; }).length;
 
+    function escFbJs(s) {
+      return String(s == null ? '' : s)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, '\\\'')
+        .replace(/"/g, '&quot;')
+        .replace(/\r/g, '')
+        .replace(/\n/g, ' ');
+    }
+
     var rowsHtml = filtered.map(function(fb) {
       var st = FB_STATUS_META[fb.status] || FB_STATUS_META.BARU;
       var locName = (fb.hris_locations && fb.hris_locations.nama_lokasi) || (getLocById(fb.location_id) ? getLocById(fb.location_id).nama_lokasi : '-');
       var ratingNum = Number(fb.rating) || 0;
       var ratingCls = ratingNum >= 4
-        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200'
+        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
         : (ratingNum === 3
-            ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-200'
-            : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200');
+            ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+            : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30');
 
       var metaBits = [];
       if (fb.employee_name_hint) metaBits.push('Petugas: <b>' + esc(fb.employee_name_hint) + '</b>');
       if (fb.reporter_name) metaBits.push('Pelapor: ' + esc(fb.reporter_name));
-      if (fb.reporter_contact) metaBits.push('WA: <span class="font-mono">' + esc(fb.reporter_contact) + '</span>');
+      if (fb.reporter_contact) metaBits.push('WA: <span class="font-mono tabular-nums">' + esc(fb.reporter_contact) + '</span>');
 
       var fbSafePhoto = (typeof window.hrisResolvePhotoUrl === 'function')
         ? window.hrisResolvePhotoUrl(fb.photo_url)
         : (fb.photo_url && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(fb.photo_url).trim())) ? String(fb.photo_url).trim() : '');
+      var fbCap = 'Lampiran Saran Publik — ' + locName + ' (' + formatDateTimeWIB(fb.created_at) + ')';
       var fbPhotoHtml = fbSafePhoto
-        ? '<div class="mt-1.5"><a href="' + esc(fbSafePhoto) + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400">' +
+        ? '<div class="mt-1.5"><button type="button" onclick="window.hrPreviewPhoto(\'' + escFbJs(fbSafePhoto) + '\', \'' + escFbJs(fbCap) + '\')" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] text-[11px] font-semibold text-[#1D5BD6] dark:text-blue-400 transition-colors">' +
             '<img src="' + esc(fbSafePhoto) + '" alt="Foto saran" loading="lazy" class="w-6 h-6 rounded object-cover border border-slate-200 dark:border-slate-700" onerror="this.style.display=\'none\'" />' +
             '<span>Lihat Lampiran Foto</span>' +
-          '</a></div>'
+          '</button></div>'
         : '';
 
-      var actionsHtml = '';
+      var actionsHtml = '<button type="button" onclick="window._hrEvalOpenFeedbackDrawer(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>';
       if (fb.status !== 'JADI_INSIDEN') {
-        actionsHtml += '<button onclick="window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Jadikan Log Insiden</button>';
+        actionsHtml += '<button type="button" onclick="window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#1D5BD6] hover:bg-[#1649B0] text-white whitespace-nowrap">+ Log Insiden</button>';
       }
       if (fb.status === 'BARU') {
-        actionsHtml += '<button onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DITINJAU\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Tandai Ditinjau</button>';
+        actionsHtml += '<button type="button" onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DITINJAU\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Ditinjau</button>';
       }
       if (fb.status === 'BARU' || fb.status === 'DITINJAU') {
-        actionsHtml += '<button onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DIABAIKAN\')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap">Abaikan</button>';
+        actionsHtml += '<button type="button" onclick="window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DIABAIKAN\')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap">Abaikan</button>';
       }
 
-      return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-        '<td class="py-3 px-4 font-mono text-xs whitespace-nowrap">' + formatDateTimeWIB(fb.created_at) + '</td>' +
+      return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+        '<td class="py-3 px-4 font-mono tabular-nums text-xs whitespace-nowrap">' + formatDateTimeWIB(fb.created_at) + '</td>' +
         '<td class="py-3 px-4">' +
-          '<div class="font-semibold text-xs text-[#0F2942] dark:text-white">' + esc(locName) + '</div>' +
-          '<span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/70">' + esc(fb.service_area) + '</span>' +
+          '<button type="button" onclick="window._hrEvalOpenFeedbackDrawer(\'' + fb.id + '\')" class="text-left font-semibold text-xs text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(locName) + '</button>' +
+          '<div><span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/70 dark:border-teal-500/30">' + esc(fb.service_area) + '</span></div>' +
         '</td>' +
-        '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono font-bold border ' + ratingCls + '">' + ratingNum + ' / 5</span></td>' +
+        '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono tabular-nums font-bold border ' + ratingCls + '">' + ratingNum + ' / 5</span></td>' +
         '<td class="py-3 px-4 max-w-md">' +
           (String(fb.comment || '').trim()
-            ? '<div class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">' + esc(fb.comment) + '</div>'
+            ? '<div class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed line-clamp-2">' + esc(fb.comment) + '</div>'
             : '<div class="text-xs italic text-slate-400">(Tanpa komentar tertulis)</div>') +
-          (metaBits.length ? '<div class="text-[11px] text-slate-500 mt-1">' + metaBits.join(' • ') + '</div>' : '') +
+          (metaBits.length ? '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">' + metaBits.join(' • ') + '</div>' : '') +
           fbPhotoHtml +
         '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + st.cls + '">' + esc(st.label) + '</span></td>' +
-        '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' + (actionsHtml || '<span class="text-xs text-slate-400">Terverifikasi</span>') + '</div></td>' +
+        '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' + actionsHtml + '</div></td>' +
       '</tr>';
     }).join('');
 
+    var hasFbFilter = !!(f.loc || (f.status && f.status !== 'ALL'));
+    var emptyFbHtml = (typeof window.hrEmptyStateHtml === 'function')
+      ? window.hrEmptyStateHtml({
+          colspan: 6,
+          title: hasFbFilter ? 'Tidak ada saran publik sesuai filter' : 'Belum ada masukan publik masuk',
+          description: hasFbFilter ? 'Coba pilih lokasi atau status tinjauan lain.' : 'Cetak Poster QR Lokasi untuk mulai mengumpulkan feedback 360° dari pengguna area.',
+          resetOnclick: hasFbFilter ? 'window._hrEvalResetFbFilters()' : ''
+        })
+      : '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada masukan publik masuk. Cetak Poster QR untuk mulai mengumpulkan feedback lokasi.</td></tr>';
+
     return '<div class="space-y-4">' +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">' +
         '<div>' +
-          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Kotak Saran Publik (QR Code 360°) ' + (newCnt > 0 ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white">' + newCnt + ' Baru</span>' : '') + '</h3>' +
-          '<p class="text-xs text-slate-500 mt-0.5">Masukan dari tamu/pengguna lokasi <b>tidak otomatis</b> memotong skor evaluasi. HR memverifikasi masukan valid sebelum menjadikannya Log Insiden (Komplain Klien / Apresiasi).</p>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Kotak Saran Publik (QR Code 360°) ' + (newCnt > 0 ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums bg-rose-600 text-white">' + newCnt + ' Baru</span>' : '') + '</h3>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Masukan dari tamu/pengguna lokasi <b>tidak otomatis</b> memotong skor evaluasi. HR memverifikasi masukan valid sebelum menjadikannya Log Insiden (Komplain Klien / Apresiasi).</p>' +
         '</div>' +
         '<button onclick="window._hrEvalOpenQrPosterModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm whitespace-nowrap shrink-0">🖨 Buat / Cetak Poster QR Lokasi</button>' +
       '</div>' +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
-        '<div class="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2.5">' +
-          '<select onchange="window._hrEvalSetFbFilter(\'loc\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' + locOpts + '</select>' +
-          '<select onchange="window._hrEvalSetFbFilter(\'status\', this.value)" class="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center gap-2.5">' +
+          '<select onchange="window._hrEvalSetFbFilter(\'loc\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' + locOpts + '</select>' +
+          '<select onchange="window._hrEvalSetFbFilter(\'status\', this.value)" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#1D5BD6]">' +
             '<option value="ALL" ' + (f.status === 'ALL' ? 'selected' : '') + '>Semua Status</option>' +
             '<option value="BARU" ' + (f.status === 'BARU' ? 'selected' : '') + '>Baru (Belum Ditinjau)</option>' +
             '<option value="DITINJAU" ' + (f.status === 'DITINJAU' ? 'selected' : '') + '>Ditinjau</option>' +
@@ -1768,19 +1849,174 @@
             '<option value="DIABAIKAN" ' + (f.status === 'DIABAIKAN' ? 'selected' : '') + '>Diabaikan (Spam)</option>' +
           '</select>' +
         '</div>' +
-        '<div class="overflow-x-auto">' +
-          '<table class="w-full text-left border-collapse text-sm">' +
-            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-              '<th class="py-3 px-4">Waktu</th><th class="py-3 px-4">Lokasi &amp; Area</th><th class="py-3 px-4">Rating</th><th class="py-3 px-4">Masukan Publik</th><th class="py-3 px-4">Status</th><th class="py-3 px-4 text-right">Aksi HR</th>' +
+        '<div class="hr-table-scroll">' +
+          '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
+            '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+              '<th class="py-3.5 px-4">Waktu</th><th class="py-3.5 px-4">Lokasi &amp; Area</th><th class="py-3.5 px-4">Rating</th><th class="py-3.5 px-4">Masukan Publik</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi HR</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (rowsHtml || '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada masukan publik masuk. Cetak Poster QR untuk mulai mengumpulkan feedback lokasi.</td></tr>') +
+              (rowsHtml || emptyFbHtml) +
             '</tbody>' +
           '</table>' +
         '</div>' +
       '</div>' +
     '</div>';
   }
+
+  window._hrEvalResetFilters = function() {
+    evalCache.filter = { q: '', loc: '', role: 'ALL', cond: 'ALL' };
+    renderEvalPage();
+  };
+
+  window._hrEvalResetIncFilters = function() {
+    evalCache.incFilter = { empId: '', cat: '' };
+    renderEvalPage();
+  };
+
+  window._hrEvalResetFbFilters = function() {
+    evalCache.fbFilter = { loc: '', status: 'ALL' };
+    renderEvalPage();
+  };
+
+  window._hrEvalOpenIncidentDrawer = function(incId) {
+    if (!window.hrDrawer) return;
+    var inc = (evalCache.incidents || []).find(function(x) { return x.id === incId; });
+    if (!inc) return;
+
+    var m = INCIDENT_META[inc.category] || INCIDENT_META.LAINNYA;
+    var empObj = getEmpById(inc.employee_id);
+    var empName = (inc.hris_employees && inc.hris_employees.nama_lengkap) || (empObj ? empObj.nama_lengkap : '-');
+    var locName = (inc.hris_locations && inc.hris_locations.nama_lokasi) || (getLocById(inc.location_id) ? getLocById(inc.location_id).nama_lokasi : '-');
+    var safePhoto = (typeof window.hrisResolvePhotoUrl === 'function')
+      ? window.hrisResolvePhotoUrl(inc.photo_url)
+      : (inc.photo_url && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(inc.photo_url).trim())) ? String(inc.photo_url).trim() : '');
+    var capPhoto = 'Bukti Insiden — ' + empName + ' (' + formatIndoDate(inc.incident_date) + ')';
+    var escAttr = function(s) {
+      return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, '\\\'').replace(/"/g, '&quot;').replace(/\r|\n/g, ' ');
+    };
+
+    var bodyHtml =
+      '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Tanggal Kejadian</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + formatIndoDate(inc.incident_date) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Karyawan</span><span class="text-xs font-bold text-[#0F2942] dark:text-white text-right">' + esc(empName) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Kejadian</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locName) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Pelapor / Sumber</span><span class="text-xs text-[#0F2942] dark:text-slate-200 text-right">' + esc(inc.reported_by || 'HR') + '</span></div>' +
+      '</div>' +
+
+      '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">' +
+        '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Laporan &amp; Kronologi Utuh</p>' +
+        '<p class="text-sm font-bold text-[#0F2942] dark:text-white">' + esc(inc.title || '-') + '</p>' +
+        '<p class="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed">' + (inc.description ? esc(inc.description) : '<span class="italic text-slate-400">(Tidak ada uraian tambahan)</span>') + '</p>' +
+      '</div>' +
+
+      '<div>' +
+        '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Foto Bukti Kejadian</p>' +
+        (safePhoto
+          ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escAttr(safePhoto) + '\', \'' + escAttr(capPhoto) + '\')" class="group relative block w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-left">' +
+              '<img src="' + esc(safePhoto) + '" alt="Bukti insiden" loading="lazy" class="w-full max-h-72 object-cover group-hover:scale-[1.01] transition-transform duration-150" />' +
+              '<span class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942]/85 text-white">Perbesar Foto ↗</span>' +
+            '</button>'
+          : '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800/40 p-5 text-center text-xs text-slate-500 dark:text-slate-400">Tidak ada foto bukti pada log insiden ini.</div>') +
+      '</div>';
+
+    var footerHtml =
+      '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
+      '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalDeleteIncident(\'' + inc.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-sm">Hapus Catatan</button>';
+
+    window.hrDrawer.open({
+      title: inc.title || 'Detail Log Insiden',
+      subtitle: empName + ' • ' + locName,
+      badge: '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ' + m.cls + '">' + esc(m.label) + '</span>',
+      bodyHtml: bodyHtml,
+      footerHtml: footerHtml,
+      widthClass: 'max-w-xl'
+    });
+  };
+
+  window._hrEvalOpenFeedbackDrawer = function(fbId) {
+    if (!window.hrDrawer) return;
+    var fb = (evalCache.publicFeedback || []).find(function(x) { return x.id === fbId; });
+    if (!fb) return;
+
+    var st = FB_STATUS_META[fb.status] || FB_STATUS_META.BARU;
+    var locName = (fb.hris_locations && fb.hris_locations.nama_lokasi) || (getLocById(fb.location_id) ? getLocById(fb.location_id).nama_lokasi : '-');
+    var ratingNum = Number(fb.rating) || 0;
+    var ratingCls = ratingNum >= 4
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+      : (ratingNum === 3
+          ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+          : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30');
+
+    var safePhoto = (typeof window.hrisResolvePhotoUrl === 'function')
+      ? window.hrisResolvePhotoUrl(fb.photo_url)
+      : (fb.photo_url && (/^(\/api\/photo\?|https?:\/\/)/i.test(String(fb.photo_url).trim())) ? String(fb.photo_url).trim() : '');
+    var capPhoto = 'Bukti Saran Publik — ' + locName + ' (' + formatDateTimeWIB(fb.created_at) + ')';
+    var escAttr = function(s) {
+      return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, '\\\'').replace(/"/g, '&quot;').replace(/\r|\n/g, ' ');
+    };
+
+    var linkedInc = fb.incident_id ? (evalCache.incidents || []).find(function(x) { return x.id === fb.incident_id; }) : null;
+    var followPhoto = (linkedInc && linkedInc.photo_url)
+      ? ((typeof window.hrisResolvePhotoUrl === 'function') ? window.hrisResolvePhotoUrl(linkedInc.photo_url) : linkedInc.photo_url)
+      : '';
+
+    var bodyHtml =
+      '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Waktu Masuk</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + formatDateTimeWIB(fb.created_at) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Penempatan</span><span class="text-xs font-bold text-[#0F2942] dark:text-white text-right">' + esc(locName) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Area Layanan</span><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/70 dark:border-teal-500/30">' + esc(fb.service_area || '-') + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Rating Kepuasan</span><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono tabular-nums font-bold border ' + ratingCls + '">' + ratingNum + ' / 5</span></div>' +
+        (fb.employee_name_hint ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Petugas Disebut</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(fb.employee_name_hint) + '</span></div>' : '') +
+        (fb.reporter_name ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Nama Pelapor</span><span class="text-xs text-[#0F2942] dark:text-slate-200 text-right">' + esc(fb.reporter_name) + '</span></div>' : '') +
+        (fb.reporter_contact ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Kontak / WA</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + esc(fb.reporter_contact) + '</span></div>' : '') +
+      '</div>' +
+
+      '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4">' +
+        '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Teks Masukan / Laporan Utuh</p>' +
+        '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + (String(fb.comment || '').trim() ? esc(fb.comment) : '<span class="italic text-slate-400">(Tanpa komentar tertulis)</span>') + '</p>' +
+      '</div>' +
+
+      '<div>' +
+        '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Foto Bukti Kejadian</p>' +
+        (safePhoto
+          ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escAttr(safePhoto) + '\', \'' + escAttr(capPhoto) + '\')" class="group relative block w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-left">' +
+              '<img src="' + esc(safePhoto) + '" alt="Lampiran saran publik" loading="lazy" class="w-full max-h-72 object-cover group-hover:scale-[1.01] transition-transform duration-150" />' +
+              '<span class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942]/85 text-white">Perbesar Foto ↗</span>' +
+            '</button>'
+          : '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800/40 p-5 text-center text-xs text-slate-500 dark:text-slate-400">Tidak ada lampiran foto pada masukan publik ini.</div>') +
+      '</div>' +
+
+      (linkedInc
+        ? '<div class="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2">' +
+            '<p class="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Tindak Lanjut: Log Insiden Terkait</p>' +
+            '<p class="text-xs font-bold text-[#0F2942] dark:text-white">' + esc(linkedInc.title || '-') + '</p>' +
+            (linkedInc.description ? '<p class="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line">' + esc(linkedInc.description) + '</p>' : '') +
+            (followPhoto && followPhoto !== safePhoto
+              ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escAttr(followPhoto) + '\', \'Foto Tindak Lanjut — ' + escAttr(linkedInc.title || locName) + '\')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-700 text-[#1D5BD6] dark:text-blue-400">Lihat Foto Tindak Lanjut ↗</button>'
+              : '') +
+          '</div>'
+        : '');
+
+    var footerHtml = '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>';
+    if (fb.status === 'BARU' || fb.status === 'DITINJAU') {
+      footerHtml += '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DIABAIKAN\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">Abaikan</button>';
+    }
+    if (fb.status === 'BARU') {
+      footerHtml += '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalSetFeedbackStatus(\'' + fb.id + '\', \'DITINJAU\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tandai Ditinjau</button>';
+    }
+    if (fb.status !== 'JADI_INSIDEN') {
+      footerHtml += '<button type="button" onclick="window.hrDrawer.close(); window._hrEvalOpenFeedbackToIncidentModal(\'' + fb.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">+ Jadikan Log Insiden</button>';
+    }
+
+    window.hrDrawer.open({
+      title: 'Saran Publik — ' + locName,
+      subtitle: (fb.service_area || 'Layanan') + ' • ' + formatDateTimeWIB(fb.created_at),
+      badge: '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ' + st.cls + '">' + esc(st.label) + '</span>',
+      bodyHtml: bodyHtml,
+      footerHtml: footerHtml,
+      widthClass: 'max-w-xl'
+    });
+  };
 
   window._hrEvalSetFbFilter = function(k, v) {
     evalCache.fbFilter[k] = v;
@@ -2108,14 +2344,20 @@
         '</form>' +
       '</div>' +
       (activeCount === 0 ? '<div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">Peringatan: Tidak ada indikator aktif pada jalur ini. Sistem akan menggunakan indikator default hingga minimal 1 indikator diaktifkan.</div>' : '') +
-      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">' +
-        '<div class="overflow-x-auto">' +
-          '<table class="w-full text-left border-collapse text-sm">' +
-            '<thead><tr class="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500">' +
-              '<th class="py-3 px-4">Urutan</th><th class="py-3 px-4">Indikator & Panduan</th><th class="py-3 px-4">Status</th><th class="py-3 px-4 text-right">Aksi</th>' +
+      '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+        '<div class="hr-table-scroll">' +
+          '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
+            '<thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">' +
+              '<th class="py-3.5 px-4">Urutan</th><th class="py-3.5 px-4">Indikator &amp; Panduan</th><th class="py-3.5 px-4">Status</th><th class="py-3.5 px-4 text-right">Aksi</th>' +
             '</tr></thead>' +
             '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
-              (rowsHtml || '<tr><td colspan="4" class="py-8 px-4 text-center text-slate-400">Belum ada indikator pada jalur ini.</td></tr>') +
+              (rowsHtml || (typeof window.hrEmptyStateHtml === 'function'
+                ? window.hrEmptyStateHtml({
+                    colspan: 4,
+                    title: 'Belum ada indikator pada jalur ini',
+                    description: 'Gunakan formulir "+ Tambah Indikator" di atas untuk menambahkan kriteria penilaian.'
+                  })
+                : '<tr><td colspan="4" class="py-8 px-4 text-center text-slate-400">Belum ada indikator pada jalur ini.</td></tr>')) +
             '</tbody>' +
           '</table>' +
         '</div>' +

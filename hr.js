@@ -381,6 +381,167 @@ function loadAttendance() {
     });
 }
 
+function escJsStr(s) {
+  return String(s == null ? '' : s)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, '\\\'')
+    .replace(/"/g, '&quot;')
+    .replace(/\r/g, '')
+    .replace(/\n/g, ' ');
+}
+
+function resolveAdminPhotoUrl(rawUrl) {
+  var u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (typeof window.hrisResolvePhotoUrl === 'function') {
+    var r = window.hrisResolvePhotoUrl(u);
+    if (r) return r;
+  }
+  return u;
+}
+
+function resetPresFilters() {
+  var sEl = document.getElementById('search-pres');
+  var lEl = document.getElementById('filter-pres-loc');
+  var aEl = document.getElementById('filter-pres-anomali');
+  if (sEl) sEl.value = '';
+  if (lEl) lEl.value = '';
+  if (aEl) aEl.value = 'ALL';
+  renderAttendanceTable();
+}
+
+function openAttendanceDrawer(attId) {
+  if (!window.hrDrawer) return;
+  var a = hrCache.attendance.find(function(x) { return x.id === attId; });
+  if (!a) return;
+
+  var emp = a.hris_employees || {};
+  var locActual = (a.hris_locations && a.hris_locations.nama_lokasi)
+    ? a.hris_locations.nama_lokasi
+    : ((emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-');
+  var locMain = (emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-';
+  var nik = emp.nik_ktp || emp.nik_karyawan || '-';
+  var stDisplay = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
+  var isLate = a.status === 'TERLAMBAT' || (Number(a.terlambat_menit) > 0);
+  var lupaPulang = isLupaPulang(a, !!emp.is_shift_24h);
+
+  var lateBadge = isNonWorkStatus(a.status)
+    ? '<span class="text-xs text-slate-500 dark:text-slate-400">Tidak berlaku (non-hadir)</span>'
+    : (isLate
+        ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">Terlambat' + (Number(a.terlambat_menit) > 0 ? (' (' + Number(a.terlambat_menit) + ' mnt)') : '') + '</span>'
+        : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">Tepat Waktu</span>');
+
+  // Koordinat GPS defensif (masuk & pulang)
+  var latIn = a.lat_masuk != null ? a.lat_masuk : (a.latitude_masuk != null ? a.latitude_masuk : (a.lat != null ? a.lat : a.latitude));
+  var lngIn = a.lng_masuk != null ? a.lng_masuk : (a.longitude_masuk != null ? a.longitude_masuk : (a.lng != null ? a.lng : a.longitude));
+  var latOut = a.lat_pulang != null ? a.lat_pulang : a.latitude_pulang;
+  var lngOut = a.lng_pulang != null ? a.lng_pulang : a.longitude_pulang;
+  var jarakIn = a.jarak_masuk_meter != null ? a.jarak_masuk_meter : (a.jarak_meter != null ? a.jarak_meter : null);
+
+  function buildGpsRow(label, lat, lng, dist) {
+    var hasCoord = lat != null && lng != null && lat !== '' && lng !== '' && !isNaN(Number(lat)) && !isNaN(Number(lng));
+    if (!hasCoord) {
+      return '<div class="flex items-center justify-between gap-2 py-1.5">' +
+        '<span class="text-xs text-slate-500 dark:text-slate-400">' + esc(label) + '</span>' +
+        '<span class="text-xs text-slate-400 dark:text-slate-500">Tidak tercatat</span>' +
+      '</div>';
+    }
+    var latStr = Number(lat).toFixed(6);
+    var lngStr = Number(lng).toFixed(6);
+    var gmaps = 'https://www.google.com/maps?q=' + encodeURIComponent(latStr + ',' + lngStr);
+    var distHtml = (dist != null && !isNaN(Number(dist)))
+      ? ' <span class="text-[11px] text-slate-500 dark:text-slate-400">(' + Math.round(Number(dist)) + ' m)</span>'
+      : '';
+    return '<div class="flex flex-wrap items-center justify-between gap-2 py-1.5">' +
+      '<span class="text-xs text-slate-500 dark:text-slate-400">' + esc(label) + '</span>' +
+      '<div class="flex items-center gap-2">' +
+        '<span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + latStr + ', ' + lngStr + distHtml + '</span>' +
+        '<a href="' + gmaps + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 hover:underline">Maps ↗</a>' +
+      '</div>' +
+    '</div>';
+  }
+
+  var fotoInUrl = resolveAdminPhotoUrl(a.foto_masuk_url);
+  var fotoOutUrl = resolveAdminPhotoUrl(a.foto_pulang_url);
+  var capIn = (isNonWorkStatus(stDisplay) ? 'Bukti ' : 'Foto Masuk — ') + (emp.nama_lengkap || '-') + ' (' + (a.tanggal || '') + ')';
+  var capOut = 'Foto Pulang — ' + (emp.nama_lengkap || '-') + ' (' + (a.tanggal || '') + ')';
+
+  function buildPhotoCard(title, url, caption, timeText) {
+    if (!url) {
+      return '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800/40 p-4 flex flex-col items-center justify-center text-center min-h-[170px]">' +
+        '<svg class="w-6 h-6 text-slate-300 dark:text-slate-600 mb-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>' +
+        '<p class="text-xs font-semibold text-slate-500 dark:text-slate-400">' + esc(title) + '</p>' +
+        '<p class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">Tidak ada foto</p>' +
+      '</div>';
+    }
+    return '<div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 overflow-hidden flex flex-col">' +
+      '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(url) + '\', \'' + escJsStr(caption) + '\')" class="group relative block w-full h-40 bg-slate-100 dark:bg-slate-950 overflow-hidden text-left">' +
+        '<img src="' + esc(url) + '" alt="' + esc(title) + '" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-150" />' +
+        '<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0F2942]/85 text-white">Perbesar ↗</span>' +
+      '</button>' +
+      '<div class="px-3 py-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-700/80">' +
+        '<span class="text-xs font-bold text-[#0F2942] dark:text-slate-100">' + esc(title) + '</span>' +
+        '<span class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + esc(timeText || '—') + '</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  var bodyHtml =
+    '<div class="grid grid-cols-2 gap-3">' +
+      '<div class="rounded-xl p-3.5 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
+        '<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Jam Masuk</p>' +
+        '<p class="mt-1 text-xl font-extrabold font-mono tabular-nums text-[#0F2942] dark:text-white">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : '—') + '</p>' +
+      '</div>' +
+      '<div class="rounded-xl p-3.5 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
+        '<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Jam Pulang</p>' +
+        '<p class="mt-1 text-xl font-extrabold font-mono tabular-nums text-[#0F2942] dark:text-white">' + (a.jam_pulang ? formatTimeWIB(a.jam_pulang) : (lupaPulang ? '<span class="text-sm text-rose-600 dark:text-rose-400">Lupa Pulang</span>' : '—')) + '</p>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP / Karyawan</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(nik) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jabatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(emp.jabatan || '-') + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Aktual</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locActual) + '</span></div>' +
+      (locMain !== locActual ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Penempatan Utama</span><span class="text-xs text-slate-600 dark:text-slate-300 text-right">' + esc(locMain) + '</span></div>' : '') +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Status Keterlambatan</span><span>' + lateBadge + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Verifikasi Wajah</span><div class="text-right">' + formatFaceCell(a) + '</div></div>' +
+    '</div>' +
+
+    '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1">' +
+      '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Koordinat GPS</p>' +
+      buildGpsRow('GPS Masuk', latIn, lngIn, jarakIn) +
+      buildGpsRow('GPS Pulang', latOut, lngOut, null) +
+    '</div>' +
+
+    (a.keterangan
+      ? '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4">' +
+          '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Keterangan</p>' +
+          '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + esc(a.keterangan) + '</p>' +
+        '</div>'
+      : '') +
+
+    '<div>' +
+      '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2.5">Foto Selfie Presensi (Klik untuk Perbesar)</p>' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        buildPhotoCard(isNonWorkStatus(stDisplay) ? 'Foto Bukti' : 'Selfie Masuk', fotoInUrl, capIn, a.jam_masuk ? formatTimeWIB(a.jam_masuk) : '—') +
+        buildPhotoCard('Selfie Pulang', fotoOutUrl, capOut, a.jam_pulang ? formatTimeWIB(a.jam_pulang) : '—') +
+      '</div>' +
+    '</div>';
+
+  var footerHtml =
+    '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
+    '<button type="button" onclick="window.hrDrawer.close(); openAttModal(\'' + a.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">Koreksi Presensi</button>';
+
+  window.hrDrawer.open({
+    title: emp.nama_lengkap || 'Detail Presensi',
+    subtitle: formatIndoDate(a.tanggal) + ' • ' + locActual,
+    badge: badgeStatus(stDisplay),
+    bodyHtml: bodyHtml,
+    footerHtml: footerHtml,
+    widthClass: 'max-w-xl'
+  });
+}
+
 function renderAttendanceTable() {
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
   var q = (document.getElementById('search-pres').value || '').toLowerCase();
@@ -424,12 +585,16 @@ function renderAttendanceTable() {
       ? a.hris_locations.nama_lokasi
       : ((emp.hris_locations && emp.hris_locations.nama_lokasi) ? emp.hris_locations.nama_lokasi : '-');
     var st = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
-    var foto = (a.foto_masuk_url ? '<a href="' + a.foto_masuk_url + '" target="_blank" class="text-xs font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline mr-2">' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</a>' : '') +
-               (a.foto_pulang_url ? '<a href="' + a.foto_pulang_url + '" target="_blank" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Pulang</a>' : '');
-    html += '<tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">' +
+    var fotoInUrl = resolveAdminPhotoUrl(a.foto_masuk_url);
+    var fotoOutUrl = resolveAdminPhotoUrl(a.foto_pulang_url);
+    var capIn = (isNonWorkStatus(st) ? 'Bukti — ' : 'Masuk — ') + (emp.nama_lengkap || '-') + ' (' + tgl + ')';
+    var capOut = 'Pulang — ' + (emp.nama_lengkap || '-') + ' (' + tgl + ')';
+    var foto = (fotoInUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoInUrl) + '\', \'' + escJsStr(capIn) + '\')" class="text-xs font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline mr-2">' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</button>' : '') +
+               (fotoOutUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoOutUrl) + '\', \'' + escJsStr(capOut) + '\')" class="text-xs font-semibold text-[#0D9488] dark:text-teal-400 hover:underline">Pulang</button>' : '');
+    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
       '<td class="py-3 px-4"><div class="flex items-center gap-3">' +
         '<div class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700">' + getInitials(emp.nama_lengkap) + '</div>' +
-        '<div><p class="font-semibold leading-snug">' + esc(emp.nama_lengkap || '-') + '</p><p class="text-xs text-slate-500">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p></div>' +
+        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p></div>' +
       '</div></td>' +
       '<td class="py-3 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">' + esc(loc) + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs tabular-nums">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : dash) + '</td>' +
@@ -439,12 +604,23 @@ function renderAttendanceTable() {
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">' + (a.keterangan ? esc(a.keterangan) : dash) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + (foto || dash) + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
-        '<button onclick="openAttModal(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Koreksi</button>' +
-        '<button onclick="deleteAttendance(\'' + a.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>' +
+        '<button type="button" onclick="openAttModal(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Koreksi</button>' +
+        '<button type="button" onclick="deleteAttendance(\'' + a.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
       '</div></td></tr>';
   });
 
-  document.getElementById('absen-body').innerHTML = html || '<tr><td colspan="9" class="py-8 px-4 text-center text-sm text-slate-400">Tidak ada data presensi sesuai filter.</td></tr>';
+  var hasFilter = !!(q || locId || (anomali && anomali !== 'ALL'));
+  var emptyHtml = (typeof window.hrEmptyStateHtml === 'function')
+    ? window.hrEmptyStateHtml({
+        colspan: 9,
+        title: hasFilter ? 'Tidak ada data presensi sesuai filter' : 'Belum ada presensi pada tanggal ini',
+        description: hasFilter ? 'Coba ubah kata kunci pencarian, lokasi, atau kondisi anomali.' : 'Pilih tanggal lain atau gunakan tombol + Input Manual untuk mencatat presensi.',
+        resetOnclick: hasFilter ? 'resetPresFilters()' : ''
+      })
+    : '<tr><td colspan="9" class="py-8 px-4 text-center text-sm text-slate-400">Tidak ada data presensi sesuai filter.</td></tr>';
+
+  document.getElementById('absen-body').innerHTML = html || emptyHtml;
   document.getElementById('table-count-info').textContent = 'Menampilkan ' + rows.length + ' dari ' + locRows.length + ' catatan presensi';
   renderMissingAttendance();
 }
@@ -486,11 +662,11 @@ function renderMissingAttendance() {
     var waBtn = wa.length >= 9
       ? '<a href="https://wa.me/' + wa + '?text=' + encodeURIComponent('Halo ' + e.nama_lengkap + ', pengingat untuk segera melakukan presensi hari ini (' + tglLabel + '). Terima kasih.') + '" target="_blank" class="px-2.5 py-1 rounded-lg text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-500/15 mr-1.5">Ingatkan WA</a>'
       : '';
-    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
       '<td class="py-3 px-4 font-semibold">' + esc(e.nama_lengkap) + '</td>' +
       '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(e.jabatan || '-') + '</td>' +
       '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(loc) + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs text-slate-500">' + esc(e.no_hp || '-') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400">' + esc(e.no_hp || '-') + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap">' + waBtn +
         '<button onclick="openManualAttModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">+ Input Manual</button>' +
       '</td></tr>';
@@ -703,17 +879,27 @@ function renderMonthlyRecap() {
     var total = m.hadir + m.dl;
     var loc = e.hris_locations ? e.hris_locations.nama_lokasi : '-';
     hrCache.monthlySummary.push({ nik: e.nik_ktp || e.nik_karyawan, nama: e.nama_lengkap, loc: loc, hadir: m.hadir, dl: m.dl, izin: m.izin, cuti: m.cuti, sakit: m.sakit, lupa: m.lupa, total: total });
-    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-      '<td class="py-3 px-4 font-mono text-xs">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
-      '<td class="py-3 px-4 font-semibold">' + esc(e.nama_lengkap) + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(loc) + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + m.hadir + '</td><td class="py-3 px-4 font-mono text-xs">' + m.dl + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + m.izin + '</td><td class="py-3 px-4 font-mono text-xs">' + m.cuti + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + m.sakit + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + (m.lupa > 0 ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 font-bold">' + m.lupa + '</span>' : '0') + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs font-bold">' + total + '</td></tr>';
+    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(e.nama_lengkap) + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + esc(loc) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.hadir + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.dl + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.izin + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.cuti + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.sakit + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + (m.lupa > 0 ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 font-bold">' + m.lupa + '</span>' : '0') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold text-right text-[#0F2942] dark:text-white">' + total + '</td></tr>';
   });
-  document.getElementById('recap-body').innerHTML = html || '<tr><td colspan="10" class="py-6 px-4 text-center text-slate-400">Tidak ada karyawan aktif di lokasi ini.</td></tr>';
+  var emptyRecapHtml = (typeof window.hrEmptyStateHtml === 'function')
+    ? window.hrEmptyStateHtml({
+        colspan: 10,
+        title: 'Tidak ada karyawan aktif di lokasi ini',
+        description: locId ? 'Coba pilih "Semua Lokasi" untuk melihat seluruh rekap karyawan aktif.' : 'Belum ada karyawan aktif yang terdaftar.',
+        resetOnclick: locId ? 'document.getElementById(\'filter-recap-loc\').value=\'\'; renderMonthlyRecap();' : ''
+      })
+    : '<tr><td colspan="10" class="py-6 px-4 text-center text-slate-400">Tidak ada karyawan aktif di lokasi ini.</td></tr>';
+  document.getElementById('recap-body').innerHTML = html || emptyRecapHtml;
 }
 
 // ===== MODEL MATRIKS PRESENSI BULANAN BERSAMA (CETAK 2 MODE & EXCEL 2 SHEET) =====
@@ -1452,6 +1638,64 @@ function printMonthlyMatrix(paperSize, printMode) {
 }
 
 // ===== 03 / PENGAJUAN & IZIN =====
+function openRequestDrawer(reqId) {
+  if (!window.hrDrawer) return;
+  var r = hrCache.requests.find(function(x) { return x.id === reqId; });
+  if (!r) return;
+
+  var emp = r.hris_employees || {};
+  var empFull = hrCache.employees.find(function(e) { return e.id === r.employee_id; }) || emp;
+  var locName = (empFull.hris_locations && empFull.hris_locations.nama_lokasi) ? empFull.hris_locations.nama_lokasi : '-';
+  var nik = empFull.nik_ktp || empFull.nik_karyawan || emp.nik_karyawan || '-';
+  var buktiUrl = resolveAdminPhotoUrl(r.foto_bukti_url);
+  var capBukti = 'Bukti ' + (r.jenis || 'Pengajuan') + ' — ' + (emp.nama_lengkap || '-') + ' (' + formatDateRange(r.tanggal, r.tanggal_selesai) + ')';
+
+  var canApprove = r.status === 'PENDING' &&
+    (typeof window.hrCanMenu !== 'function' || window.hrCanMenu('req')) &&
+    (typeof window.hrIsLocationAllowed !== 'function' || window.hrIsLocationAllowed(emp.location_id || empFull.location_id));
+
+  var bodyHtml =
+    '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jenis Pengajuan</span><span>' + badgeStatus(r.jenis) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Rentang Tanggal</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + formatDateRange(r.tanggal, r.tanggal_selesai) + '</span></div>' +
+      (r.jam_koreksi ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jam Koreksi</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(r.jam_koreksi.slice(0, 5)) + ' WIB</span></div>' : '') +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK Karyawan</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + esc(nik) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Penempatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locName) + '</span></div>' +
+      (r.created_at ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Diajukan Pada</span><span class="font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300">' + esc((typeof getDateWIB === 'function' && typeof formatTimeWIB === 'function') ? (getDateWIB(r.created_at) + ' ' + formatTimeWIB(r.created_at)) : String(r.created_at).slice(0, 16).replace('T', ' ')) + '</span></div>' : '') +
+    '</div>' +
+
+    '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4">' +
+      '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Keterangan / Alasan Lengkap</p>' +
+      '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + (r.alasan ? esc(r.alasan) : '<span class="italic text-slate-400">(Tidak ada keterangan tambahan)</span>') + '</p>' +
+    '</div>' +
+
+    '<div>' +
+      '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Lampiran Bukti Foto</p>' +
+      (buktiUrl
+        ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(buktiUrl) + '\', \'' + escJsStr(capBukti) + '\')" class="group relative block w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-left">' +
+            '<img src="' + esc(buktiUrl) + '" alt="Bukti pengajuan" loading="lazy" class="w-full max-h-64 object-cover group-hover:scale-[1.01] transition-transform duration-150" />' +
+            '<span class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942]/85 text-white">Klik untuk Zoom ↗</span>' +
+          '</button>'
+        : '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800/40 p-5 text-center text-xs text-slate-500 dark:text-slate-400">Tidak ada lampiran bukti foto pada pengajuan ini.</div>') +
+    '</div>';
+
+  var footerHtml = '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>';
+  if (canApprove) {
+    footerHtml +=
+      '<button type="button" onclick="decideReq(\'' + r.id + '\',\'DITOLAK\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-sm">✕ Tolak</button>' +
+      '<button type="button" onclick="decideReq(\'' + r.id + '\',\'DISETUJUI\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-sm">✓ Setujui</button>';
+  }
+
+  window.hrDrawer.open({
+    title: emp.nama_lengkap || 'Detail Pengajuan',
+    subtitle: (r.jenis || 'PENGAJUAN') + ' • ' + formatDateRange(r.tanggal, r.tanggal_selesai),
+    badge: badgeStatus(r.status),
+    bodyHtml: bodyHtml,
+    footerHtml: footerHtml,
+    widthClass: 'max-w-xl'
+  });
+}
+
 function renderRequests() {
   var mode = document.getElementById('filter-req').value;
   var pendingCount = hrCache.requests.filter(function(x) { return x.status === 'PENDING'; }).length;
@@ -1465,19 +1709,36 @@ function renderRequests() {
   list.forEach(function(r) {
     var emp = r.hris_employees || {};
     var aksi = r.status === 'PENDING'
-      ? '<button onclick="decideReq(\'' + r.id + '\',\'DISETUJUI\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 mr-1">✓ Setujui</button><button onclick="decideReq(\'' + r.id + '\',\'DITOLAK\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">✕ Tolak</button>'
+      ? '<button type="button" onclick="decideReq(\'' + r.id + '\',\'DISETUJUI\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">✓ Setujui</button><button type="button" onclick="decideReq(\'' + r.id + '\',\'DITOLAK\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">✕ Tolak</button>'
       : badgeStatus(r.status);
-    var bukti = r.foto_bukti_url ? '<a href="' + r.foto_bukti_url + '" target="_blank" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline">Lihat</a>' : '<span class="text-slate-300 dark:text-slate-600">—</span>';
-    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-      '<td class="py-3 px-4 font-semibold">' + esc(emp.nama_lengkap || '-') + '</td>' +
-      '<td class="py-3 px-4">' + badgeStatus(r.jenis) + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs whitespace-nowrap">' + formatDateRange(r.tanggal, r.tanggal_selesai) + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + (r.jam_koreksi ? r.jam_koreksi.slice(0, 5) : '—') + '</td>' +
-      '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">' + esc(r.alasan) + '</td>' +
-      '<td class="py-3 px-4">' + bukti + '</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap">' + aksi + ' <button onclick="deleteRequest(\'' + r.id + '\')" title="Hapus" class="ml-1 px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td></tr>';
+    var buktiUrl = resolveAdminPhotoUrl(r.foto_bukti_url);
+    var capBukti = 'Bukti ' + (r.jenis || 'Pengajuan') + ' — ' + (emp.nama_lengkap || '-');
+    var bukti = buktiUrl
+      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(buktiUrl) + '\', \'' + escJsStr(capBukti) + '\')" class="text-xs font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline">Lihat Foto</button>'
+      : '<span class="text-slate-300 dark:text-slate-600">—</span>';
+    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+      '<td class="py-3 px-4"><button type="button" onclick="openRequestDrawer(\'' + r.id + '\')" class="text-left font-semibold text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(emp.nama_lengkap || '-') + '</button></td>' +
+      '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(r.jenis) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs whitespace-nowrap">' + formatDateRange(r.tanggal, r.tanggal_selesai) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + (r.jam_koreksi ? r.jam_koreksi.slice(0, 5) : '—') + '</td>' +
+      '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 max-w-xs truncate">' + esc(r.alasan || '—') + '</td>' +
+      '<td class="py-3 px-4 whitespace-nowrap">' + bukti + '</td>' +
+      '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
+        '<button type="button" onclick="openRequestDrawer(\'' + r.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>' +
+        aksi +
+        '<button type="button" onclick="deleteRequest(\'' + r.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
+      '</div></td></tr>';
   });
-  document.getElementById('req-body').innerHTML = html || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada pengajuan.</td></tr>';
+  var emptyReqHtml = (typeof window.hrEmptyStateHtml === 'function')
+    ? window.hrEmptyStateHtml({
+        colspan: 7,
+        title: mode === 'PENDING' ? 'Tidak ada pengajuan menunggu persetujuan' : 'Belum ada riwayat pengajuan',
+        description: mode === 'PENDING' ? 'Semua pengajuan izin, cuti, sakit, dan koreksi sudah ditindaklanjuti.' : 'Pengajuan dari karyawan akan tampil otomatis di sini.',
+        resetOnclick: mode === 'PENDING' ? 'document.getElementById(\'filter-req\').value=\'ALL\'; renderRequests();' : '',
+        resetLabel: 'Lihat Semua Riwayat'
+      })
+    : '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada pengajuan.</td></tr>';
+  document.getElementById('req-body').innerHTML = html || emptyReqHtml;
 }
 
 function decideReq(id, decision) {
@@ -1495,6 +1756,7 @@ function decideReq(id, decision) {
     sb.rpc('hris_hr_decide_request', { p_req_id: id, p_decision: decision }).then(function(res) {
       if (res.error || !res.data || !res.data.ok) showToast(res.data ? res.data.message : 'Gagal memproses.', true);
       else {
+        if (window.hrDrawer && window.hrDrawer.isOpen()) window.hrDrawer.close();
         if (typeof window.hrLogAudit === 'function') {
           window.hrLogAudit('PENGAJUAN', decision === 'DISETUJUI' ? 'APPROVE_REQUEST' : 'REJECT_REQUEST', reqTarget, {
             request_id: id,
@@ -1524,6 +1786,14 @@ function deleteRequest(id) {
 }
 
 // ===== 04 / KONTROL BPJS =====
+function resetBpjsFilters() {
+  var mEl = document.getElementById('filter-bpjs-mode');
+  var lEl = document.getElementById('filter-bpjs-loc');
+  if (mEl) mEl.value = 'ALL';
+  if (lEl) lEl.value = '';
+  renderBpjs();
+}
+
 function renderBpjs() {
   var mode = document.getElementById('filter-bpjs-mode').value;
   var locId = document.getElementById('filter-bpjs-loc').value;
@@ -1534,26 +1804,36 @@ function renderBpjs() {
     var isAlert = (b.status_jkn === 'BELUM_DAFTAR' || b.status_jkn === 'PERLU_NONAKTIF' || b.status_kpj === 'BELUM_DAFTAR' || b.status_kpj === 'PERLU_NONAKTIF');
     if (isAlert) {
       alertCount++;
-      dashHtml += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"><td class="py-3 px-4 font-mono text-xs font-semibold">' + esc(emp.nik_ktp || emp.nik_karyawan || '-') + '</td><td class="py-3 px-4 font-medium">' + esc(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + esc(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
+      dashHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors"><td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold">' + esc(emp.nik_ktp || emp.nik_karyawan || '-') + '</td><td class="py-3 px-4 font-medium">' + esc(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + esc(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
     }
     if (locId && emp.location_id !== locId) return;
     if (mode === 'ALERT' && !isAlert) return;
     if (mode === 'AKTIF' && !(b.status_jkn === 'AKTIF' && b.status_kpj === 'AKTIF')) return;
 
-    bodyHtml += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-      '<td class="py-3 px-4 font-semibold">' + esc(emp.nama_lengkap || '-') + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + esc(emp.nik_ktp || '-') + '<div class="text-[11px] text-slate-400">KK: ' + esc(emp.no_kk || '-') + '</div></td>' +
-      '<td class="py-3 px-4">' + badgeStatus(emp.status_kerja || '-') + '</td>' +
-      '<td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '<div class="text-[11px] text-slate-500 mt-1 font-mono">' + esc(b.no_jkn || '-') + (b.faskes_tk1 ? ' • ' + esc(b.faskes_tk1) : '') + '</div></td>' +
-      '<td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '<div class="text-[11px] text-slate-500 mt-1 font-mono">' + esc(b.no_kpj || '-') + '</div></td>' +
-      '<td class="py-3 px-4 text-xs">' + (b.jumlah_tanggungan || 0) + ' org</td>' +
-      '<td class="py-3 px-4 text-right"><button onclick="openBpjsModal(\'' + b.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Update</button></td></tr>';
+    bodyHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(emp.nama_lengkap || '-') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + esc(emp.nik_ktp || '-') + '<div class="text-[11px] text-slate-400">KK: ' + esc(emp.no_kk || '-') + '</div></td>' +
+      '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(emp.status_kerja || '-') + '</td>' +
+      '<td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + esc(b.no_jkn || '-') + (b.faskes_tk1 ? ' • ' + esc(b.faskes_tk1) : '') + '</div></td>' +
+      '<td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + esc(b.no_kpj || '-') + '</div></td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + (b.jumlah_tanggungan || 0) + ' org</td>' +
+      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openBpjsModal(\'' + b.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Update</button></td></tr>';
   });
   var kBpjsEl = document.getElementById('k-bpjs');
   if (kBpjsEl) kBpjsEl.textContent = alertCount;
   var dashBpjsEl = document.getElementById('dash-bpjs-body');
   if (dashBpjsEl) dashBpjsEl.innerHTML = dashHtml || '<tr><td colspan="5" class="py-6 px-4 text-emerald-600 dark:text-emerald-400 font-medium">Semua BPJS aman.</td></tr>';
-  document.getElementById('bpjs-body').innerHTML = bodyHtml || '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada data BPJS sesuai filter.</td></tr>';
+
+  var hasFilter = !!(locId || (mode && mode !== 'ALL'));
+  var emptyBpjsHtml = (typeof window.hrEmptyStateHtml === 'function')
+    ? window.hrEmptyStateHtml({
+        colspan: 7,
+        title: hasFilter ? 'Tidak ada data BPJS sesuai filter' : 'Belum ada data kepesertaan BPJS',
+        description: hasFilter ? 'Coba ubah mode tampilan atau pilih lokasi penempatan lain.' : 'Data BPJS karyawan akan muncul otomatis setelah karyawan ditambahkan.',
+        resetOnclick: hasFilter ? 'resetBpjsFilters()' : ''
+      })
+    : '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada data BPJS sesuai filter.</td></tr>';
+  document.getElementById('bpjs-body').innerHTML = bodyHtml || emptyBpjsHtml;
 }
 
 function openBpjsModal(bpjsId) {
@@ -1715,6 +1995,110 @@ function clearEmpSelection() {
   syncEmpBulkBar();
 }
 
+function resetEmpFilters() {
+  var sEl = document.getElementById('search-emp');
+  var stEl = document.getElementById('filter-emp-status');
+  var lEl = document.getElementById('filter-emp-loc');
+  var pEl = document.getElementById('filter-emp-pattern');
+  if (sEl) sEl.value = '';
+  if (stEl) stEl.value = 'AKTIF';
+  if (lEl) lEl.value = '';
+  if (pEl) pEl.value = '';
+  renderEmployees();
+}
+
+function openEmployeeDrawer(empId) {
+  if (!window.hrDrawer) return;
+  var e = hrCache.employees.find(function(x) { return x.id === empId; });
+  if (!e) return;
+
+  var locMain = e.hris_locations ? (e.hris_locations.nama_lokasi + (e.hris_locations.kota ? (' (' + e.hris_locations.kota + ')') : '')) : '-';
+  var bpjs = hrCache.bpjs.find(function(b) { return b.employee_id === e.id; }) || null;
+  var korlapObj = e.korlap_id ? hrCache.employees.find(function(x) { return x.id === e.korlap_id; }) : null;
+  var nik = e.nik_ktp || e.nik_karyawan || '-';
+  var empPattern = e.work_pattern || '5_HARI';
+  var patternLabels = { '5_HARI': '5 Hari Kerja (Sen–Jum)', '6_HARI': '6 Hari Kerja (Sen–Sab)', 'SHIFT': 'Shift / Security' };
+  var patternText = patternLabels[empPattern] || empPattern;
+  if (empPattern === 'SHIFT' && e.target_shift_days) patternText += ' • Target ' + e.target_shift_days + ' shift/bln';
+  if (e.is_shift_24h) patternText += ' • Shift 24 Jam';
+
+  var waNum = formatWaNumber(e.no_hp);
+  var phoneHtml = e.no_hp
+    ? '<div class="flex items-center gap-2"><span class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.no_hp) + '</span>' +
+        (waNum.length >= 9 ? '<a href="https://wa.me/' + waNum + '" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:underline">WA ↗</a>' : '') +
+      '</div>'
+    : '<span class="text-xs text-slate-400">—</span>';
+
+  var bpjsHtml = bpjs
+    ? '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        '<div class="rounded-xl p-3 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
+          '<div class="flex items-center justify-between gap-2 mb-1"><span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">BPJS Kesehatan (JKN)</span>' + badgeStatus(bpjs.status_jkn) + '</div>' +
+          '<p class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(bpjs.no_jkn || 'Belum ada nomor') + '</p>' +
+          (bpjs.faskes_tk1 ? '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Faskes: ' + esc(bpjs.faskes_tk1) + '</p>' : '') +
+        '</div>' +
+        '<div class="rounded-xl p-3 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
+          '<div class="flex items-center justify-between gap-2 mb-1"><span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">BPJS Ketenagakerjaan</span>' + badgeStatus(bpjs.status_kpj) + '</div>' +
+          '<p class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(bpjs.no_kpj || 'Belum ada nomor') + '</p>' +
+          '<p class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">Tanggungan: ' + (bpjs.jumlah_tanggungan || 0) + ' org</p>' +
+        '</div>' +
+      '</div>'
+    : '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-3.5 text-xs text-slate-500 dark:text-slate-400">Data kepesertaan BPJS belum tercatat.</div>';
+
+  var multiLocBadge = '';
+  if (hasFeature('people_multi_lokasi')) {
+    if (e.allow_all_locations) multiLocBadge = ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">SEMUA LOKASI</span>';
+    else if (e.extra_location_ids && e.extra_location_ids.length) multiLocBadge = ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">+' + e.extra_location_ids.length + ' lokasi</span>';
+  }
+
+  var bodyHtml =
+    '<div class="flex items-center gap-3.5 p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
+      '<div class="w-12 h-12 rounded-xl bg-[#0F2942] dark:bg-[#1D5BD6] text-white font-extrabold text-base flex items-center justify-center shrink-0">' + getInitials(e.nama_lengkap) + '</div>' +
+      '<div class="min-w-0 flex-1">' +
+        '<div class="flex items-center gap-2 flex-wrap">' +
+          '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-200">' + esc(e.kategori || 'OS') + '</span>' +
+          (e.is_korlap ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>' : '') +
+        '</div>' +
+        '<p class="text-sm font-bold text-[#0F2942] dark:text-white mt-1 truncate">' + esc(e.jabatan || 'Karyawan') + '</p>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(locMain) + multiLocBadge + '</p>' +
+      '</div>' +
+    '</div>' +
+
+    '<div>' +
+      '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Identitas &amp; Penempatan</p>' +
+      '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(nik) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">No. KK</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + esc(e.no_kk || '—') + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Tanggal Lahir</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + (e.tanggal_lahir ? formatIndoDate(e.tanggal_lahir) : '—') + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">No. HP / WA</span>' + phoneHtml + '</div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Pola Kerja</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(patternText) + '</span></div>' +
+        (korlapObj ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Korlap Penilai</span><span class="text-xs font-semibold text-[#0D9488] dark:text-teal-300 text-right">' + esc(korlapObj.nama_lengkap) + '</span></div>' : '') +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Bank / Rekening</span><span class="text-xs text-right text-[#0F2942] dark:text-slate-200">' + ((e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + ' • <span class="font-mono tabular-nums">' + esc(e.no_rekening || '-') + '</span>') : '—') + '</span></div>' +
+        (e.alamat ? '<div class="px-4 py-2.5"><span class="block text-xs text-slate-500 dark:text-slate-400 mb-0.5">Alamat</span><span class="text-xs text-[#0F2942] dark:text-slate-200 leading-relaxed">' + esc(e.alamat) + '</span></div>' : '') +
+      '</div>' +
+    '</div>' +
+
+    '<div>' +
+      '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Status BPJS Singkat</p>' +
+      bpjsHtml +
+    '</div>';
+
+  var footerHtml =
+    '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
+    (bpjs && (typeof window.hrCanMenu !== 'function' || window.hrCanMenu('bpjs'))
+      ? '<button type="button" onclick="window.hrDrawer.close(); openBpjsModal(\'' + bpjs.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0D9488] dark:text-teal-300 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors">Update BPJS</button>'
+      : '') +
+    '<button type="button" onclick="window.hrDrawer.close(); openEmpModal(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#1D5BD6] hover:bg-[#1649B0] text-white transition-colors shadow-sm">Edit Data</button>';
+
+  window.hrDrawer.open({
+    title: e.nama_lengkap || 'Profil Karyawan',
+    subtitle: 'NIK ' + nik,
+    badge: badgeStatus(e.status_kerja),
+    bodyHtml: bodyHtml,
+    footerHtml: footerHtml,
+    widthClass: 'max-w-xl'
+  });
+}
+
 function renderEmployees() {
   var searchEl = document.getElementById('search-emp');
   var statusEl = document.getElementById('filter-emp-status');
@@ -1761,20 +2145,30 @@ function renderEmployees() {
     var statusToggleBtn = !canDeact ? '' : (isAktif
       ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', false)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90 ml-1.5">Nonaktifkan</button>'
       : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', true)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:opacity-90 ml-1.5">Aktifkan Kembali</button>');
-    var bankInfo = (e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + '<div class="text-[11px] font-mono text-slate-400">' + esc(e.no_rekening || '-') + '</div>') : '—';
-    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40' + (isSel ? ' bg-blue-50/50 dark:bg-blue-950/20' : '') + '">' +
+    var bankInfo = (e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + '<div class="text-[11px] font-mono tabular-nums text-slate-400">' + esc(e.no_rekening || '-') + '</div>') : '—';
+    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors' + (isSel ? ' bg-blue-50/50 dark:bg-blue-950/20' : '') + '">' +
       '<td class="py-3 pl-4 pr-2 w-10"><input type="checkbox" class="emp-row-chk rounded border-slate-300 cursor-pointer" value="' + e.id + '" ' + (isSel ? 'checked' : '') + ' onchange="toggleEmpSelect(\'' + e.id + '\', this.checked)" /></td>' +
-      '<td class="py-3 px-4 font-mono text-xs font-semibold">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
-      '<td class="py-3 px-4"><div class="font-semibold">' + esc(e.nama_lengkap) + korlapTag + wpTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
+      '<td class="py-3 px-4"><div class="font-semibold"><button type="button" onclick="openEmployeeDrawer(\'' + e.id + '\')" class="text-left text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(e.nama_lengkap) + '</button>' + korlapTag + wpTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500 dark:text-slate-400">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + loc + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400">' + esc(e.no_hp || '—') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-400">' + esc(e.no_hp || '—') + '</td>' +
       '<td class="py-3 px-4 text-xs">' + bankInfo + '</td>' +
-      '<td class="py-3 px-4">' + badgeStatus(e.status_kerja) + '</td>' +
+      '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(e.status_kerja) + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap">' + korlapActionBtn + '<button type="button" onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button>' + statusToggleBtn + '</td></tr>';
   });
   var kEmpEl = document.getElementById('k-emp');
   if (kEmpEl) kEmpEl.textContent = aktif;
-  document.getElementById('emp-body').innerHTML = html || '<tr><td colspan="8" class="py-8 px-4 text-center text-slate-400">Tidak ada data karyawan untuk filter ini.</td></tr>';
+
+  var hasFilter = !!(q || locId || patFilter || stFilter !== 'AKTIF');
+  var emptyEmpHtml = (typeof window.hrEmptyStateHtml === 'function')
+    ? window.hrEmptyStateHtml({
+        colspan: 8,
+        title: hasFilter ? 'Tidak ada karyawan sesuai filter' : 'Belum ada data karyawan aktif',
+        description: hasFilter ? 'Coba ubah kata kunci pencarian, status kerja, lokasi, atau pola kerja.' : 'Klik tombol + Tambah Karyawan atau Import CSV untuk menambahkan data.',
+        resetOnclick: hasFilter ? 'resetEmpFilters()' : ''
+      })
+    : '<tr><td colspan="8" class="py-8 px-4 text-center text-slate-400">Tidak ada data karyawan untuk filter ini.</td></tr>';
+  document.getElementById('emp-body').innerHTML = html || emptyEmpHtml;
   syncEmpBulkBar();
 }
 
@@ -2432,15 +2826,26 @@ function renderLocations() {
   });
   var html = '';
   hrCache.locations.forEach(function(l) {
-    html += '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-      '<td class="py-3 px-4 font-mono text-xs font-bold">' + esc(l.kode_lokasi) + '</td>' +
-      '<td class="py-3 px-4 font-semibold">' + esc(l.nama_lokasi) + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(l.kota) + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs text-slate-500">' + l.latitude + ', ' + l.longitude + '</td>' +
-      '<td class="py-3 px-4 font-mono text-xs">' + l.radius_meter + ' m</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap"><button onclick="openLocModal(\'' + l.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mr-1.5">Edit</button><button onclick="deleteLocation(\'' + l.id + '\')" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td></tr>';
+    var hasCoord = l.latitude != null && l.longitude != null;
+    var coordHtml = hasCoord
+      ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(l.latitude + ',' + l.longitude) + '" target="_blank" rel="noopener noreferrer" class="font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300 hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + l.latitude + ', ' + l.longitude + ' ↗</a>'
+      : '<span class="text-slate-400">—</span>';
+    html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(l.kode_lokasi) + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(l.nama_lokasi) + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + esc(l.kota) + '</td>' +
+      '<td class="py-3 px-4 whitespace-nowrap">' + coordHtml + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + l.radius_meter + ' m</td>' +
+      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openLocModal(\'' + l.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button><button type="button" onclick="deleteLocation(\'' + l.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td></tr>';
   });
-  document.getElementById('loc-body').innerHTML = html || '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada lokasi.</td></tr>';
+  var emptyLocHtml = (typeof window.hrEmptyStateHtml === 'function')
+    ? window.hrEmptyStateHtml({
+        colspan: 6,
+        title: 'Belum ada lokasi penempatan',
+        description: 'Gunakan formulir "+ Tambah Lokasi" di atas untuk mendaftarkan titik koordinat geofencing.'
+      })
+    : '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada lokasi.</td></tr>';
+  document.getElementById('loc-body').innerHTML = html || emptyLocHtml;
 }
 
 function addLocation(e) {
