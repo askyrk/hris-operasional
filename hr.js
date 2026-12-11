@@ -110,7 +110,9 @@ function showLoginErr(msg) {
 
 function applyBranding(b, customWhiteLabel) {
   if (!b) return;
-  if (b.primary_color) document.documentElement.style.setProperty('--primary', b.primary_color);
+  var rawCol = String(b.primary_color || '').trim();
+  var resolvedCol = (/^#[0-9a-fA-F]{6}$/.test(rawCol) && rawCol.toLowerCase() !== '#000000') ? rawCol.toUpperCase() : '#0F2942';
+  document.documentElement.style.setProperty('--primary', resolvedCol);
   var compName = b.company_name || 'Veropsa People';
   var init = getInitials(compName);
   document.title = 'Portal HRIS — ' + compName;
@@ -122,6 +124,7 @@ function applyBranding(b, customWhiteLabel) {
     var img = document.getElementById(pair[0]);
     var box = document.getElementById(pair[1]);
     box.textContent = init;
+    box.style.backgroundColor = resolvedCol;
     if (logoUrl) {
       img.src = logoUrl;
       img.classList.remove('hidden');
@@ -641,8 +644,15 @@ function renderAttendanceTable() {
     var fotoOutUrl = resolveAdminPhotoUrl(a.foto_pulang_url);
     var capIn = (isNonWorkStatus(st) ? 'Bukti — ' : 'Masuk — ') + (emp.nama_lengkap || '-') + ' (' + tgl + ')';
     var capOut = 'Pulang — ' + (emp.nama_lengkap || '-') + ' (' + tgl + ')';
-    var foto = (fotoInUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoInUrl) + '\', \'' + escJsStr(capIn) + '\')" class="text-xs font-semibold text-[#0F2942] dark:text-blue-400 hover:underline mr-2">' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</button>' : '') +
-               (fotoOutUrl ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoOutUrl) + '\', \'' + escJsStr(capOut) + '\')" class="text-xs font-semibold text-[#0D9488] dark:text-teal-400 hover:underline">Pulang</button>' : '');
+    var camSvg = '<svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';
+    var fotoBtns = [];
+    if (fotoInUrl) {
+      fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoInUrl) + '\', \'' + escJsStr(capIn) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-[#0F2942] hover:text-white hover:border-[#0F2942] dark:hover:bg-slate-700 transition-colors">' + camSvg + '<span>' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</span></button>');
+    }
+    if (fotoOutUrl) {
+      fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoOutUrl) + '\', \'' + escJsStr(capOut) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/80 dark:border-teal-500/30 hover:bg-[#0D9488] hover:text-white hover:border-[#0D9488] transition-colors">' + camSvg + '<span>Pulang</span></button>');
+    }
+    var foto = fotoBtns.length ? ('<div class="inline-flex items-center gap-1.5">' + fotoBtns.join('') + '</div>') : '';
     var rowWarnCls = isNoFaceAtt(a)
       ? 'bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 transition-colors'
       : 'hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors';
@@ -868,10 +878,13 @@ function saveAttModal(ev, id, tgl) {
 }
 
 function deleteAttendance(id) {
+  var a = hrCache.attendance.find(function(x) { return x.id === id; });
+  var empName = (a && a.hris_employees && a.hris_employees.nama_lengkap) ? a.hris_employees.nama_lengkap : 'karyawan ini';
+  var tglStr = (a && a.tanggal) ? (' tanggal ' + a.tanggal) : '';
   hrConfirmAction({
     title: 'Hapus Catatan Presensi',
-    message: 'Hapus permanen data presensi ini? Tindakan ini tidak dapat dibatalkan.',
-    confirmText: 'Ya, Hapus',
+    message: 'Hapus permanen data presensi ' + empName + tglStr + '? Tindakan ini tidak dapat dibatalkan.',
+    confirmText: 'Hapus',
     danger: true
   }, function() {
     sb.from('hris_attendance').delete().eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
@@ -1843,14 +1856,17 @@ function deleteRequest(id) {
 
 // ===== 04 / KONTROL BPJS =====
 function resetBpjsFilters() {
+  var qEl = document.getElementById('search-bpjs');
   var mEl = document.getElementById('filter-bpjs-mode');
   var lEl = document.getElementById('filter-bpjs-loc');
+  if (qEl) qEl.value = '';
   if (mEl) mEl.value = 'ALL';
   if (lEl) lEl.value = '';
   renderBpjs();
 }
 
 function renderBpjs() {
+  var q = ((document.getElementById('search-bpjs') || {}).value || '').trim().toLowerCase();
   var mode = document.getElementById('filter-bpjs-mode').value;
   var locId = document.getElementById('filter-bpjs-loc').value;
   var alertCount = 0, dashHtml = '', bodyHtml = '';
@@ -1865,6 +1881,13 @@ function renderBpjs() {
     if (locId && emp.location_id !== locId) return;
     if (mode === 'ALERT' && !isAlert) return;
     if (mode === 'AKTIF' && !(b.status_jkn === 'AKTIF' && b.status_kpj === 'AKTIF')) return;
+    if (q) {
+      var hay = [
+        emp.nama_lengkap, emp.nik_ktp, emp.nik_karyawan, emp.no_kk,
+        b.no_jkn, b.no_kpj, b.faskes_tk1
+      ].join(' ').toLowerCase();
+      if (hay.indexOf(q) === -1) return;
+    }
 
     bodyHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
       '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(emp.nama_lengkap || '-') + '</td>' +
@@ -1880,12 +1903,12 @@ function renderBpjs() {
   var dashBpjsEl = document.getElementById('dash-bpjs-body');
   if (dashBpjsEl) dashBpjsEl.innerHTML = dashHtml || '<tr><td colspan="5" class="py-6 px-4 text-emerald-600 dark:text-emerald-400 font-medium">Semua BPJS aman.</td></tr>';
 
-  var hasFilter = !!(locId || (mode && mode !== 'ALL'));
+  var hasFilter = !!(q || locId || (mode && mode !== 'ALL'));
   var emptyBpjsHtml = (typeof window.hrEmptyStateHtml === 'function')
     ? window.hrEmptyStateHtml({
         colspan: 7,
         title: hasFilter ? 'Tidak ada data BPJS sesuai filter' : 'Belum ada data kepesertaan BPJS',
-        description: hasFilter ? 'Coba ubah mode tampilan atau pilih lokasi penempatan lain.' : 'Data BPJS karyawan akan muncul otomatis setelah karyawan ditambahkan.',
+        description: hasFilter ? 'Coba ubah kata kunci pencarian, mode tampilan, atau pilih lokasi penempatan lain.' : 'Data BPJS karyawan akan muncul otomatis setelah karyawan ditambahkan.',
         resetOnclick: hasFilter ? 'resetBpjsFilters()' : ''
       })
     : '<tr><td colspan="7" class="py-8 px-4 text-center text-slate-400">Tidak ada data BPJS sesuai filter.</td></tr>';
@@ -2898,10 +2921,36 @@ function renderLocations() {
     ? window.hrEmptyStateHtml({
         colspan: 6,
         title: 'Belum ada lokasi penempatan',
-        description: 'Gunakan formulir "+ Tambah Lokasi" di atas untuk mendaftarkan titik koordinat geofencing.'
+        description: 'Klik tombol "+ Tambah Lokasi" di kanan atas untuk mendaftarkan titik koordinat geofencing.'
       })
     : '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada lokasi.</td></tr>';
   document.getElementById('loc-body').innerHTML = html || emptyLocHtml;
+}
+
+function openAddLocModal() {
+  openModal(
+    '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
+      '<div>' +
+        '<h3 class="text-base font-bold text-[#0F2942] dark:text-white">Tambah Lokasi Penempatan</h3>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Daftarkan titik koordinat &amp; radius geofencing untuk presensi karyawan.</p>' +
+      '</div>' +
+      '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">✕</button>' +
+    '</div>' +
+    '<form onsubmit="addLocation(event)" class="space-y-4">' +
+      '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+        '<div><label class="' + LBL_CLS + '">Kode Lokasi</label><input id="l-kode" required placeholder="Contoh: SBY-01" class="' + INP_CLS + ' font-mono uppercase" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nama Lokasi</label><input id="l-nama" required placeholder="Contoh: Kantor Pusat" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Kota</label><input id="l-kota" required placeholder="Contoh: Surabaya" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="l-rad" type="number" min="10" value="100" required class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="l-lat" type="number" step="any" required placeholder="-7.257472" class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="l-lng" type="number" step="any" required placeholder="112.752088" class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+      '</div>' +
+      '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
+        '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Batal</button>' +
+        '<button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Lokasi</button>' +
+      '</div>' +
+    '</form>'
+  );
 }
 
 function addLocation(e) {
@@ -2916,7 +2965,7 @@ function addLocation(e) {
     radius_meter: parseInt(document.getElementById('l-rad').value, 10)
   }]).then(function(r) {
     if (r.error) showToast(r.error.message, true);
-    else { e.target.reset(); loadHrData(); showToast('Lokasi ditambahkan'); }
+    else { e.target.reset(); closeModal(); loadHrData(); showToast('Lokasi ditambahkan'); }
   });
 }
 

@@ -1006,7 +1006,7 @@
       '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>';
 
     var btnHtml = resetOnclick
-      ? '<button type="button" onclick="' + resetOnclick + '" class="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#1D5BD6] dark:text-blue-400 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6] dark:hover:border-blue-500 transition-colors shadow-sm">' + safeEsc(resetLabel) + '</button>'
+      ? '<button type="button" onclick="' + resetOnclick + '" class="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 transition-colors shadow-sm">' + safeEsc(resetLabel) + '</button>'
       : '';
 
     return '<tr><td colspan="' + colspan + '" class="py-12 px-4 text-center">' +

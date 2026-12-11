@@ -448,6 +448,13 @@
       bodyHtml;
   }
 
+  function resolveBrandAccentColor(raw) {
+    var v = String(raw || '').trim();
+    if (v && v.charAt(0) !== '#') v = '#' + v;
+    if (/^#[0-9a-fA-F]{6}$/.test(v) && v.toUpperCase() !== '#000000') return v.toUpperCase();
+    return '#0F2942';
+  }
+
   // ----- TAB 1: PROFIL, BRANDING & KOP SURAT -----
   function renderTabProfil() {
     var b = (activeCompany && activeCompany.branding) || {};
@@ -456,7 +463,7 @@
     var addr = String(b.office_address || '').trim();
     var logo = String(b.logo_url || '').trim();
     var wa = String(b.admin_wa || '').trim();
-    var col = /^#[0-9a-fA-F]{6}$/.test(String(b.primary_color || '').trim()) ? String(b.primary_color).trim() : '#1D5BD6';
+    var col = resolveBrandAccentColor(b.primary_color);
     var sigName = String(b.hr_signatory_name || '').trim();
     var sigTitle = String(b.hr_signatory_title || '').trim();
     var initials = computeBrandInitials(compName);
@@ -466,7 +473,7 @@
       : esc(initials);
 
     var presetBtns = COLOR_PRESETS.map(function(p) {
-      return '<button type="button" onclick="window._hrSettingsPickColor(\'' + p.hex + '\')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#1D5BD6]">' +
+      return '<button type="button" onclick="window._hrSettingsPickColor(\'' + p.hex + '\')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-400 transition-colors">' +
         '<span class="w-3.5 h-3.5 rounded-full border border-black/10" style="background:' + p.hex + '"></span>' +
         '<span>' + esc(p.label) + '</span>' +
       '</button>';
@@ -488,7 +495,7 @@
             '<label class="' + LBL_CLS + '">Warna Aksen Utama</label>' +
             '<div class="flex flex-wrap items-center gap-2.5">' +
               '<input id="set-col-picker" type="color" value="' + esc(col) + '" oninput="window._hrSettingsSyncColor(\'picker\')" class="h-10 w-16 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer" />' +
-              '<input id="set-col-hex" type="text" value="' + esc(col) + '" maxlength="7" oninput="window._hrSettingsSyncColor(\'hex\')" placeholder="#1D5BD6" class="w-28 px-3 py-2 text-sm font-mono uppercase rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />' +
+              '<input id="set-col-hex" type="text" value="' + esc(col) + '" maxlength="7" oninput="window._hrSettingsSyncColor(\'hex\')" placeholder="#0F2942" class="w-28 px-3 py-2 text-sm font-mono uppercase rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />' +
               '<div class="flex flex-wrap gap-1.5">' + presetBtns + '</div>' +
             '</div>' +
           '</div>' +
@@ -529,10 +536,11 @@
   }
 
   window._hrSettingsPickColor = function(hex) {
+    var safeHex = resolveBrandAccentColor(hex);
     var pk = document.getElementById('set-col-picker');
     var hx = document.getElementById('set-col-hex');
-    if (pk) pk.value = hex;
-    if (hx) hx.value = hex;
+    if (pk) pk.value = safeHex;
+    if (hx) hx.value = safeHex;
     window._hrSettingsUpdateBrandPreview();
   };
 
@@ -545,7 +553,7 @@
     } else {
       var v = hx.value.trim();
       if (v && v.charAt(0) !== '#') v = '#' + v;
-      if (/^#[0-9a-fA-F]{6}$/.test(v)) pk.value = v;
+      if (/^#[0-9a-fA-F]{6}$/.test(v)) pk.value = v.toUpperCase();
     }
     window._hrSettingsUpdateBrandPreview();
   };
@@ -555,7 +563,9 @@
     var sub = cleanSubtitleValue((document.getElementById('set-comp-sub') || {}).value || '', nm);
     var addr = String((document.getElementById('set-comp-addr') || {}).value || '').trim();
     var logo = String((document.getElementById('set-comp-logo') || {}).value || '').trim();
-    var col = (document.getElementById('set-col-picker') || {}).value || '#1D5BD6';
+    var hxVal = String((document.getElementById('set-col-hex') || {}).value || '').trim();
+    var pkVal = String((document.getElementById('set-col-picker') || {}).value || '').trim();
+    var col = /^#[0-9a-fA-F]{6}$/.test(hxVal) ? hxVal.toUpperCase() : resolveBrandAccentColor(pkVal);
     var init = computeBrandInitials(nm);
 
     var pName = document.getElementById('set-preview-name');
@@ -575,6 +585,8 @@
         pLogo.textContent = init;
       }
     }
+    var sideInit = document.getElementById('hr-initials');
+    if (sideInit) sideInit.style.backgroundColor = col;
   };
 
   window._hrSettingsSaveProfil = function(ev) {
@@ -584,7 +596,9 @@
     var subClean = cleanSubtitleValue(document.getElementById('set-comp-sub').value, compName);
     var colHex = document.getElementById('set-col-hex').value.trim();
     if (colHex && colHex.charAt(0) !== '#') colHex = '#' + colHex;
-    var finalCol = /^#[0-9a-fA-F]{6}$/.test(colHex) ? colHex.toUpperCase() : (document.getElementById('set-col-picker').value || '#1D5BD6');
+    var finalCol = /^#[0-9a-fA-F]{6}$/.test(colHex)
+      ? resolveBrandAccentColor(colHex)
+      : resolveBrandAccentColor(document.getElementById('set-col-picker').value);
 
     var newBranding = Object.assign({}, activeCompany.branding || {}, {
       company_name: compName,
@@ -1059,8 +1073,8 @@
       statusBadge = '<div class="p-3 rounded-xl border text-xs font-bold ' + stCls + '">' + esc(setState.webhookStatus.text) + '</div>';
     }
 
-    var cardActiveCls = 'border-2 border-[#1D5BD6] bg-blue-50/50 dark:bg-blue-950/25 text-left';
-    var cardIdleCls = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:border-[#1D5BD6]/60 text-left';
+    var cardActiveCls = 'border-2 border-[#0F2942] dark:border-slate-300 bg-slate-50/90 dark:bg-slate-800/80 text-left';
+    var cardIdleCls = 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:border-[#0F2942]/60 dark:hover:border-slate-500 text-left';
 
     return '<div class="max-w-3xl space-y-5">' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">' +
@@ -1072,7 +1086,7 @@
               '<div class="flex items-center justify-between gap-1">' +
                 '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Cloudflare R2</span>' +
                 (isR2
-                  ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'cloudflare_r2' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'cloudflare_r2' ? 'Aktif' : 'Dipilih') + '</span>'
+                  ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'cloudflare_r2' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-200 text-[#0F2942] dark:bg-slate-700 dark:text-white') + '">' + (savedProv === 'cloudflare_r2' ? 'Aktif' : 'Dipilih') + '</span>'
                   : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300">Siap Pakai</span>') +
               '</div>' +
               '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Zero egress storage via Worker (<code>/api/upload-photo</code>). Cepat &amp; stabil.</p>' +
@@ -1081,7 +1095,7 @@
               '<div class="flex items-center justify-between gap-1">' +
                 '<span class="text-xs font-extrabold text-[#0F2942] dark:text-white">Google Apps Script</span>' +
                 (isGas
-                  ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'google_apps_script' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#1D5BD6]') + '">' + (savedProv === 'google_apps_script' ? 'Aktif' : 'Dipilih') + '</span>'
+                  ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold ' + (savedProv === 'google_apps_script' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-200 text-[#0F2942] dark:bg-slate-700 dark:text-white') + '">' + (savedProv === 'google_apps_script' ? 'Aktif' : 'Dipilih') + '</span>'
                   : '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">Fallback</span>') +
               '</div>' +
               '<p class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">Kurir webhook ke Google Drive perusahaan (+ fallback otomatis non-publik).</p>' +
@@ -1109,7 +1123,7 @@
 
         '<form onsubmit="window._hrSettingsSaveInteg(event)" class="space-y-4 pt-3 border-t border-slate-100 dark:border-slate-800">' +
           '<div>' +
-            '<div class="text-xs font-bold text-[#0F2942] dark:text-white mb-0.5">Konfigurasi Google Apps Script ' + (isR2 ? '<span class="font-semibold text-slate-500">(Cadangan / Fallback Non-Publik)</span>' : '<span class="font-semibold text-[#1D5BD6]">(Provider Utama)</span>') + '</div>' +
+            '<div class="text-xs font-bold text-[#0F2942] dark:text-white mb-0.5">Konfigurasi Google Apps Script ' + (isR2 ? '<span class="font-semibold text-slate-500">(Cadangan / Fallback Non-Publik)</span>' : '<span class="font-semibold text-[#0F2942] dark:text-slate-200">(Provider Utama)</span>') + '</div>' +
             (isR2
               ? '<p class="text-[11px] text-slate-500 mb-3">Opsional saat Cloudflare R2 aktif. Jika diisi, sistem otomatis mem-fallback upload foto presensi/pengajuan ke Google Drive apabila R2 sedang gangguan.</p>'
               : '<p class="text-[11px] text-slate-500 mb-3">Digunakan sebagai kurir utama upload foto presensi dan pengajuan ke Google Drive perusahaan.</p>') +

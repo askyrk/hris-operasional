@@ -393,8 +393,8 @@
               </div>
             </div>
 
-            <!-- KPI 4: Perlu Tindak Lanjut (warna dinamis: hijau jika 0, merah jika > 0) -->
-            <div id="dash-kpi-followup-card" onclick="window.hrDashGoToFollowUp()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-500/60 transition-colors shadow-sm flex flex-col justify-between">
+            <!-- KPI 4: Perlu Tindak Lanjut (border netral seragam, angka & ikon hijau jika 0, merah jika > 0) -->
+            <div id="dash-kpi-followup-card" onclick="window.hrDashGoToFollowUp()" role="button" tabindex="0" class="group cursor-pointer bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-colors shadow-sm flex flex-col justify-between">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Perlu Tindak Lanjut</span>
                 <span id="dash-kpi-followup-icon" class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
@@ -481,7 +481,7 @@
               <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
                   <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Pengajuan Menunggu</h3>
-                  <span id="dash-ac-req-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">0</span>
+                  <span id="dash-ac-req-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">0</span>
                 </div>
                 <button type="button" onclick="window.hrDashGoToRequests()" class="text-xs font-bold text-[#0F2942] dark:text-blue-400 hover:underline shrink-0">Lihat Semua →</button>
               </div>
@@ -495,7 +495,7 @@
               <div class="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
                   <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">Saran Publik Terbaru</h3>
-                  <span id="dash-ac-fb-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-teal-50 text-[#0D9488] border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30">0</span>
+                  <span id="dash-ac-fb-count" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">0</span>
                 </div>
                 <button type="button" onclick="window.hrDashGoToFeedback()" class="text-xs font-bold text-[#0F2942] dark:text-blue-400 hover:underline shrink-0">Buka Saran →</button>
               </div>
@@ -708,11 +708,17 @@
             <button data-rbac-action="export_sensitive" onclick="exportBpjsCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV BPJS</button>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <select id="filter-bpjs-mode" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
-                <option value="ALL">Semua Karyawan</option><option value="ALERT">Perlu Tindakan Saja</option><option value="AKTIF">Aktif Semua</option>
-              </select>
-              <select id="filter-bpjs-loc" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
+            <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+              <div class="relative flex-1 min-w-0">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>
+                <input id="search-bpjs" type="text" oninput="renderBpjs()" placeholder="Cari Nama / NIK / No. JKN / KPJ..." class="w-full h-10 pl-9 pr-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2942]" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-center gap-2.5 shrink-0">
+                <select id="filter-bpjs-mode" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]">
+                  <option value="ALL">Semua Karyawan</option><option value="ALERT">Perlu Tindakan Saja</option><option value="AKTIF">Aktif Semua</option>
+                </select>
+                <select id="filter-bpjs-loc" onchange="renderBpjs()" class="h-10 px-3.5 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
+              </div>
             </div>
             <div class="hr-table-scroll">
               <table class="hr-table-sticky w-full text-left border-collapse text-sm">
@@ -792,21 +798,12 @@
 
         <!-- 07 / LOKASI PENEMPATAN -->
         <section id="page-loc" class="hidden space-y-6">
-          <div>
-            <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Geofencing</span></div>
-            <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Lokasi Penempatan</h2>
-          </div>
-          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
-            <h3 class="text-sm font-bold text-[#0F2942] dark:text-white mb-4">+ Tambah Lokasi</h3>
-            <form onsubmit="addLocation(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kode Lokasi (CSV)</label><input id="l-kode" placeholder="MJK-01" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nama Lokasi</label><input id="l-nama" placeholder="Nama Kantor / Site" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kota</label><input id="l-kota" placeholder="Nama Kota" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Latitude</label><input id="l-lat" type="number" step="any" placeholder="-7.4726" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Longitude</label><input id="l-lng" type="number" step="any" placeholder="112.4341" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
-              <div><label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Radius (Meter)</label><input id="l-rad" type="number" value="100" required class="w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono tabular-nums" /></div>
-              <div class="sm:col-span-2 lg:col-span-3 flex justify-end pt-1"><button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Lokasi</button></div>
-            </form>
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Geofencing</span></div>
+              <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Lokasi Penempatan</h2>
+            </div>
+            <button type="button" onclick="openAddLocModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors">+ Tambah Lokasi</button>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div class="hr-table-scroll">

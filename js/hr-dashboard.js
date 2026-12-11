@@ -698,8 +698,9 @@
     if (kpiFollowCard) {
       kpiFollowCard.classList.toggle('hover:border-rose-400', totalFollow > 0);
       kpiFollowCard.classList.toggle('dark:hover:border-rose-500/60', totalFollow > 0);
-      kpiFollowCard.classList.toggle('hover:border-emerald-400', totalFollow === 0);
-      kpiFollowCard.classList.toggle('dark:hover:border-emerald-500/60', totalFollow === 0);
+      kpiFollowCard.classList.toggle('hover:border-slate-300', totalFollow === 0);
+      kpiFollowCard.classList.toggle('dark:hover:border-slate-700', totalFollow === 0);
+      kpiFollowCard.classList.remove('hover:border-emerald-400', 'dark:hover:border-emerald-500/60', 'border-emerald-400', 'border-emerald-500', 'dark:border-emerald-500/60');
     }
     if (kFollowSub) {
       var parts = [];
@@ -710,10 +711,17 @@
   }
 
   function renderActionCenter(m) {
+    var pillNeutralCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+    var pillAlertRoseCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
+    var pillAlertAmberCls = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
+
     // 1. Pengajuan Menunggu Persetujuan (maks. 5 terbaru)
     var reqBody = document.getElementById('dash-ac-requests');
     var reqBadge = document.getElementById('dash-ac-req-count');
-    if (reqBadge) reqBadge.textContent = m.pendingRequests.length;
+    if (reqBadge) {
+      reqBadge.textContent = m.pendingRequests.length;
+      reqBadge.className = m.pendingRequests.length > 0 ? pillAlertRoseCls : pillNeutralCls;
+    }
     if (reqBody) {
       var topReqs = m.pendingRequests.slice(0, 5);
       if (!topReqs.length) {
@@ -748,7 +756,10 @@
     // 2. Saran Publik Terbaru (maks. 5 yang belum ditindaklanjuti)
     var fbBody = document.getElementById('dash-ac-feedback');
     var fbBadge = document.getElementById('dash-ac-fb-count');
-    if (fbBadge) fbBadge.textContent = m.newFeedbacks.length;
+    if (fbBadge) {
+      fbBadge.textContent = m.newFeedbacks.length;
+      fbBadge.className = m.newFeedbacks.length > 0 ? pillAlertAmberCls : pillNeutralCls;
+    }
     if (fbBody) {
       var topFb = m.newFeedbacks.slice(0, 5);
       if (!topFb.length) {
