@@ -9,6 +9,8 @@
     token: '',
     mode: 'today', // 'today' | '7d' | 'month'
     date: getTodayWIB(),
+    followToday: true,
+    requestVersion: 0,
     month: getTodayWIB().slice(0, 7),
     locationId: '',
     locations: [],
@@ -155,6 +157,7 @@
   window.monitorChangeDate = function(val) {
     if (!val) return;
     state.date = val;
+    state.followToday = val === getTodayWIB();
     syncDateDisplay();
     fetchMonitorData(true);
   };
@@ -176,7 +179,7 @@
 
   window.monitorSwitchTab = function(mode) {
     if (mode !== 'today' && mode !== '7d' && mode !== 'month') mode = 'today';
-    if (state.mode === mode && state.data) return;
+    if (state.mode === mode && state.data && !(state.followToday && state.date !== getTodayWIB())) return;
     state.mode = mode;
     state.expandedEmpIds = {};
     updateTabUI();
@@ -516,7 +519,17 @@
     }
   }
 
-  function fetchMonitorData(isReload) {
+  async function fetchMonitorData(isReload) {
+    const version = ++state.requestVersion;
+    if (state.followToday) {
+      state.date = getTodayWIB();
+      document.getElementById('mon-date-input').value = state.date;
+      syncDateDisplay();
+    }
+    // Jangan tampilkan hasil lama di bawah filter yang baru.
+    document.getElementById('mon-view-today').classList.add('hidden');
+    document.getElementById('mon-view-recap').classList.add('hidden');
+    if (isReload) showInlineAlert('');
     var btn = document.getElementById('mon-refresh-btn');
     if (btn && isReload) {
       btn.disabled = true;
@@ -531,34 +544,35 @@
       p_location_id: state.locationId || null
     };
 
-    sb.rpc('os_monitor_get_data', params).then(function(res) {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = '<span>↻</span><span class="hidden sm:inline">Muat Ulang</span>';
-      }
-      var d = res && res.data;
-      if (res && !res.error && d && d.ok) {
+    try {
+      const res = await sb.rpc('os_monitor_get_data', params);
+      if (version !== state.requestVersion) return;
+      const d = res?.data;
+      if (!res?.error && d?.ok) {
         renderData(d);
+        updateTabUI();
         return;
       }
-      var errMsg = (d && d.error) || (res && res.error && res.error.message) || 'Link monitoring tidak valid atau sudah dinonaktifkan.';
-      if (!state.data) {
-        showFatalError(errMsg);
-      } else {
-        showInlineAlert(errMsg);
-      }
-    }).catch(function() {
-      if (btn) {
+      const msg = d?.error || res?.error?.message || 'Link monitoring tidak valid atau sudah dinonaktifkan.';
+      if (state.data) showInlineAlert(msg);
+      else showFatalError(msg);
+    } catch (err) {
+      if (version !== state.requestVersion) return;
+      if (state.data) showInlineAlert('Koneksi terganggu. Silakan coba muat ulang.');
+      else showFatalError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu muat ulang halaman.');
+    } finally {
+      if (version === state.requestVersion && btn) {
         btn.disabled = false;
         btn.innerHTML = '<span>↻</span><span class="hidden sm:inline">Muat Ulang</span>';
       }
-      if (!state.data) {
-        showFatalError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu muat ulang halaman.');
-      } else {
-        showInlineAlert('Koneksi terganggu. Silakan coba muat ulang.');
-      }
-    });
+    }
   }
+
+  document.addEventListener('visibilitychange', function() {
+    if (!document.hidden && state.token && state.followToday && state.date !== getTodayWIB()) {
+      fetchMonitorData(true);
+    }
+  });
 
   window.addEventListener('DOMContentLoaded', function() {
     initTheme();

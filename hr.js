@@ -212,12 +212,12 @@ function setActiveCompany(comp) {
     if (typeof window.hrSettingsInitCompany === 'function') window.hrSettingsInitCompany(comp);
     if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
     var firstPage = (typeof window.hrGetFirstAllowedPage === 'function') ? window.hrGetFirstAllowedPage() : 'dash';
-    showHrPage(firstPage, document.getElementById('nav-' + firstPage));
+    showHrPage(firstPage, document.getElementById('nav-' + firstPage), true);
     loadHrData();
   });
 }
 
-function showHrPage(id, btn) {
+function showHrPage(id, btn, deferData) {
   var reqFlag = PAGE_FEATURE_MAP[id];
   var blockedByFeature = !!(reqFlag && !hasFeature(reqFlag));
   var blockedByRbac = (typeof window.hrCanMenu === 'function' && !window.hrCanMenu(id));
@@ -234,8 +234,8 @@ function showHrPage(id, btn) {
   document.getElementById('sidebar').classList.add('-translate-x-full');
   document.getElementById('sidebar-backdrop').classList.add('hidden');
   if (typeof window.hrUiSyncPage === 'function') window.hrUiSyncPage(id);
-  if (id === 'dash' && typeof window.hrDashOnPageOpen === 'function') window.hrDashOnPageOpen();
-  if (id === 'eval' && typeof window.hrEvalOnPageOpen === 'function') window.hrEvalOnPageOpen();
+  if (!deferData && id === 'dash' && typeof window.hrDashOnPageOpen === 'function') window.hrDashOnPageOpen();
+  if (!deferData && id === 'eval' && typeof window.hrEvalOnPageOpen === 'function') window.hrEvalOnPageOpen();
   if (id === 'set' && typeof window.hrSettingsOnPageOpen === 'function') window.hrSettingsOnPageOpen();
 }
 
@@ -267,7 +267,39 @@ function logoutHr() {
   sb.auth.signOut().then(function() { location.reload(); });
 }
 
-function loadHrData(notify) {
+// Kalender reguler admin. Rekap dan evaluasi SHIFT mengikuti jadwal dinamis.
+function isWorkday(dateStr, pattern, holidays) {
+  if (holidays && holidays[dateStr]) return false;
+  var day = new Date(dateStr + 'T00:00:00Z').getUTCDay();
+  return day >= 1 && day <= (pattern === '5_HARI' ? 5 : 6);
+}
+
+function checkedRows(result) {
+  if (result?.error) throw result.error;
+  if (!Array.isArray(result?.data)) throw new Error('Respons data tidak lengkap.');
+  return result.data;
+}
+
+// Buat query baru tiap halaman. Kolom id memecah seri pada urutan tanggal/jam.
+async function fetchAttendancePages(columns, filter, orderBy = 'tanggal', ascending = true) {
+  var rows = [], total = null;
+  const batch = 1000;
+  do {
+    const query = sb.from('hris_attendance').select(columns, rows.length ? {} : { count: 'exact' });
+    const result = await filter(query).order(orderBy, { ascending }).order('id')
+      .range(rows.length, rows.length + batch - 1);
+    const page = checkedRows(result);
+    if (!rows.length) total = result.count;
+    if (!page.length && total > rows.length) throw new Error('Data presensi tidak lengkap.');
+    rows.push(...page);
+    if (total == null && page.length < batch) break;
+  } while (total == null || rows.length < total);
+  return rows;
+}
+
+var attendancePriority = { DINAS_LUAR: 6, HADIR: 5, TERLAMBAT: 4, SAKIT: 3, IZIN: 2, CUTI: 2, ALPA: 1, ALPHA: 1 };
+
+function loadHrData(notify, skipDashboard) {
   if (!activeCompany) return Promise.resolve();
   var cid = activeCompany.id;
   return Promise.all([
@@ -276,10 +308,12 @@ function loadHrData(notify) {
     sb.from('hris_bpjs').select('*, hris_employees(id, nik_karyawan, nama_lengkap, nik_ktp, no_kk, status_kerja, location_id)').eq('company_id', cid),
     sb.from('hris_requests').select('*, hris_employees(nik_karyawan, nama_lengkap, location_id)').eq('company_id', cid).order('created_at', { ascending: false })
   ]).then(function(r) {
-    var allLocs = r[0].data || [];
-    var allEmps = r[1].data || [];
-    var allBpjs = r[2].data || [];
-    var allReqs = r[3].data || [];
+    r.forEach(checkedRows);
+    if (activeCompany?.id !== cid) return false;
+    var allLocs = r[0].data;
+    var allEmps = r[1].data;
+    var allBpjs = r[2].data;
+    var allReqs = r[3].data;
     hrCache.allLocations = allLocs;
 
     var allowedLocs = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
@@ -298,9 +332,13 @@ function loadHrData(notify) {
     renderLocations(); renderEmployees(); renderBpjs(); renderRequests(); loadAttendance();
     if (typeof window.hrApplyRbacToUI === 'function') window.hrApplyRbacToUI();
     if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
-    if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(!!notify);
+    if (!skipDashboard && typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(!!notify);
     if (typeof window.hrEvalOnDataLoaded === 'function') window.hrEvalOnDataLoaded();
-    if (notify) showToast('Data dashboard diperbarui');
+    if (notify) showToast('Data utama diperbarui');
+    return true;
+  }).catch(function() {
+    showToast('Data utama gagal dimuat. Coba muat ulang.', true);
+    return false;
   });
 }
 
@@ -377,32 +415,54 @@ function formatDistanceIndo(meters) {
 }
 
 // ===== 02 / PRESENSI HARIAN & REKAP =====
-function loadAttendance() {
+var attendanceRequestVersion = 0, monthlyRequestVersion = 0;
+
+function setPresExportEnabled(kind, enabled) {
+  document.querySelectorAll('[data-pres-export="' + kind + '"]').forEach(function(button) {
+    button.disabled = !enabled;
+  });
+}
+
+function dailyNotice(message) {
+  document.getElementById('absen-body').innerHTML = '<tr><td colspan="9" class="py-6 px-4 text-slate-500">' + esc(message) + '</td></tr>';
+  document.getElementById('absen-gallery').textContent = message;
+  document.getElementById('table-count-info').textContent = message;
+  document.getElementById('belum-card').classList.add('hidden');
+  ['hadir', 'dl', 'non', 'belum'].forEach(function(key) {
+    document.getElementById('kpi-h-' + key).textContent = '—';
+  });
+}
+
+async function loadAttendance() {
   if (!activeCompany) return;
-  var dateEl = document.getElementById('filter-date');
-  var tgl = (dateEl && dateEl.value) ? dateEl.value : getTodayWIB();
-  if (dateEl && !dateEl.value) dateEl.value = tgl;
-  if (typeof window.syncIndoDateDisplay === 'function') window.syncIndoDateDisplay('filter-date');
-  sb.from('hris_attendance')
-    .select('*, hris_locations(nama_lokasi), hris_employees(nik_karyawan, nik_ktp, nama_lengkap, jabatan, location_id, work_pattern, is_shift_24h, hris_locations(nama_lokasi))')
-    .eq('company_id', activeCompany.id)
-    .eq('tanggal', tgl)
-    .order('created_at', { ascending: false })
-    .then(function(res) {
-      var rows = res.data || [];
-      if (typeof window.hrGetAllowedLocationIds === 'function' && window.hrGetAllowedLocationIds()) {
-        rows = rows.filter(function(a) {
-          var lid = a.location_id || (a.hris_employees && a.hris_employees.location_id);
-          return window.hrIsLocationAllowed(lid);
-        });
-      }
-      hrCache.attendance = rows;
-      if (tgl === getTodayWIB() && typeof window.hrDashOnDataLoaded !== 'function') {
-        var kHadirEl = document.getElementById('k-hadir');
-        if (kHadirEl) kHadirEl.textContent = hrCache.attendance.length;
-      }
-      renderAttendanceTable();
-    });
+  const version = ++attendanceRequestVersion, cid = activeCompany.id;
+  const dateEl = document.getElementById('filter-date');
+  const tgl = dateEl.value || getTodayWIB();
+  dateEl.value = tgl;
+  const current = () => version === attendanceRequestVersion && activeCompany?.id === cid && dateEl.value === tgl;
+  window.syncIndoDateDisplay?.('filter-date');
+  document.getElementById('active-date-badge').textContent = formatIndoDate(tgl);
+  setPresExportEnabled('daily', false);
+  hrCache.attendanceLoadedDate = null;
+  dailyNotice('Memuat presensi...');
+  try {
+    let rows = await fetchAttendancePages(
+      '*, hris_locations(nama_lokasi), hris_employees(nik_karyawan, nik_ktp, nama_lengkap, jabatan, location_id, work_pattern, is_shift_24h, hris_locations(nama_lokasi))',
+      q => q.eq('company_id', cid).eq('tanggal', tgl), 'created_at', false);
+    if (!current()) return;
+    if (window.hrGetAllowedLocationIds?.()) {
+      rows = rows.filter(a => window.hrIsLocationAllowed(a.location_id || a.hris_employees?.location_id));
+    }
+    hrCache.attendance = rows;
+    hrCache.attendanceLoadedDate = tgl;
+    renderAttendanceTable();
+    setPresExportEnabled('daily', true);
+  } catch (err) {
+    if (!current()) return;
+    hrCache.attendanceLoadedDate = null;
+    dailyNotice('Presensi gagal dimuat. Pilih ulang tanggal untuk mencoba lagi.');
+    showToast('Gagal memuat presensi harian.', true);
+  }
 }
 
 function escJsStr(s) {
@@ -698,6 +758,7 @@ function renderAttendanceGallery(rows, dupDevMap) {
 
 function renderAttendanceTable() {
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
+  if (hrCache.attendanceLoadedDate !== tgl) return;
   if (typeof window.syncIndoDateDisplay === 'function') window.syncIndoDateDisplay('filter-date');
   var q = (document.getElementById('search-pres').value || '').toLowerCase();
   var locId = document.getElementById('filter-pres-loc').value;
@@ -718,7 +779,7 @@ function renderAttendanceTable() {
   locRows.forEach(function(a) {
     if (a.status === 'DINAS_LUAR') kDl++;
     else if (isNonWorkStatus(a.status)) kNon++;
-    else kHadir++;
+    else if (a.status === 'HADIR' || a.status === 'TERLAMBAT') kHadir++;
   });
   document.getElementById('kpi-h-hadir').textContent = kHadir;
   document.getElementById('kpi-h-dl').textContent = kDl;
@@ -1034,13 +1095,15 @@ function openAttModal(attId) {
   var a = hrCache.attendance.find(function(x) { return x.id === attId; });
   if (!a) return;
   var emp = a.hris_employees || {};
-  var st = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
+  var st = a.status;
   var isNextDay = !!(a.jam_pulang && a.tanggal && getDateWIB(a.jam_pulang) > a.tanggal);
   var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + hrCache.locations.map(function(l) {
     return '<option value="' + l.id + '" ' + (a.location_id === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
   }).join('');
-  var stOpts = ['HADIR', 'DINAS_LUAR', 'IZIN', 'CUTI', 'SAKIT'].map(function(o) {
-    return '<option value="' + o + '" ' + (st === o ? 'selected' : '') + '>' + o.replace('_', ' ') + '</option>';
+  var choices = ['HADIR', 'TERLAMBAT', 'DINAS_LUAR', 'IZIN', 'CUTI', 'SAKIT'];
+  if (st && !choices.includes(st)) choices.push(st);
+  var stOpts = choices.map(function(o) {
+    return '<option value="' + esc(o) + '" ' + (st === o ? 'selected' : '') + '>' + esc(o.replace('_', ' ')) + '</option>';
   }).join('');
 
   openModal(
@@ -1096,59 +1159,80 @@ function deleteAttendance(id) {
 }
 
 // ===== REKAP BULANAN & EXPORT MATRIKS EXCEL (.XLSX) =====
-function loadMonthlyRecap() {
+async function loadMonthlyRecap() {
   if (!activeCompany || !hasFeature('people_rekap_bulanan')) return;
-  var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
-  var parts = ym.split('-');
-  var lastDay = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10), 0).getDate();
-  var prevDate = addDaysStr(ym + '-01', -1);
-  var endDate = ym + '-' + String(lastDay).padStart(2, '0');
-  document.getElementById('recap-body').innerHTML = '<tr><td colspan="10" class="py-6 px-4 text-slate-400">Menghitung rekap bulan ' + ym + '...</td></tr>';
-  sb.from('hris_attendance')
-    .select('employee_id, tanggal, jam_masuk, jam_pulang, status, foto_masuk_url, foto_pulang_url')
-    .eq('company_id', activeCompany.id)
-    .gte('tanggal', prevDate).lte('tanggal', endDate)
-    .order('jam_masuk', { ascending: true })
-    .then(function(res) {
-      var rows = res.data || [];
-      if (typeof window.hrGetAllowedLocationIds === 'function' && window.hrGetAllowedLocationIds()) {
-        var allowedEmpMap = {};
-        hrCache.employees.forEach(function(e) { allowedEmpMap[e.id] = true; });
-        rows = rows.filter(function(a) { return !!allowedEmpMap[a.employee_id]; });
-      }
-      hrCache.monthlyRaw = rows;
-      hrCache.monthlyLoadedYm = ym;
-      renderMonthlyRecap();
-    });
+  const version = ++monthlyRequestVersion, cid = activeCompany.id;
+  const input = document.getElementById('filter-month');
+  const ym = input.value || getTodayWIB().slice(0, 7);
+  input.value = ym;
+  const current = () => version === monthlyRequestVersion && activeCompany?.id === cid && input.value === ym;
+  const [year, month] = ym.split('-').map(Number);
+  const prevDate = addDaysStr(ym + '-01', -1);
+  const endDate = ym + '-' + new Date(year, month, 0).getDate();
+  const body = document.getElementById('recap-body');
+  hrCache.monthlyLoadedYm = null;
+  setPresExportEnabled('monthly', false);
+  body.innerHTML = '<tr><td colspan="11" class="py-6 px-4 text-slate-400">Menghitung rekap bulan ' + ym + '...</td></tr>';
+  try {
+    let rows = await fetchAttendancePages(
+      'employee_id, tanggal, jam_masuk, jam_pulang, status, foto_masuk_url, foto_pulang_url',
+      q => q.eq('company_id', cid).gte('tanggal', prevDate).lte('tanggal', endDate), 'jam_masuk');
+    if (!current()) return;
+    if (window.hrGetAllowedLocationIds?.()) {
+      const allowed = new Set(hrCache.employees.map(e => e.id));
+      rows = rows.filter(a => allowed.has(a.employee_id));
+    }
+    hrCache.monthlyRaw = rows;
+    hrCache.monthlyLoadedYm = ym;
+    renderMonthlyRecap();
+    setPresExportEnabled('monthly', true);
+  } catch (err) {
+    if (!current()) return;
+    hrCache.monthlyLoadedYm = null;
+    body.innerHTML = '<tr><td colspan="11" class="py-6 px-4 text-rose-600">Rekap gagal dimuat. Silakan muat ulang.</td></tr>';
+    showToast('Gagal memuat rekap bulanan.', true);
+  }
 }
 
 function renderMonthlyRecap() {
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
   var locId = document.getElementById('filter-recap-loc').value;
-  var emp24Map = {};
-  hrCache.employees.forEach(function(e) { emp24Map[e.id] = !!e.is_shift_24h; });
-
-  var map = {};
-  hrCache.monthlyRaw.forEach(function(a) {
-    if (!a.tanggal || a.tanggal.indexOf(ym) !== 0) return;
-    if (!map[a.employee_id]) map[a.employee_id] = { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, lupa: 0 };
-    var m = map[a.employee_id];
-    if (a.status === 'DINAS_LUAR') m.dl++;
-    else if (a.status === 'IZIN') m.izin++;
-    else if (a.status === 'CUTI') m.cuti++;
-    else if (a.status === 'SAKIT') m.sakit++;
-    else m.hadir++;
-    if (isLupaPulang(a, emp24Map[a.employee_id])) m.lupa++;
-  });
+  if (hrCache.monthlyLoadedYm === null || (hrCache.monthlyLoadedYm && hrCache.monthlyLoadedYm !== ym)) return;
+  const byEmployee = new Map();
+  for (const a of hrCache.monthlyRaw) {
+    if (!a.tanggal?.startsWith(ym + '-')) continue;
+    if (!byEmployee.has(a.employee_id)) byEmployee.set(a.employee_id, new Map());
+    const days = byEmployee.get(a.employee_id);
+    const status = String(a.status || '').toUpperCase();
+    if (!attendancePriority[status]) continue;
+    const day = days.get(a.tanggal) || { priority: 0, shifts: [] };
+    if (attendancePriority[status] >= day.priority) {
+      day.priority = attendancePriority[status];
+      day.status = status;
+    }
+    if (['HADIR', 'TERLAMBAT', 'DINAS_LUAR'].includes(status)) day.shifts.push(a);
+    days.set(a.tanggal, day);
+  }
 
   var list = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId); });
   hrCache.monthlySummary = [];
   var html = '';
   list.forEach(function(e) {
-    var m = map[e.id] || { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, lupa: 0 };
+    const m = { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, alpa: 0, lupa: 0 };
+    byEmployee.get(e.id)?.forEach(function(day) {
+      switch (day.status) {
+        case 'HADIR': case 'TERLAMBAT': m.hadir++; break;
+        case 'DINAS_LUAR': m.dl++; break;
+        case 'IZIN': m.izin++; break;
+        case 'CUTI': m.cuti++; break;
+        case 'SAKIT': m.sakit++; break;
+        case 'ALPA': case 'ALPHA': m.alpa++; break;
+      }
+      if (day.shifts.some(a => isLupaPulang(a, e.is_shift_24h))) m.lupa++;
+    });
     var total = m.hadir + m.dl;
     var loc = e.hris_locations ? e.hris_locations.nama_lokasi : '-';
-    hrCache.monthlySummary.push({ nik: e.nik_ktp || e.nik_karyawan, nama: e.nama_lengkap, loc: loc, hadir: m.hadir, dl: m.dl, izin: m.izin, cuti: m.cuti, sakit: m.sakit, lupa: m.lupa, total: total });
+    hrCache.monthlySummary.push({ nik: e.nik_ktp || e.nik_karyawan, nama: e.nama_lengkap, loc: loc, hadir: m.hadir, dl: m.dl, izin: m.izin, cuti: m.cuti, sakit: m.sakit, alpa: m.alpa, lupa: m.lupa, total: total });
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
       '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(e.nama_lengkap) + '</td>' +
@@ -1158,17 +1242,18 @@ function renderMonthlyRecap() {
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.izin + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.cuti + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.sakit + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.alpa + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + (m.lupa > 0 ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 font-bold">' + m.lupa + '</span>' : '0') + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold text-right text-[#0F2942] dark:text-white">' + total + '</td></tr>';
   });
   var emptyRecapHtml = (typeof window.hrEmptyStateHtml === 'function')
     ? window.hrEmptyStateHtml({
-        colspan: 10,
+        colspan: 11,
         title: 'Tidak ada karyawan aktif di lokasi ini',
         description: locId ? 'Coba pilih "Semua Lokasi" untuk melihat seluruh rekap karyawan aktif.' : 'Belum ada karyawan aktif yang terdaftar.',
         resetOnclick: locId ? 'document.getElementById(\'filter-recap-loc\').value=\'\'; renderMonthlyRecap();' : ''
       })
-    : '<tr><td colspan="10" class="py-6 px-4 text-center text-slate-400">Tidak ada karyawan aktif di lokasi ini.</td></tr>';
+    : '<tr><td colspan="11" class="py-6 px-4 text-center text-slate-400">Tidak ada karyawan aktif di lokasi ini.</td></tr>';
   document.getElementById('recap-body').innerHTML = html || emptyRecapHtml;
 }
 
@@ -1253,7 +1338,6 @@ function buildMonthlyMatrixModel() {
     dayMeta.push({ d: d, dd: dd, ymd: ymd, dow: dow, isHoliday: !!holMap[ymd] });
   }
 
-  var statusPriority = { DINAS_LUAR: 6, HADIR: 5, TERLAMBAT: 4, SAKIT: 3, IZIN: 2, CUTI: 2, ALPA: 1, ALPHA: 1 };
   var grand = { H: 0, T: 0, I: 0, S: 0, A: 0 };
 
   var rows = emps.map(function(e, idx) {
@@ -1265,21 +1349,19 @@ function buildMonthlyMatrixModel() {
     for (var i = 0; i < dayMeta.length; i++) {
       var dm = dayMeta[i];
       var list = empRecs[dm.ymd] || [];
-      var isScheduledOff = (wp === '5_HARI')
-        ? (dm.dow === 0 || dm.dow === 6 || dm.isHoliday)
-        : (wp === '6_HARI' ? (dm.dow === 0 || dm.isHoliday) : false);
+      var isScheduledOff = wp !== 'SHIFT' && !isWorkday(dm.ymd, wp, holMap);
 
       // ATURAN UTAMA: Data absen riil SELALU MENANG di atas jadwal libur/akhir pekan/tanggal merah
       if (list.length > 0) {
         var primary = list[0];
         var bestPrio = -1;
         list.forEach(function(item) {
-          var stU = String(item.status || 'HADIR').toUpperCase();
-          var pr = statusPriority[stU] || 0;
+          var stU = String(item.status || '').toUpperCase();
+          var pr = attendancePriority[stU] || 0;
           if (pr >= bestPrio) { bestPrio = pr; primary = item; }
         });
 
-        var st = String(primary.status || 'HADIR').toUpperCase();
+        var st = String(primary.status || '').toUpperCase();
         var inTimes = [], outTimes = [], firstPhoto = '', photoIn = '', photoOut = '';
         var inPlain = [], outPlain = [];
         list.forEach(function(item) {
@@ -1335,13 +1417,16 @@ function buildMonthlyMatrixModel() {
           detBot = outStr || '-';
           detText = inStr ? (detTop + '\n' + detBot) : 'HADIR';
           detCls = 'd-work';
-        } else {
+        } else if (st === 'HADIR' || st === 'TERLAMBAT') {
           // HADIR (atau TERLAMBAT pada pola SHIFT yang tidak dihitung terlambat)
           sumCode = 'H'; sumCls = 'c-h'; cnt.H++;
           detTop = inStr || 'HADIR';
           detBot = outStr || '-';
           detText = inStr ? (detTop + '\n' + detBot) : 'HADIR';
           detCls = 'd-work';
+        } else {
+          sumCode = '-'; sumCls = 'off'; detCls = 'd-off';
+          detTop = st || '-'; detText = detTop;
         }
 
         days.push({
@@ -1522,9 +1607,7 @@ function exportMonthlyMatrixXLSX() {
   if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   if (typeof XLSX === 'undefined') { showToast('Library Excel belum termuat.', true); return; }
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
-  if (hrCache.monthlyLoadedYm !== ym) {
-    loadMonthlyRecap();
-  }
+  if (hrCache.monthlyLoadedYm !== ym) return showToast('Tunggu rekap selesai dimuat.', true);
   var model = buildMonthlyMatrixModel();
   if (!model.ok) { showToast(model.error || 'Tidak ada karyawan aktif untuk diekspor.', true); return; }
   var wb = buildMonthlyExcelWorkbook(model);
@@ -1536,9 +1619,7 @@ function exportMonthlyMatrixXLSX() {
 // ===== CETAK MATRIKS PRESENSI BULANAN (2 MODE: REKAP RINGKAS & DETAIL JAM — A4 / F4 LANDSCAPE) =====
 function openPrintMatrixModal() {
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
-  if (hrCache.monthlyLoadedYm !== ym) {
-    loadMonthlyRecap();
-  }
+  if (hrCache.monthlyLoadedYm !== ym) return showToast('Tunggu rekap selesai dimuat.', true);
   var locId = document.getElementById('filter-recap-loc').value;
   var locObj = hrCache.locations.find(function(l) { return l.id === locId; });
   var locLabel = locObj ? (locObj.nama_lokasi + (locObj.kota ? ' (' + locObj.kota + ')' : '')) : 'Semua Lokasi Penempatan';
@@ -1612,6 +1693,9 @@ function onMatrixPaperChange(size) {
 }
 
 function confirmPrintMatrixModal() {
+  if (hrCache.monthlyLoadedYm !== document.getElementById('filter-month').value) {
+    return showToast('Tunggu rekap selesai dimuat.', true);
+  }
   var paperEl = document.querySelector('input[name="matrix-paper-size"]:checked');
   var modeEl = document.querySelector('input[name="matrix-print-mode"]:checked');
   var paper = paperEl ? paperEl.value : 'A4';
@@ -2312,15 +2396,14 @@ function emp360Empty(msg) {
 function emp360Load(e) {
   emp360State.empId = e.id;
   var cid = activeCompany.id;
-  var now = new Date();
+  var now = new Date(getTodayWIB() + 'T00:00:00');
   var startY = now.getFullYear(), startM = now.getMonth() - 5;
   var startD = new Date(startY, startM, 1);
   var startStr = startD.getFullYear() + '-' + String(startD.getMonth() + 1).padStart(2, '0') + '-01';
 
-  var pAtt = sb.from('hris_attendance')
-    .select('tanggal, status, location_id, hris_locations(nama_lokasi)')
-    .eq('company_id', cid).eq('employee_id', e.id).gte('tanggal', startStr).order('tanggal', { ascending: true }).limit(1000)
-    .then(function(r) { return r; }, function(err) { return { error: err }; });
+  var pAtt = fetchAttendancePages('tanggal, status, location_id, hris_locations(nama_lokasi)',
+    q => q.eq('company_id', cid).eq('employee_id', e.id).gte('tanggal', startStr))
+    .then(data => ({ data }), error => ({ error }));
   var pEval = sb.from('os_evaluations')
     .select('avg_score, evaluator_type, submitted_at, os_eval_periods(nama_periode)')
     .eq('company_id', cid).eq('employee_id', e.id).order('submitted_at', { ascending: false }).limit(60)
@@ -2347,7 +2430,7 @@ function emp360Load(e) {
 function emp360RenderAttendance(r) {
   if (!r || r.error) return emp360Empty('Data kehadiran tidak dapat dimuat.');
   var rows = r.data || [];
-  var now = new Date();
+  var now = new Date(getTodayWIB() + 'T00:00:00');
   var months = [];
   for (var i = 5; i >= 0; i--) {
     var d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -3182,25 +3265,57 @@ function downloadEmpTemplate() {
 }
 
 function parseCsvDate(raw) {
-  var s = String(raw || '').trim();
-  if (!s) return null;
-  var ymd = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
-  if (ymd) return ymd[1] + '-' + String(ymd[2]).padStart(2, '0') + '-' + String(ymd[3]).padStart(2, '0');
-  var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-  if (dmy) return dmy[3] + '-' + String(dmy[2]).padStart(2, '0') + '-' + String(dmy[1]).padStart(2, '0');
-  return null;
+  const value = String(raw || '').trim();
+  const ymd = value.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  const dmy = value.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!ymd && !dmy) return null;
+  const [year, month, day] = ymd ? ymd.slice(1) : dmy.slice(1).reverse();
+  const iso = year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
+  const date = new Date(iso + 'T00:00:00Z');
+  return year !== '0000' && !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
-function parseCSVLine(line, delim) {
-  var res = [], cur = '', inQ = false;
-  for (var i = 0; i < line.length; i++) {
-    var ch = line[i];
-    if (ch === '"') inQ = !inQ;
-    else if (ch === delim && !inQ) { res.push(cur.trim()); cur = ''; }
-    else cur += ch;
+// Pemisah pertama di luar kutipan menentukan format file.
+function parseEmployeeCSV(raw) {
+  const text = String(raw || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const rows = [];
+  let delim = '', cells = [], field = '', quoted = false, closed = false;
+  let line = 1, start = 1;
+  for (let i = 0; i <= text.length; i++) {
+    const ch = i === text.length ? '\n' : text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') { quoted = false; closed = true; }
+      else { field += ch; if (ch === '\n') line++; }
+      continue;
+    }
+    if (!delim && (ch === ',' || ch === ';')) delim = ch;
+    if (ch === delim || ch === '\n') {
+      cells.push(field.trim());
+      field = '';
+      closed = false;
+      if (ch === '\n') {
+        if (cells.some(Boolean)) rows.push({ line: start, cells });
+        cells = [];
+        start = ++line;
+      }
+    } else if (closed) {
+      if (ch.trim()) throw new Error('Karakter setelah kutipan pada baris ' + line);
+    } else if (ch === '"') {
+      if (field.trim()) throw new Error('Kutipan tidak sesuai pada baris ' + line);
+      field = '';
+      quoted = true;
+    } else {
+      field += ch;
+    }
   }
-  res.push(cur.trim());
-  return res;
+  if (quoted) throw new Error('Kutipan belum ditutup pada baris ' + start);
+  if (rows.length < 2) throw new Error('File CSV kosong atau tidak berisi data.');
+  return rows;
+}
+
+function csvEmployeeKey(row) {
+  return String(row.x?.id_karyawan || '').trim().toUpperCase() || row.nik;
 }
 
 var csvImportState = { rows: [], onlyBad: false, uid: 0, importing: false };
@@ -3220,18 +3335,34 @@ function csvNormPhone(raw) {
 }
 
 function csvValidateAll() {
-  var nikCount = {};
-  csvImportState.rows.forEach(function(r) { if (r.nik) nikCount[r.nik] = (nikCount[r.nik] || 0) + 1; });
-  var existing = {};
-  (hrCache.employees || []).forEach(function(e) { if (e.nik_ktp) existing[e.nik_ktp] = true; if (e.nik_karyawan) existing[e.nik_karyawan] = true; });
+  const nikCount = new Map(), keyCount = new Map();
+  csvImportState.rows.forEach(function(r) {
+    const key = csvEmployeeKey(r);
+    if (r.nik) nikCount.set(r.nik, (nikCount.get(r.nik) || 0) + 1);
+    if (key) keyCount.set(key, (keyCount.get(key) || 0) + 1);
+  });
+  const existing = new Map(), existingNiks = new Map();
+  (hrCache.employees || []).forEach(function(e) {
+    if (e.nik_karyawan) existing.set(String(e.nik_karyawan).trim().toUpperCase(), e);
+    if (e.nik_ktp) existingNiks.set(String(e.nik_ktp), e);
+  });
   var locs = csvAllowedLocations();
   csvImportState.rows.forEach(function(r) {
     var er = { nama: [], nik: [], hp: [], loc: [] }, wr = { nik: [], hp: [], loc: [] };
     if (!String(r.nama || '').trim()) er.nama.push('Nama wajib diisi');
     if (!r.nik) er.nik.push('NIK kosong');
     else if (!/^\d{16}$/.test(r.nik)) er.nik.push('NIK harus 16 digit (kini ' + r.nik.length + ')');
-    if (r.nik && nikCount[r.nik] > 1) er.nik.push('NIK duplikat di dalam file');
-    if (r.nik && existing[r.nik]) wr.nik.push('Sudah ada di database (akan diperbarui)');
+    const key = csvEmployeeKey(r);
+    const birth = r.x?.tanggal_lahir || r.x?.tgl_lahir;
+    if (birth && !parseCsvDate(birth)) er.nama.push('Tanggal lahir tidak valid: ' + birth);
+    if (nikCount.get(r.nik) > 1) er.nik.push('NIK duplikat di dalam file');
+    if (keyCount.get(key) > 1) er.nik.push('ID karyawan duplikat: ' + key);
+    const byNik = existingNiks.get(r.nik), byKey = existing.get(key);
+    if ((byNik && byNik !== byKey) || (byKey?.nik_ktp && String(byKey.nik_ktp) !== r.nik)) {
+      er.nik.push('NIK dan ID karyawan tidak sesuai dengan data yang ada');
+    } else if (byKey) {
+      wr.nik.push('Sudah ada di database (akan diperbarui)');
+    }
     if (r.hp) {
       if (!/^08\d{8,11}$/.test(r.hp)) er.hp.push('Format HP tidak valid, gunakan 08xxxxxxxxxx (10–13 digit)');
     }
@@ -3359,21 +3490,33 @@ function csvToggleBad(on) {
 }
 
 function importEmpCSV() {
+  if (csvImportState.importing) return;
   if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
   var fileEl = document.getElementById('csv-file');
   var file = fileEl && fileEl.files[0];
   var st = document.getElementById('import-status');
+  csvImportState.rows = [];
+  csvRenderPreview();
   if (!file) { st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'Pilih file CSV terlebih dahulu.'; return; }
   st.className = 'text-xs font-semibold mt-2 text-blue-600'; st.textContent = 'Membaca & memvalidasi file CSV...';
 
   var reader = new FileReader();
+  function failed(message) {
+    if (!fileEl.isConnected || fileEl.files[0] !== file) return;
+    st.className = 'text-xs font-semibold mt-2 text-rose-600';
+    st.textContent = message;
+  }
+  reader.onerror = reader.onabort = () => failed('File CSV tidak dapat dibaca.');
   reader.onload = function(e) {
-    var text = String(e.target.result || '').replace(/^\uFEFF/, '');
-    var lines = text.split(/\r?\n/).filter(function(l) { return l.trim() !== ''; });
-    if (lines.length < 2) { st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'File CSV kosong.'; return; }
-
-    var delim = lines[0].indexOf(';') !== -1 ? ';' : ',';
-    var headers = parseCSVLine(lines[0], delim).map(function(h) { return h.toLowerCase().replace(/[^a-z0-9_]/g, ''); });
+    if (!fileEl.isConnected || fileEl.files[0] !== file) return;
+    let lines;
+    try {
+      lines = parseEmployeeCSV(e.target.result);
+    } catch (err) {
+      failed(err.message);
+      return;
+    }
+    var headers = lines[0].cells.map(function(h) { return h.toLowerCase().replace(/[^a-z0-9_]/g, ''); });
     var locs = csvAllowedLocations();
     var locByKey = {};
     locs.forEach(function(l) {
@@ -3383,7 +3526,8 @@ function importEmpCSV() {
 
     var rows = [];
     for (var i = 1; i < lines.length; i++) {
-      var cols = parseCSVLine(lines[i], delim), obj = {};
+      var cols = lines[i].cells, obj = {};
+      if (cols.length > headers.length) return failed('Kolom berlebih pada baris ' + lines[i].line);
       headers.forEach(function(h, idx) { obj[h] = (cols[idx] || '').trim(); });
       var nik = (obj.nik_ktp || obj.nik || '').replace(/[^0-9]/g, '');
       var locRaw = (obj.kode_lokasi || obj.lokasi || '').trim();
@@ -3391,7 +3535,7 @@ function importEmpCSV() {
       var hpNorm = csvNormPhone(hpRaw);
       csvImportState.uid++;
       rows.push({
-        uid: csvImportState.uid, line: i + 1, x: obj,
+        uid: csvImportState.uid, line: lines[i].line, x: obj,
         nama: obj.nama_lengkap || obj.nama || '', nik: nik,
         hp: hpNorm, hpFixedFrom: (hpNorm && hpNorm !== hpRaw.trim()) ? hpRaw.trim() : '',
         locId: locByKey[locRaw.toUpperCase()] || '', locRaw: locRaw,
@@ -3407,18 +3551,18 @@ function importEmpCSV() {
   reader.readAsText(file);
 }
 
-function csvCommit() {
+async function csvCommit() {
   if (csvImportState.importing) return;
   if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
   csvValidateAll();
   var valid = csvImportState.rows.filter(function(r) { return r.valid; });
   if (!valid.length) { showToast('Tidak ada baris valid untuk diimpor.', true); return; }
   var skipped = csvImportState.rows.length - valid.length;
-  var empRows = [], bpjsMeta = {};
+  var empRows = [], bpjsMeta = new Map();
   valid.forEach(function(r) {
     var obj = r.x || {};
     var pinAuto = r.nik.length >= 6 ? r.nik.slice(-6) : '123456';
-    var keyId = obj.id_karyawan ? obj.id_karyawan.toUpperCase() : r.nik;
+    var keyId = csvEmployeeKey(r);
     var s24Raw = (obj.shift_24_jam || obj.is_shift_24h || '').toUpperCase();
     var is24h = (s24Raw === 'YA' || s24Raw === 'YES' || s24Raw === 'TRUE' || s24Raw === '1' || s24Raw === '24');
     empRows.push({
@@ -3429,54 +3573,71 @@ function csvCommit() {
       no_hp: r.hp || '', alamat: obj.alamat || '', nama_bank: obj.nama_bank || '', no_rekening: obj.no_rekening || '',
       is_shift_24h: is24h, pin: pinAuto, pin_code: pinAuto
     });
-    bpjsMeta[keyId] = { no_jkn: obj.no_jkn || '', faskes_tk1: obj.faskes_tk1 || '', no_kpj: obj.no_kpj || '' };
+    bpjsMeta.set(keyId, obj);
   });
 
   csvImportState.importing = true;
   var btn = document.getElementById('btn-import-csv');
   if (btn) btn.disabled = true;
   var st = document.getElementById('import-status');
-  var CH = 100, done = 0, failMsg = '';
-  var setProg = function() {
-    var txt = 'Menyimpan ' + Math.min(done, empRows.length) + '/' + empRows.length + ' karyawan...';
-    if (btn) btn.textContent = txt;
-    if (st) { st.className = 'text-xs font-semibold mt-2 text-blue-600'; st.textContent = txt; }
-  };
-  setProg();
+  const file = document.getElementById('csv-file');
+  if (file) file.disabled = true;
+  const size = 100;
+  let biodata = 0, bpjsOk = 0, bpjsFailed = 0, bpjsExisting = 0, failMsg = '';
+  try {
+    for (let offset = 0; offset < empRows.length; offset += size) {
+      const chunk = empRows.slice(offset, offset + size);
+      if (btn) btn.textContent = 'Menyimpan ' + biodata + '/' + empRows.length + ' karyawan...';
+      const employees = checkedRows(await sb.from('hris_employees')
+        .upsert(chunk, { onConflict: 'company_id,nik_karyawan' }).select('id, nik_karyawan'));
+      biodata += employees.length;
+      if (employees.length !== chunk.length) throw new Error('Hasil penyimpanan biodata tidak lengkap.');
 
-  var chain = Promise.resolve();
-  for (var k = 0; k < empRows.length; k += CH) {
-    (function(chunk) {
-      chain = chain.then(function() {
-        if (failMsg) return;
-        return sb.from('hris_employees').upsert(chunk, { onConflict: 'company_id,nik_karyawan' }).select('id, nik_karyawan').then(function(res) {
-          if (res.error) { failMsg = res.error.message; return; }
-          var bpjsRows = (res.data || []).map(function(emp) {
-            var m = bpjsMeta[emp.nik_karyawan] || {};
-            return { company_id: activeCompany.id, employee_id: emp.id, no_jkn: m.no_jkn || null, faskes_tk1: m.faskes_tk1 || null, status_jkn: m.no_jkn ? 'AKTIF' : 'BELUM_DAFTAR', no_kpj: m.no_kpj || null, status_kpj: m.no_kpj ? 'AKTIF' : 'BELUM_DAFTAR' };
-          });
-          done += chunk.length;
-          setProg();
-          return sb.from('hris_bpjs').upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true });
-        });
+      const bpjsRows = employees.map(emp => {
+        const m = bpjsMeta.get(emp.nik_karyawan);
+        return {
+          company_id: activeCompany.id, employee_id: emp.id,
+          no_jkn: m.no_jkn || null, faskes_tk1: m.faskes_tk1 || null,
+          status_jkn: m.no_jkn ? 'AKTIF' : 'BELUM_DAFTAR',
+          no_kpj: m.no_kpj || null, status_kpj: m.no_kpj ? 'AKTIF' : 'BELUM_DAFTAR'
+        };
       });
-    })(empRows.slice(k, k + CH));
-  }
-  chain.catch(function(err) { failMsg = (err && err.message) || 'Kesalahan jaringan'; }).then(function() {
-    csvImportState.importing = false;
-    if (failMsg) {
-      showToast('Gagal import: ' + failMsg + (done ? ' (' + done + ' data sempat tersimpan)' : ''), true);
-      if (st) { st.className = 'text-xs font-semibold mt-2 text-rose-600'; st.textContent = 'Gagal: ' + failMsg; }
-      if (done) loadHrData();
-      csvRefreshStatus();
-      return;
+      // Jangan timpa kepesertaan lama dengan kolom kosong dari template.
+      const result = await sb.from('hris_bpjs')
+        .upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true, count: 'exact' });
+      if (result.error) throw result.error;
+      const inserted = result.count ?? bpjsRows.length;
+      bpjsOk += inserted;
+      bpjsExisting += bpjsRows.length - inserted;
     }
+  } catch (err) {
+    bpjsFailed = biodata - bpjsOk - bpjsExisting;
+    failMsg = err.message || 'Koneksi terganggu';
+  } finally {
+    csvImportState.importing = false;
+    if (file) file.disabled = false;
+  }
+
+  const summary = 'Biodata berhasil ' + biodata + '/' + empRows.length +
+    ' • BPJS berhasil ' + bpjsOk + ', gagal ' + bpjsFailed + ', sudah ada ' + bpjsExisting +
+    ' • Dilewati ' + skipped + ' baris tidak valid' +
+    (empRows.length > biodata ? ' • Belum tersimpan ' + (empRows.length - biodata) : '');
+  const message = failMsg ? summary + '. Impor terhenti: ' + failMsg : summary;
+  if (biodata) {
     loadHrData();
-    showToast('Berhasil import ' + done + ' karyawan' + (skipped ? ' (' + skipped + ' baris dilewati)' : ''));
-    if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'IMPORT_CSV', done + ' karyawan', { imported: done, skipped: skipped });
-    csvImportState.rows = [];
-    closeModal();
-  });
+    window.hrLogAudit?.('KARYAWAN', 'IMPORT_CSV', summary, { imported: biodata, bpjsOk, bpjsFailed, bpjsExisting, skipped });
+  }
+  showToast(message, !!failMsg);
+  if (failMsg) {
+    if (st) {
+      st.className = 'text-xs font-semibold mt-2 text-rose-600';
+      st.textContent = message;
+    }
+    csvRefreshStatus();
+    return;
+  }
+  csvImportState.rows = [];
+  closeModal();
 }
 
 // ===== 06 / LOKASI PENEMPATAN =====
@@ -3613,39 +3774,14 @@ function deleteLocation(id) {
 }
 
 // ===== 07 / PENGATURAN & EXPORTS =====
-function saveSettings(e) {
-  e.preventDefault();
-  if (!activeCompany) return;
-  var sigNameEl = document.getElementById('s-hr-sig-name');
-  var sigTitleEl = document.getElementById('s-hr-sig-title');
-  var newBranding = Object.assign({}, activeCompany.branding || {}, {
-    company_name: document.getElementById('s-comp').value.trim(),
-    app_subtitle: document.getElementById('s-sub').value.trim(),
-    logo_url: document.getElementById('s-logo').value.trim(),
-    primary_color: document.getElementById('s-col').value,
-    admin_wa: document.getElementById('s-wa').value.trim(),
-    hr_signatory_name: sigNameEl ? sigNameEl.value.trim() : '',
-    hr_signatory_title: sigTitleEl ? sigTitleEl.value.trim() : ''
-  });
-  var newIntegrations = Object.assign({}, activeCompany.integrations || {}, {
-    people_drive_webhook: document.getElementById('s-drv').value.trim(),
-    people_drive_secret: document.getElementById('s-drv-sec').value.trim()
-  });
-  sb.from('companies').update({ branding: newBranding, integrations: newIntegrations, updated_at: new Date().toISOString() }).eq('id', activeCompany.id).then(function(r) {
-    if (r.error) { showToast(r.error.message, true); return; }
-    activeCompany.branding = newBranding; activeCompany.integrations = newIntegrations;
-    applyBranding(newBranding, hasFeature('custom_whitelabel'));
-    showToast('Pengaturan perusahaan tersimpan');
-  });
-}
-
 function exportAttendanceCSV() {
   if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var tgl = document.getElementById('filter-date').value, locId = document.getElementById('filter-pres-loc').value;
+  if (hrCache.attendanceLoadedDate !== tgl) return showToast('Tunggu presensi selesai dimuat.', true);
   var rows = [['Tanggal', 'NIK', 'Nama', 'Lokasi Aktual', 'Masuk', 'Pulang', 'Status', 'Wajah Masuk', 'Wajah Pulang', 'Keterangan', 'Foto Masuk', 'Foto Pulang']];
   hrCache.attendance.filter(function(a) { var al = a.location_id || (a.hris_employees && a.hris_employees.location_id); return !locId || al === locId; }).forEach(function(a) {
     var e = a.hris_employees || {}, l = (a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : (e.hris_locations ? e.hris_locations.nama_lokasi : '-');
-    rows.push([tgl, e.nik_karyawan, e.nama_lengkap, l, formatTimeWIB(a.jam_masuk), formatTimeWIB(a.jam_pulang), a.status === 'TERLAMBAT' ? 'HADIR' : a.status, a.face_status_masuk || a.face_status || '-', a.face_status_pulang || '-', a.keterangan || '', a.foto_masuk_url, a.foto_pulang_url]);
+    rows.push([tgl, e.nik_karyawan, e.nama_lengkap, l, formatTimeWIB(a.jam_masuk), formatTimeWIB(a.jam_pulang), a.status, a.face_status_masuk || a.face_status || '-', a.face_status_pulang || '-', a.keterangan || '', a.foto_masuk_url, a.foto_pulang_url]);
   });
   downloadCSV('presensi_harian_' + tgl + '.csv', rows);
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('PRESENSI', 'EXPORT_DAILY_CSV', 'Tanggal ' + tgl, { rows: rows.length - 1 });
@@ -3655,8 +3791,9 @@ function exportAttendanceCSV() {
 function exportMonthlyCSV() {
   if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var ym = document.getElementById('filter-month').value;
-  var rows = [['Bulan', 'NIK KTP', 'Nama Karyawan', 'Lokasi Utama', 'Hadir', 'Dinas Luar', 'Izin', 'Cuti', 'Sakit', 'Lupa Pulang', 'Total Masuk']];
-  hrCache.monthlySummary.forEach(function(r) { rows.push([ym, r.nik, r.nama, r.loc, r.hadir, r.dl, r.izin, r.cuti, r.sakit, r.lupa, r.total]); });
+  if (hrCache.monthlyLoadedYm !== ym) return showToast('Tunggu rekap selesai dimuat.', true);
+  var rows = [['Bulan', 'NIK KTP', 'Nama Karyawan', 'Lokasi Utama', 'Hadir', 'Dinas Luar', 'Izin', 'Cuti', 'Sakit', 'Alpa', 'Lupa Pulang', 'Total Masuk']];
+  hrCache.monthlySummary.forEach(function(r) { rows.push([ym, r.nik, r.nama, r.loc, r.hadir, r.dl, r.izin, r.cuti, r.sakit, r.alpa, r.lupa, r.total]); });
   downloadCSV('rekap_presensi_' + ym + '.csv', rows);
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('PRESENSI', 'EXPORT_MONTHLY_CSV', 'Periode ' + ym, { rows: rows.length - 1 });
   showToast('Ringkasan CSV diunduh');
