@@ -33,26 +33,15 @@
     confirmEscHandler: null
   };
 
-  function safeEsc(s) {
-    if (typeof esc === 'function') return esc(s);
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
   function isMenuAllowed(pageId) {
     var meta = HR_PAGES[pageId];
     if (!meta) return false;
     if (meta.feature && typeof hasFeature === 'function' && !hasFeature(meta.feature)) return false;
-    if (typeof window.hrCanMenu === 'function' && !window.hrCanMenu(pageId)) return false;
-    return true;
+    return typeof window.hrCanAccess === 'function' && window.hrCanAccess(pageId);
   }
 
   function isLocAllowed(locId) {
-    if (typeof window.hrIsLocationAllowed === 'function') return window.hrIsLocationAllowed(locId);
-    return true;
+    return typeof window.hrIsLocationAllowed === 'function' && window.hrIsLocationAllowed(locId);
   }
 
   function isHrLoggedIn() {
@@ -325,7 +314,7 @@
       },
       {
         id: 'add_loc',
-        allowed: isMenuAllowed('loc'),
+        allowed: isMenuAllowed('loc') && !window.hrGetAllowedLocationIds(),
         badge: '> lokasi',
         title: 'Tambah Lokasi Penempatan',
         subtitle: 'Buka 07 Lokasi Penempatan & buka modal Tambah Lokasi',
@@ -529,18 +518,18 @@
                       : 'bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700')));
         return '<button type="button" data-qs-idx="' + item._idx + '" class="hr-qs-row w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition-colors hover:bg-[#F7F9FC] dark:hover:bg-slate-800/80">' +
           '<div class="flex items-center gap-3 min-w-0">' +
-            '<span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shrink-0 ' + badgeCls + '">' + safeEsc(item.badge) + '</span>' +
+            '<span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shrink-0 ' + badgeCls + '">' + escapeHtml(item.badge) + '</span>' +
             '<div class="min-w-0">' +
-              '<div class="text-sm font-semibold text-[#0F2942] dark:text-white truncate">' + safeEsc(item.title) + '</div>' +
-              '<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + safeEsc(item.subtitle) + '</div>' +
+              '<div class="text-sm font-semibold text-[#0F2942] dark:text-white truncate">' + escapeHtml(item.title) + '</div>' +
+              '<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(item.subtitle) + '</div>' +
             '</div>' +
           '</div>' +
-          '<span class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">' + safeEsc(item.actionHint) + ' →</span>' +
+          '<span class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">' + escapeHtml(item.actionHint) + ' →</span>' +
         '</button>';
       }).join('');
 
       return '<div class="py-1.5">' +
-        '<div class="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">' + safeEsc(g.label) + '</div>' +
+        '<div class="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">' + escapeHtml(g.label) + '</div>' +
         '<div class="space-y-0.5">' + rows + '</div>' +
       '</div>';
     }).join('');
@@ -585,6 +574,7 @@
 
     if (item.type === 'action') {
       var actId = item.actionId;
+      if (!buildQuickActions('').some(function(a) { return a.actionId === actId; })) return;
       if (actId === 'tv_mode') {
         if (typeof showHrPage === 'function') showHrPage('dash', document.getElementById('nav-dash'));
         if (typeof window.hrDashTvEnter === 'function') window.hrDashTvEnter();
@@ -628,7 +618,7 @@
       if (actId === 'goto_r2' && isMenuAllowed('set')) {
         showHrPage('set', document.getElementById('nav-set'));
         setTimeout(function() {
-          if (typeof window._hrSettingsSwitchTab === 'function') window._hrSettingsSwitchTab('integ');
+          if (isMenuAllowed('set') && typeof window._hrSettingsSwitchTab === 'function') window._hrSettingsSwitchTab('integ');
         }, 80);
         return;
       }
@@ -637,13 +627,14 @@
 
     if (typeof showHrPage !== 'function') return;
 
-    if (item.type === 'menu') {
+    if (item.type === 'menu' && isMenuAllowed(item.pageId)) {
       showHrPage(item.pageId, document.getElementById('nav-' + item.pageId));
       return;
     }
 
     if (item.type === 'emp' && item.emp) {
       var emp = item.emp;
+      if (!isLocAllowed(emp.location_id)) return;
       if (isMenuAllowed('emp')) {
         showHrPage('emp', document.getElementById('nav-emp'));
         var statusEl = document.getElementById('filter-emp-status');
@@ -669,6 +660,7 @@
 
     if (item.type === 'loc' && item.loc) {
       var loc = item.loc;
+      if (!isLocAllowed(loc.id)) return;
       if (isMenuAllowed('pres')) {
         showHrPage('pres', document.getElementById('nav-pres'));
         if (typeof switchPresTab === 'function') switchPresTab('harian');
@@ -773,7 +765,7 @@
     item.innerHTML =
       '<span class="absolute left-0 top-0 bottom-0 w-1 ' + st.bar + '"></span>' +
       '<span class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ' + st.iconWrap + '">' + st.icon + '</span>' +
-      '<p class="flex-1 text-xs font-semibold leading-relaxed text-[#0F2942] dark:text-slate-100 break-words">' + safeEsc(message) + '</p>' +
+      '<p class="flex-1 text-xs font-semibold leading-relaxed text-[#0F2942] dark:text-slate-100 break-words">' + escapeHtml(message) + '</p>' +
       '<button type="button" aria-label="Tutup notifikasi" class="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">' +
         '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>' +
       '</button>';
@@ -961,11 +953,9 @@
       }
 
       if (badgeWrap) {
-        if (cfg.badge) {
+        if (cfg.badgeHtml || cfg.badge) {
           var badgeStr = String(cfg.badge);
-          badgeWrap.innerHTML = badgeStr.indexOf('<') !== -1
-            ? badgeStr
-            : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30">' + safeEsc(badgeStr) + '</span>';
+          badgeWrap.innerHTML = cfg.badgeHtml || '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30">' + escapeHtml(badgeStr) + '</span>';
           badgeWrap.classList.remove('hidden');
         } else {
           badgeWrap.innerHTML = '';
@@ -973,7 +963,9 @@
         }
       }
 
-      bodyEl.innerHTML = cfg.bodyHtml || '';
+      // Only templates built by the app use *Html. Plain values stay text.
+      if (cfg.bodyHtml) bodyEl.innerHTML = cfg.bodyHtml;
+      else bodyEl.textContent = cfg.body || '';
       bodyEl.scrollTop = 0;
 
       if (footerEl) {
@@ -1180,14 +1172,14 @@
       '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>';
 
     var btnHtml = resetOnclick
-      ? '<button type="button" onclick="' + resetOnclick + '" class="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 transition-colors shadow-sm">' + safeEsc(resetLabel) + '</button>'
+      ? '<button type="button" onclick="' + resetOnclick + '" class="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-[#0F2942] dark:hover:border-slate-500 transition-colors shadow-sm">' + escapeHtml(resetLabel) + '</button>'
       : '';
 
     return '<tr><td colspan="' + colspan + '" class="py-12 px-4 text-center">' +
       '<div class="max-w-sm mx-auto flex flex-col items-center">' +
         '<div class="w-11 h-11 rounded-2xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-400 flex items-center justify-center mb-3">' + iconSvg + '</div>' +
-        '<p class="text-sm font-bold text-[#0F2942] dark:text-slate-100">' + safeEsc(title) + '</p>' +
-        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">' + safeEsc(description) + '</p>' +
+        '<p class="text-sm font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(title) + '</p>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">' + escapeHtml(description) + '</p>' +
         btnHtml +
       '</div>' +
     '</td></tr>';

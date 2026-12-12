@@ -39,18 +39,8 @@
     computed: null
   };
 
-  function safeEsc(s) {
-    if (typeof esc === 'function') return esc(s);
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
   function canMenu(pageId) {
-    if (typeof window.hrCanMenu === 'function') return window.hrCanMenu(pageId);
-    return true;
+    return typeof window.hrCanAccess === 'function' && window.hrCanAccess(pageId);
   }
 
   function hasFeat(key) {
@@ -59,8 +49,7 @@
   }
 
   function isLocAllowed(locId) {
-    if (typeof window.hrIsLocationAllowed === 'function') return window.hrIsLocationAllowed(locId);
-    return true;
+    return typeof window.hrIsLocationAllowed === 'function' && window.hrIsLocationAllowed(locId);
   }
 
   function getScopeSignature() {
@@ -362,7 +351,7 @@
     // Deduplicate attendance per (tanggal, employee_id) keeping highest priority status
     var byDateEmp = {};
     dashState.attendanceRows.forEach(function(a) {
-      if (!activeEmpMap[a.employee_id]) return;
+      if (!activeEmpMap[a.employee_id] || (a.location_id && !isLocAllowed(a.location_id))) return;
       var d = a.tanggal;
       if (!d) return;
       if (!byDateEmp[d]) byDateEmp[d] = {};
@@ -649,7 +638,7 @@
     var pendingRequests = allowReq
       ? (cache.requests || []).filter(function(r) {
           var lid = r.hris_employees ? r.hris_employees.location_id : null;
-          return r.status === 'PENDING' && (!lid || isLocAllowed(lid));
+          return r.status === 'PENDING' && isLocAllowed(lid);
         })
       : [];
 
@@ -836,6 +825,8 @@
   }
 
   window.hrDashOpenAnomalyDrawer = function(kind) {
+    if (!canMenu('dash') || !canMenu('pres') || dashState.scopeSig !== getScopeSignature() ||
+        dashState.companyId !== activeCompany.id) return;
     if (typeof window.hrDrawer === 'undefined' || !window.hrDrawer) return;
     var m = dashState.computed;
     var anom = (m && m.anomalies) || { duplicateDevices: [], lateStreaks: [], noFaceToday: [] };
@@ -861,15 +852,15 @@
           var empRows = d.employees.map(function(e) {
             return '<div class="py-2 flex items-center justify-between gap-2">' +
               '<div class="min-w-0">' +
-                '<p class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(e.nama) + '</p>' +
-                '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + safeEsc(e.jabatan) + ' • ' + safeEsc(e.lokasi) + '</p>' +
+                '<p class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + escapeHtml(e.nama) + '</p>' +
+                '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(e.jabatan) + ' • ' + escapeHtml(e.lokasi) + '</p>' +
               '</div>' +
-              '<span class="font-mono tabular-nums text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">' + safeEsc(e.jamMasuk) + ' WIB</span>' +
+              '<span class="font-mono tabular-nums text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">' + escapeHtml(e.jamMasuk) + ' WIB</span>' +
             '</div>';
           }).join('');
           return '<div class="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-white dark:bg-slate-900 overflow-hidden">' +
             '<div class="px-3.5 py-2.5 bg-rose-50/70 dark:bg-rose-950/30 border-b border-rose-200/70 dark:border-rose-800/50 flex items-center justify-between gap-2">' +
-              '<span class="font-mono text-[11px] font-bold text-rose-800 dark:text-rose-200">' + safeEsc(shortDev) + '</span>' +
+              '<span class="font-mono text-[11px] font-bold text-rose-800 dark:text-rose-200">' + escapeHtml(shortDev) + '</span>' +
               '<span class="text-[11px] font-bold font-mono tabular-nums text-rose-700 dark:text-rose-300">' + d.employees.length + ' NIK</span>' +
             '</div>' +
             '<div class="px-3.5 divide-y divide-slate-100 dark:divide-slate-800">' + empRows + '</div>' +
@@ -892,8 +883,8 @@
           anom.lateStreaks.map(function(s) {
             return '<div class="px-4 py-3 flex items-center justify-between gap-3">' +
               '<div class="min-w-0">' +
-                '<p class="text-sm font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(s.nama) + '</p>' +
-                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + safeEsc(s.jabatan) + ' • ' + safeEsc(s.lokasi) + '</p>' +
+                '<p class="text-sm font-bold text-[#0F2942] dark:text-white truncate">' + escapeHtml(s.nama) + '</p>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(s.jabatan) + ' • ' + escapeHtml(s.lokasi) + '</p>' +
               '</div>' +
               '<span class="px-2.5 py-1 rounded-full text-xs font-bold font-mono tabular-nums bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200 shrink-0">' + s.streak + ' hari</span>' +
             '</div>';
@@ -916,10 +907,10 @@
           anom.noFaceToday.map(function(n) {
             return '<div class="px-4 py-3 flex items-center justify-between gap-3">' +
               '<div class="min-w-0">' +
-                '<p class="text-sm font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(n.nama) + '</p>' +
-                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + safeEsc(n.lokasi) + ' • ' + safeEsc(n.detail) + '</p>' +
+                '<p class="text-sm font-bold text-[#0F2942] dark:text-white truncate">' + escapeHtml(n.nama) + '</p>' +
+                '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(n.lokasi) + ' • ' + escapeHtml(n.detail) + '</p>' +
               '</div>' +
-              '<span class="font-mono tabular-nums text-xs font-bold text-amber-700 dark:text-amber-300 shrink-0">' + safeEsc(n.jamMasuk) + ' WIB</span>' +
+              '<span class="font-mono tabular-nums text-xs font-bold text-amber-700 dark:text-amber-300 shrink-0">' + escapeHtml(n.jamMasuk) + ' WIB</span>' +
             '</div>';
           }).join('') +
         '</div>';
@@ -936,7 +927,7 @@
     window.hrDrawer.open({
       title: title,
       subtitle: subtitle,
-      badge: badgeHtml,
+      badgeHtml: badgeHtml,
       bodyHtml: bodyHtml,
       footerHtml: footerHtml,
       widthClass: 'max-w-lg'
@@ -1123,12 +1114,12 @@
           return '<button type="button" onclick="window.hrDashGoToRequests()" class="w-full text-left px-4 py-3 hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors flex items-start justify-between gap-3">' +
             '<div class="min-w-0 flex-1">' +
               '<div class="flex items-center gap-2">' +
-                '<span class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(empName) + '</span>' +
-                '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ' + jenisCls + '">' + safeEsc(String(r.jenis || 'IZIN').replace(/_/g, ' ')) + '</span>' +
+                '<span class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + escapeHtml(empName) + '</span>' +
+                '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ' + jenisCls + '">' + escapeHtml(String(r.jenis || 'IZIN').replace(/_/g, ' ')) + '</span>' +
               '</div>' +
-              '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">' + safeEsc(r.alasan || 'Tanpa keterangan') + '</p>' +
+              '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">' + escapeHtml(r.alasan || 'Tanpa keterangan') + '</p>' +
             '</div>' +
-            '<span class="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">' + safeEsc(dateTxt) + '</span>' +
+            '<span class="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">' + escapeHtml(dateTxt) + '</span>' +
           '</button>';
         }).join('');
       }
@@ -1163,14 +1154,14 @@
             '<div class="min-w-0 flex-1">' +
               '<div class="flex items-center gap-2">' +
                 '<span class="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border shrink-0 tabular-nums ' + rCls + '">★ ' + rNum + '/5</span>' +
-                '<span class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + safeEsc(locName) + '</span>' +
+                '<span class="text-xs font-bold text-[#0F2942] dark:text-white truncate">' + escapeHtml(locName) + '</span>' +
               '</div>' +
               '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">' +
-                '<span class="font-semibold text-[#0D9488] dark:text-teal-400">' + safeEsc(fb.service_area || 'Umum') + ':</span> ' +
-                safeEsc(String(fb.comment || '').trim() || '(Tanpa komentar tertulis)') +
+                '<span class="font-semibold text-[#0D9488] dark:text-teal-400">' + escapeHtml(fb.service_area || 'Umum') + ':</span> ' +
+                escapeHtml(String(fb.comment || '').trim() || '(Tanpa komentar tertulis)') +
               '</p>' +
             '</div>' +
-            '<span class="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">' + safeEsc(dateStr) + '</span>' +
+            '<span class="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 shrink-0">' + escapeHtml(dateStr) + '</span>' +
           '</button>';
         }).join('');
       }
@@ -1198,9 +1189,9 @@
           '<div class="p-4 space-y-4">' +
             '<div class="flex items-start justify-between gap-2">' +
               '<div class="min-w-0">' +
-                '<p class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">' + safeEsc(p.nama_periode || 'Periode Aktif') + '</p>' +
+                '<p class="text-sm font-extrabold text-[#0F2942] dark:text-white truncate">' + escapeHtml(p.nama_periode || 'Periode Aktif') + '</p>' +
                 '<p class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">' +
-                  safeEsc(formatIndoDate(p.start_date)) + ' – ' + safeEsc(formatIndoDate(p.end_date)) +
+                  escapeHtml(formatIndoDate(p.start_date)) + ' – ' + escapeHtml(formatIndoDate(p.end_date)) +
                 '</p>' +
               '</div>' +
               stPill +
@@ -1229,7 +1220,7 @@
             '</div>' +
 
             '<div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">' +
-              '<span class="text-slate-500 dark:text-slate-400">Cut-off: <b class="font-mono tabular-nums text-[#0F2942] dark:text-slate-200">' + safeEsc(formatIndoDate(p.cut_off_date)) + '</b></span>' +
+              '<span class="text-slate-500 dark:text-slate-400">Cut-off: <b class="font-mono tabular-nums text-[#0F2942] dark:text-slate-200">' + escapeHtml(formatIndoDate(p.cut_off_date)) + '</b></span>' +
               '<button type="button" onclick="window.hrDashGoToEval()" class="font-bold text-[#0F2942] dark:text-blue-400 hover:underline">Detail Evaluasi →</button>' +
             '</div>' +
           '</div>';
@@ -1791,26 +1782,26 @@
                 : '#F1F5F9;color:#475569;border:1px solid #CBD5E1'));
 
       var extraLine = (loc.dinasLuar > 0 || loc.leave > 0)
-        ? '<div style="font-size:11px;color:#475569;margin-top:4px;font-variant-numeric:tabular-nums;">Dinas Luar: <b>' + loc.dinasLuar + '</b> &bull; Izin/Sakit/Cuti: <b>' + loc.leave + '</b></div>'
+        ? '<div style="font-size:11px;color:#475569;margin-top:4px;font-variant-numeric:tabular-nums;">Dinas Luar: <b>' + escapeHtml(loc.dinasLuar) + '</b> &bull; Izin/Sakit/Cuti: <b>' + escapeHtml(loc.leave) + '</b></div>'
         : '';
 
       var btnHtml = allowPres
-        ? '<button type="button" onclick="window.hrDashGoToPresLocation(\'' + String(loc.id).replace(/'/g, '') + '\')" style="margin-top:10px;width:100%;padding:7px 10px;border-radius:8px;border:none;background:#0F2942;color:#FFFFFF;font-size:11px;font-weight:700;cursor:pointer;">Lihat Presensi Lokasi Ini &rarr;</button>'
+        ? '<button type="button" onclick="window.hrDashGoToPresLocation(\'' + escapeHandlerString(loc.id) + '\')" style="margin-top:10px;width:100%;padding:7px 10px;border-radius:8px;border:none;background:#0F2942;color:#FFFFFF;font-size:11px;font-weight:700;cursor:pointer;">Lihat Presensi Lokasi Ini &rarr;</button>'
         : '';
 
       var popupHtml =
         '<div style="min-width:210px;font-family:\'Plus Jakarta Sans\',system-ui,sans-serif;color:#0F2942;">' +
           '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
             '<div>' +
-              '<div style="font-weight:800;font-size:13px;line-height:1.25;">' + safeEsc(loc.nama) + '</div>' +
-              (loc.kota ? '<div style="font-size:11px;color:#64748B;margin-top:2px;">' + safeEsc(loc.kota) + '</div>' : '') +
+              '<div style="font-weight:800;font-size:13px;line-height:1.25;">' + escapeHtml(loc.nama) + '</div>' +
+              (loc.kota ? '<div style="font-size:11px;color:#64748B;margin-top:2px;">' + escapeHtml(loc.kota) + '</div>' : '') +
             '</div>' +
           '</div>' +
-          '<div style="margin-top:6px;"><span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;background:' + badgeBg + ';">' + safeEsc(loc.statusLabel) + '</span></div>' +
+          '<div style="margin-top:6px;"><span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;background:' + badgeBg + ';">' + escapeHtml(loc.statusLabel) + '</span></div>' +
           '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #E2E8F0;font-variant-numeric:tabular-nums;">' +
-            '<div><div style="font-size:10px;color:#64748B;">Hadir</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:#0F2942;">' + loc.present + '/' + loc.total + '</div></div>' +
-            '<div><div style="font-size:10px;color:#64748B;">Telat</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:' + (loc.late > 0 ? '#D97706' : '#0F2942') + ';">' + loc.late + '</div></div>' +
-            '<div><div style="font-size:10px;color:#64748B;">Belum</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:' + (loc.missing > 0 ? '#DC2626' : '#059669') + ';">' + loc.missing + '</div></div>' +
+            '<div><div style="font-size:10px;color:#64748B;">Hadir</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:#0F2942;">' + escapeHtml(loc.present) + '/' + escapeHtml(loc.total) + '</div></div>' +
+            '<div><div style="font-size:10px;color:#64748B;">Telat</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:' + (loc.late > 0 ? '#D97706' : '#0F2942') + ';">' + escapeHtml(loc.late) + '</div></div>' +
+            '<div><div style="font-size:10px;color:#64748B;">Belum</div><div style="font-family:\'JetBrains Mono\',monospace;font-weight:800;font-size:12px;color:' + (loc.missing > 0 ? '#DC2626' : '#059669') + ';">' + escapeHtml(loc.missing) + '</div></div>' +
           '</div>' +
           extraLine +
           btnHtml +
@@ -1832,6 +1823,7 @@
   }
 
   window.hrDashGoToPresLocation = function(locId) {
+    if (!isLocAllowed(locId)) return;
     if (!hasFeat('people_presensi') || !canMenu('pres') || typeof showHrPage !== 'function') return;
     showHrPage('pres', document.getElementById('nav-pres'));
     if (typeof switchPresTab === 'function') switchPresTab('harian');

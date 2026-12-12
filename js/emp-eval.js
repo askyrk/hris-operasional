@@ -88,7 +88,7 @@
   function formatShortDate(ymd) {
     if (!ymd) return '-';
     var d = new Date(String(ymd).slice(0, 10) + 'T00:00:00');
-    return isNaN(d.getTime()) ? ymd : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+    return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   }
 
   function ensureBaseContainers() {
@@ -154,7 +154,7 @@
     if (!d || !d.is_korlap) return;
     ensureKorlapContainers();
 
-    var pending = d.pending_count || 0;
+    var pending = Number(d.pending_count) || 0;
     var banner = document.getElementById('ke-sticky-banner');
     var menuBtn = document.getElementById('ke-menu-btn');
     var menuBadge = document.getElementById('ke-menu-badge');
@@ -163,7 +163,7 @@
       var firstPeriod = (d.periods && d.periods[0]) || null;
       var cutInfo = firstPeriod ? ('Batas: ' + formatShortDate(firstPeriod.cut_off_date)) : 'Segera lengkapi';
       banner.innerHTML =
-        '<div><strong>' + pending + ' anggota belum dinilai</strong><span>' + esc(cutInfo) + ' • Tidak menghalangi presensi</span></div>' +
+        '<div><strong>' + pending + ' anggota belum dinilai</strong><span>' + escapeHtml(cutInfo) + ' • Tidak menghalangi presensi</span></div>' +
         '<button type="button" class="ke-sticky-btn" onclick="window._keOpenPanelFromReminder()">Nilai Sekarang</button>';
       banner.classList.remove('hidden');
       menuBtn.classList.add('ke-has-pending');
@@ -209,11 +209,11 @@
     var periodSelectHtml = periods.length > 1
       ? '<div style="margin-bottom:10px;"><label>Pilih Periode Penilaian</label><select onchange="window._keChangePeriod(this.value)">' +
           periods.map(function(p) {
-            return '<option value="' + p.id + '" ' + (p.id === activePeriod.id ? 'selected' : '') + '>' + esc(p.nama_periode) + ' (Batas: ' + formatShortDate(p.cut_off_date) + ')</option>';
+            return '<option value="' + escapeHtml(p.id) + '" ' + (p.id === activePeriod.id ? 'selected' : '') + '>' + escapeHtml(p.nama_periode) + ' (Batas: ' + formatShortDate(p.cut_off_date) + ')</option>';
           }).join('') +
         '</select></div>'
       : '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
-          '<strong style="font-size:13px;">' + esc(activePeriod.nama_periode) + '</strong>' +
+          '<strong style="font-size:13px;">' + escapeHtml(activePeriod.nama_periode) + '</strong>' +
           '<span style="font-size:11px;font-weight:700;color:#B91C1C;">Batas: ' + formatShortDate(activePeriod.cut_off_date) + '</span>' +
         '</div>';
 
@@ -235,11 +235,11 @@
       var isDone = !!ev;
       return '<div class="ke-member-row ' + (isDone ? 'done' : '') + '">' +
         '<div style="min-width:0;">' +
-          '<div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(m.nama_lengkap) + '</div>' +
-          '<div style="font-size:11px;color:#6B7280;margin-top:2px;">' + esc(m.jabatan || 'Tenaga OS') + ' • ' + esc(m.location_name || '-') + '</div>' +
+          '<div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(m.nama_lengkap) + '</div>' +
+          '<div style="font-size:11px;color:#6B7280;margin-top:2px;">' + escapeHtml(m.jabatan || 'Tenaga OS') + ' • ' + escapeHtml(m.location_name || '-') + '</div>' +
           (isDone ? '<div style="font-size:11px;font-weight:700;color:#166534;margin-top:3px;">Nilai tersimpan: ' + Number(ev.avg_score).toFixed(2) + ' / 5.00' + (ev.is_late ? ' (Telat)' : '') + '</div>' : '') +
         '</div>' +
-        '<button type="button" class="ke-btn-rate ' + (isDone ? 'done' : 'pending') + '" onclick="window._keOpenKorlapForm(\'' + m.id + '\')">' +
+        '<button type="button" class="ke-btn-rate ' + (isDone ? 'done' : 'pending') + '" onclick="window._keOpenKorlapForm(\'' + escapeHandlerString(m.id) + '\')">' +
           (isDone ? 'Ubah' : 'Nilai') +
         '</button>' +
       '</div>';
@@ -298,7 +298,7 @@
     var periodPick = periods.length > 1
       ? '<div style="margin-bottom:8px;"><select onchange="window._keChangeFbPeriod(this.value)" style="padding:7px 10px;font-size:12px;">' +
           periods.map(function(p) {
-            return '<option value="' + p.id + '" ' + (p.id === activeP.id ? 'selected' : '') + '>' + esc(p.nama_periode) + '</option>';
+            return '<option value="' + escapeHtml(p.id) + '" ' + (p.id === activeP.id ? 'selected' : '') + '>' + escapeHtml(p.nama_periode) + '</option>';
           }).join('') +
         '</select></div>'
       : '';
@@ -308,10 +308,10 @@
       var isDone = !!ev;
       return '<div class="ke-fb-row ' + (isDone ? 'done' : '') + '">' +
         '<div style="min-width:0;">' +
-          '<div style="font-size:13px;font-weight:800;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(k.nama_lengkap) + '</div>' +
+          '<div style="font-size:13px;font-weight:800;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(k.nama_lengkap) + '</div>' +
           '<div style="font-size:11px;color:#64748B;">' + (isDone ? ('Terkirim ✓ (Rata-rata ' + Number(ev.avg_score).toFixed(2) + ')') : 'Koordinator Lapangan Anda') + '</div>' +
         '</div>' +
-        '<button type="button" class="ke-fb-btn ' + (isDone ? 'done' : '') + '" onclick="window._keOpenMemberFbForm(\'' + k.id + '\')">' +
+        '<button type="button" class="ke-fb-btn ' + (isDone ? 'done' : '') + '" onclick="window._keOpenMemberFbForm(\'' + escapeHandlerString(k.id) + '\')">' +
           (isDone ? 'Ubah' : 'Beri Masukan') +
         '</button>' +
       '</div>';
@@ -321,7 +321,7 @@
       '<div class="ke-fb-card">' +
         '<div class="ke-fb-head">' +
           '<div>' +
-            '<span class="ke-fb-pill">MASUKAN ANONIM • ' + esc(activeP.nama_periode) + '</span>' +
+            '<span class="ke-fb-pill">MASUKAN ANONIM • ' + escapeHtml(activeP.nama_periode) + '</span>' +
             '<div style="font-size:14px;font-weight:800;color:#0F172A;margin-top:4px;">Evaluasi Kinerja Korlap</div>' +
             '<div style="font-size:11px;color:#475569;margin-top:2px;line-height:1.4;">Identitas Anda dirahasiakan. Korlap tidak dapat melihat siapa yang mengirim nilai.</div>' +
           '</div>' +
@@ -350,6 +350,7 @@
       return;
     }
 
+    var savedPhoto = window.hrisResolvePhotoUrl(m.photoUrl);
     var isAnon = m.mode === 'OS_TO_KORLAP';
     var reqNote = modalNeedsNote();
     var noteMissing = reqNote && String(m.notes || '').trim().length < 3;
@@ -358,11 +359,11 @@
       var cur = m.scores[ind.code] || 0;
       var btns = '';
       for (var n = 1; n <= 5; n++) {
-        btns += '<button type="button" class="ke-score-btn ' + (cur === n ? ('s-' + n) : '') + '" onclick="window._keSetScore(\'' + esc(ind.code) + '\',' + n + ')">' + n + '</button>';
+        btns += '<button type="button" class="ke-score-btn ' + (cur === n ? ('s-' + n) : '') + '" onclick="window._keSetScore(\'' + escapeHandlerString(ind.code) + '\',' + n + ')">' + n + '</button>';
       }
       return '<div class="ke-ind-box">' +
-        '<div class="ke-ind-title">' + esc(ind.label) + '</div>' +
-        (ind.description ? '<div class="ke-ind-hint">' + esc(ind.description) + '</div>' : '<div style="height:5px;"></div>') +
+        '<div class="ke-ind-title">' + escapeHtml(ind.label) + '</div>' +
+        (ind.description ? '<div class="ke-ind-hint">' + escapeHtml(ind.description) + '</div>' : '<div style="height:5px;"></div>') +
         '<div class="ke-score-row">' + btns + '</div>' +
       '</div>';
     }).join('');
@@ -372,9 +373,9 @@
         '<div class="ke-modal-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid #E2E8F0;">' +
             '<div>' +
-              '<div style="font-size:12px;font-weight:800;color:' + (isAnon ? '#0D9488' : '#1D5BD6') + ';text-transform:uppercase;">' + esc(m.kicker) + '</div>' +
-              '<div style="font-size:18px;font-weight:800;color:#0F2942;margin-top:2px;">' + esc(m.targetName) + '</div>' +
-              '<div style="font-size:14px;color:#475569;">' + esc(m.targetSub) + '</div>' +
+              '<div style="font-size:12px;font-weight:800;color:' + (isAnon ? '#0D9488' : '#1D5BD6') + ';text-transform:uppercase;">' + escapeHtml(m.kicker) + '</div>' +
+              '<div style="font-size:18px;font-weight:800;color:#0F2942;margin-top:2px;">' + escapeHtml(m.targetName) + '</div>' +
+              '<div style="font-size:14px;color:#475569;">' + escapeHtml(m.targetSub) + '</div>' +
             '</div>' +
             '<button type="button" onclick="window._keCloseForm()" style="background:#F1F5F9;color:#0F2942;min-height:40px;padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;flex-shrink:0;">Tutup</button>' +
           '</div>' +
@@ -386,7 +387,7 @@
           indsHtml +
           '<div style="margin-top:10px;">' +
             '<label>Catatan Singkat ' + (reqNote ? '<span style="color:#E11D48;">(WAJIB karena ada skor 1 atau 2)</span>' : '(Opsional)') + '</label>' +
-            '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan masukan atau alasan singkat...">' + esc(m.notes || '') + '</textarea>' +
+            '<textarea id="ke-note-input" class="ke-textarea ' + (noteMissing ? 'req-missing' : '') + '" oninput="window._keSetNote(this.value)" placeholder="Tuliskan masukan atau alasan singkat...">' + escapeHtml(m.notes || '') + '</textarea>' +
             (reqNote ? '<div class="ke-note-warn">Wajib mengisi minimal 3 karakter untuk skor 1 atau 2.</div>' : '') +
           '</div>' +
           (!isAnon
@@ -395,11 +396,11 @@
                 '<input id="ke-photo-input" type="file" accept="image/*" onchange="window._keSelectPhoto(this)" style="width:100%;font-size:13px;color:#334155;" />' +
                 (m.photoFileName
                   ? '<div style="margin-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#0F2942;">' +
-                      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📎 ' + esc(m.photoFileName) + '</span>' +
+                      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📎 ' + escapeHtml(m.photoFileName) + '</span>' +
                       '<button type="button" onclick="window._keClearPhoto()" style="background:none;color:#E11D48;font-weight:700;font-size:12px;padding:2px 6px;">Hapus</button>' +
                     '</div>'
-                  : (m.photoUrl
-                      ? '<div style="margin-top:6px;font-size:12px;color:#0D9488;font-weight:700;">✓ Foto bukti tersimpan · <a href="' + esc(m.photoUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#1D5BD6;text-decoration:underline;">Lihat Foto</a></div>'
+                  : (savedPhoto
+                      ? '<div style="margin-top:6px;font-size:12px;color:#0D9488;font-weight:700;">✓ Foto bukti tersimpan · <a href="' + escapeHtml(savedPhoto) + '" target="_blank" rel="noopener noreferrer" style="color:#1D5BD6;text-decoration:underline;">Lihat Foto</a></div>'
                       : '<div style="margin-top:4px;font-size:11px;color:#64748B;">Foto otomatis dikompres sebelum dikirim. Tidak wajib diisi.</div>')) +
               '</div>'
             : '') +

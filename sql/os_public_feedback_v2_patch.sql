@@ -77,14 +77,14 @@ BEGIN
     SELECT l.id, l.company_id
     INTO v_loc
     FROM public.hris_locations l
-    WHERE (v_cid IS NULL OR l.company_id = v_cid)
+    WHERE l.company_id = v_cid
       AND l.id = v_code::uuid
     LIMIT 1;
   ELSE
     SELECT l.id, l.company_id
     INTO v_loc
     FROM public.hris_locations l
-    WHERE (v_cid IS NULL OR l.company_id = v_cid)
+    WHERE l.company_id = v_cid
       AND upper(trim(coalesce(l.kode_lokasi, ''))) = upper(v_code)
     LIMIT 1;
   END IF;

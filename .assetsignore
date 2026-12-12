@@ -1,6 +1,11 @@
-worker.js
-wrangler.jsonc
-.assetsignore
-sql/
-*.md
-.git/
+# Publish only browser assets. Keep repository files and local state out of R2/Assets.
+*
+!/*.html
+!/manifest.json
+!/config.js
+!/emp.js
+!/hr.js
+!/js/
+!/js/*.js
+!/_headers
+**/.*

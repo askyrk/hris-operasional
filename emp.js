@@ -436,13 +436,13 @@ function openWaAdmin() {
 }
 
 function badgeStatus(st) {
-  if (st === 'AKTIF' || st === 'HADIR' || st === 'DISETUJUI') return '<span class="badge b-green">' + st + '</span>';
+  if (st === 'AKTIF' || st === 'HADIR' || st === 'DISETUJUI') return '<span class="badge b-green">' + escapeHtml(st) + '</span>';
   if (st === 'DINAS_LUAR') return '<span class="badge b-blue">DINAS LUAR</span>';
   if (st === 'CUTI') return '<span class="badge b-teal">CUTI</span>';
-  if (st === 'IZIN' || st === 'PENDING') return '<span class="badge b-orange">' + st + '</span>';
+  if (st === 'IZIN' || st === 'PENDING') return '<span class="badge b-orange">' + escapeHtml(st) + '</span>';
   if (st === 'SAKIT') return '<span class="badge b-purple">SAKIT</span>';
-  if (st === 'DITOLAK') return '<span class="badge b-red">' + st + '</span>';
-  return '<span class="badge b-gray">' + st + '</span>';
+  if (st === 'DITOLAK') return '<span class="badge b-red">' + escapeHtml(st) + '</span>';
+  return '<span class="badge b-gray">' + escapeHtml(st) + '</span>';
 }
 
 function formatPulangCell(a, isShift24) {
@@ -463,9 +463,9 @@ function renderEmpHistory(list) {
   list.forEach(function(a) {
     var st = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
     var jamInfo = isNonWorkStatus(st)
-      ? '<small style="color:var(--muted)">Tidak hadir (' + st + ')</small>'
+      ? '<small style="color:var(--muted)">Tidak hadir (' + escapeHtml(st) + ')</small>'
       : '<small style="color:var(--muted)">Masuk: <b>' + formatTimeWIB(a.jam_masuk) + '</b> | Pulang: <b>' + formatPulangCell(a, is24) + '</b></small>';
-    html += '<div class="list-row"><div><strong>' + a.tanggal + '</strong><br>' + jamInfo + '</div>' + badgeStatus(st) + '</div>';
+    html += '<div class="list-row"><div><strong>' + escapeHtml(a.tanggal) + '</strong><br>' + jamInfo + '</div>' + badgeStatus(st) + '</div>';
   });
   el.innerHTML = html;
 }
@@ -578,7 +578,7 @@ function syncEmpReqAccordionUI() {
     var extra = pendingList.length > 1 ? (' <span style="color:var(--muted);font-weight:600;">(+' + (pendingList.length - 1) + ' menunggu lagi)</span>') : '';
     peekEl.innerHTML =
       '<div class="acc-peek-row">' +
-        '<div><strong>' + esc(String(top.jenis || '').replace('_', ' ')) + '</strong> (' + esc(tglTxt) + ')' + extra + '</div>' +
+        '<div><strong>' + escapeHtml(String(top.jenis || '').replace('_', ' ')) + '</strong> (' + escapeHtml(tglTxt) + ')' + extra + '</div>' +
         '<span class="badge b-orange">MENUNGGU</span>' +
       '</div>';
     peekEl.classList.remove('hidden');
@@ -610,7 +610,7 @@ function renderEmpReqHistory(list) {
   empReqLastList.forEach(function(r) {
     var stB = r.status === 'DISETUJUI' ? 'b-green' : (r.status === 'DITOLAK' ? 'b-red' : 'b-orange');
     var tglTxt = formatDateRange(r.tanggal, r.tanggal_selesai);
-    html += '<div class="list-row"><div><strong>' + esc(String(r.jenis || '').replace('_', ' ')) + '</strong> (' + esc(tglTxt) + ')<br><small style="color:var(--muted)">' + esc(r.alasan) + '</small></div><span class="badge ' + stB + '">' + (r.status === 'PENDING' ? 'MENUNGGU' : esc(r.status)) + '</span></div>';
+    html += '<div class="list-row"><div><strong>' + escapeHtml(String(r.jenis || '').replace('_', ' ')) + '</strong> (' + escapeHtml(tglTxt) + ')<br><small style="color:var(--muted)">' + escapeHtml(r.alasan) + '</small></div><span class="badge ' + stB + '">' + (r.status === 'PENDING' ? 'MENUNGGU' : escapeHtml(r.status)) + '</span></div>';
   });
   document.getElementById('emp-req-list').innerHTML = html;
   syncEmpReqAccordionUI();

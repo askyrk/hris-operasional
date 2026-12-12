@@ -61,24 +61,14 @@
 
   var ENTITY_PREFIX_RE = /^(pt|cv|ud|yayasan|koperasi)\.?$/i;
 
-  function makeFullAccess(email, userId) {
+  function noAccess() {
     return {
-      loaded: false,
-      user_id: userId || null,
-      email: email || '',
-      role: 'super_admin',
-      display_name: email ? email.split('@')[0] : 'Admin HR',
-      is_active: true,
-      is_super_admin: true,
-      permissions: {
-        menus: ALL_MENUS.map(function(m) { return m.key; }),
-        actions: ALL_ACTIONS.map(function(a) { return a.key; }),
-        allowed_location_ids: null
-      }
+      loaded: false, is_active: false, is_super_admin: false,
+      permissions: { menus: [], actions: [], allowed_location_ids: [] }
     };
   }
 
-  window.HR_ACCESS = makeFullAccess('', null);
+  window.HR_ACCESS = noAccess();
   window.HR_MENUS = ALL_MENUS;
   window.HR_ACTIONS = ALL_ACTIONS;
   window.HR_ROLE_PRESETS = ROLE_PRESETS;
@@ -217,27 +207,34 @@
   }
 
   // ===== GLOBAL RBAC HELPERS =====
-  window.hrCanMenu = function(pageOrMenuKey) {
+  function activePermissions() {
     var acc = window.HR_ACCESS;
-    if (!acc || acc.is_super_admin) return true;
+    if (!acc || !acc.loaded || acc.is_active !== true) return null;
+    if (!activeCompany || acc.company_id !== activeCompany.id) return null;
+    return acc.permissions;
+  }
+
+  window.hrCanMenu = function(pageOrMenuKey) {
+    var perms = activePermissions();
     var menuKey = PAGE_TO_MENU[pageOrMenuKey] || pageOrMenuKey;
-    var menus = (acc.permissions && Array.isArray(acc.permissions.menus)) ? acc.permissions.menus : ['dashboard'];
-    return menus.indexOf(menuKey) !== -1;
+    return !!perms && perms.menus.includes(menuKey);
   };
 
   window.hrCanAction = function(actionKey) {
-    var acc = window.HR_ACCESS;
-    if (!acc || acc.is_super_admin) return true;
-    var actions = (acc.permissions && Array.isArray(acc.permissions.actions)) ? acc.permissions.actions : [];
-    return actions.indexOf(actionKey) !== -1;
+    var perms = activePermissions();
+    return !!perms && perms.actions.includes(actionKey);
   };
 
   window.hrGetAllowedLocationIds = function() {
-    var acc = window.HR_ACCESS;
-    if (!acc || acc.is_super_admin) return null;
-    var locs = acc.permissions ? acc.permissions.allowed_location_ids : null;
-    if (!Array.isArray(locs) || locs.length === 0) return null;
-    return locs;
+    var perms = activePermissions();
+    return perms ? perms.allowed_location_ids : [];
+  };
+
+  window.hrCanAccess = function(page, action) {
+    var feature = PAGE_FEATURE_MAP[page];
+    var locations = window.hrGetAllowedLocationIds();
+    return window.hrCanMenu(page) && (!feature || hasFeature(feature)) &&
+      (!action || window.hrCanAction(action)) && (!locations || locations.length > 0);
   };
 
   window.hrIsLocationAllowed = function(locId) {
@@ -250,11 +247,9 @@
   window.hrGetFirstAllowedPage = function() {
     for (var i = 0; i < ALL_MENUS.length; i++) {
       var m = ALL_MENUS[i];
-      var feat = (typeof PAGE_FEATURE_MAP !== 'undefined' && PAGE_FEATURE_MAP[m.pageId]) ? PAGE_FEATURE_MAP[m.pageId] : null;
-      var featOk = !feat || (typeof hasFeature !== 'function') || hasFeature(feat);
-      if (featOk && window.hrCanMenu(m.key)) return m.pageId;
+      if (window.hrCanAccess(m.pageId)) return m.pageId;
     }
-    return 'dash';
+    return null;
   };
 
   window.hrApplyRbacToUI = function() {
@@ -262,16 +257,18 @@
     ALL_MENUS.forEach(function(m) {
       var navEl = document.getElementById(m.navId);
       if (!navEl) return;
-      var allowed = window.hrCanMenu(m.key);
+      var allowed = window.hrCanAccess(m.pageId);
       var reqFeat = navEl.getAttribute('data-feature');
       var featOk = !reqFeat || (typeof hasFeature !== 'function') || hasFeature(reqFeat);
       navEl.classList.toggle('hidden', !(allowed && featOk));
     });
 
     // 2. Elemen aksi sensitif berlabel [data-rbac-action]
-    document.querySelectorAll('[data-rbac-action]').forEach(function(el) {
+    document.querySelectorAll('[data-rbac-action], [data-rbac-menu]').forEach(function(el) {
       var act = el.getAttribute('data-rbac-action');
-      var ok = window.hrCanAction(act);
+      var page = el.getAttribute('data-rbac-menu');
+      var ok = page ? window.hrCanAccess(page, act) : window.hrCanAction(act);
+      if (el.hasAttribute('data-rbac-all-locations') && window.hrGetAllowedLocationIds()) ok = false;
       el.classList.toggle('hidden', !ok);
     });
 
@@ -285,56 +282,38 @@
   };
 
   window.hrLoadMyAccess = function(companyId, user) {
-    var fallback = makeFullAccess(user && user.email, user && user.id);
-    if (!companyId || typeof sb === 'undefined') {
-      window.HR_ACCESS = fallback;
-      window.hrApplyRbacToUI();
-      return Promise.resolve(window.HR_ACCESS);
-    }
+    var fallback = noAccess();
+    var loaded;
+    window.HR_ACCESS = fallback;
+    window.hrApplyRbacToUI();
+    if (!companyId || !user || typeof sb === 'undefined') return Promise.resolve(fallback);
     return sb.rpc('hr_admin_get_my_access', { p_company_id: companyId }).then(function(res) {
-      if (res.error || !res.data || !res.data.ok) {
-        // Anti-lockout fallback jika RPC belum terpasang atau transient error
-        window.HR_ACCESS = fallback;
-        window.hrApplyRbacToUI();
-        return window.HR_ACCESS;
-      }
       var d = res.data;
-      if (d.is_active === false) {
-        window.HR_ACCESS = Object.assign(fallback, {
-          loaded: true,
-          is_active: false,
-          is_super_admin: false,
-          role: d.role || 'custom',
-          display_name: d.display_name || fallback.display_name,
-          permissions: { menus: [], actions: [], allowed_location_ids: [] }
-        });
-        return window.HR_ACCESS;
-      }
+      if (window.HR_ACCESS !== fallback || res.error || !d || d.ok !== true ||
+          d.is_active !== true || d.user_id !== user.id) return fallback;
       var perms = d.permissions || {};
-      window.HR_ACCESS = {
+      if (!Array.isArray(perms.menus) || !Array.isArray(perms.actions) ||
+          (perms.allowed_location_ids !== null && !Array.isArray(perms.allowed_location_ids))) return fallback;
+      // RPC normalizes legacy accounts. manage_admins alone never widens explicit scope.
+      loaded = {
         loaded: true,
+        company_id: companyId,
         id: d.id || null,
         user_id: d.user_id || (user && user.id) || null,
         email: d.email || (user && user.email) || '',
-        role: d.role || 'super_admin',
+        role: d.role || 'custom',
         display_name: d.display_name || (user && user.email ? user.email.split('@')[0] : 'Admin HR'),
         is_active: true,
         is_super_admin: !!d.is_super_admin,
         is_legacy_full: !!d.is_legacy_full,
-        permissions: {
-          menus: Array.isArray(perms.menus) ? perms.menus : ALL_MENUS.map(function(m) { return m.key; }),
-          actions: Array.isArray(perms.actions) ? perms.actions : [],
-          allowed_location_ids: Array.isArray(perms.allowed_location_ids) && perms.allowed_location_ids.length
-            ? perms.allowed_location_ids
-            : null
-        }
+        permissions: perms
       };
+      window.HR_ACCESS = loaded;
       window.hrApplyRbacToUI();
-      return window.HR_ACCESS;
+      return loaded;
     }).catch(function() {
-      window.HR_ACCESS = fallback;
-      window.hrApplyRbacToUI();
-      return window.HR_ACCESS;
+      if (window.HR_ACCESS === loaded) window.HR_ACCESS = fallback;
+      return fallback;
     });
   };
 
@@ -411,7 +390,7 @@
 
   function renderSettingsPage() {
     var root = document.getElementById('page-set');
-    if (!root || !activeCompany) return;
+    if (!root || !activeCompany || !window.hrCanAccess('set')) return;
 
     var visibleTabs = TABS.filter(function(t) {
       return !t.requireAction || window.hrCanAction(t.requireAction);
@@ -426,7 +405,7 @@
       var cls = active
         ? 'bg-[#0F2942] dark:bg-[#1D5BD6] text-white border-[#0F2942] dark:border-[#1D5BD6] shadow-sm'
         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800';
-      return '<button type="button" onclick="window._hrSettingsSwitchTab(\'' + t.key + '\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border whitespace-nowrap transition-colors ' + cls + '">' + esc(t.label) + '</button>';
+      return '<button type="button" onclick="window._hrSettingsSwitchTab(\'' + t.key + '\')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold border whitespace-nowrap transition-colors ' + cls + '">' + escapeHtml(t.label) + '</button>';
     }).join('');
 
     var bodyHtml = '';
@@ -442,7 +421,7 @@
           '<div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Pengaturan Enterprise</span></div>' +
           '<h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Pengaturan Perusahaan</h2>' +
         '</div>' +
-        '<span class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ' + roleMeta.badgeCls + '">Peran Anda: ' + esc(roleMeta.label) + '</span>' +
+        '<span class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ' + roleMeta.badgeCls + '">Peran Anda: ' + escapeHtml(roleMeta.label) + '</span>' +
       '</div>' +
       '<div class="flex items-center gap-2 overflow-x-auto pb-1">' + tabNavHtml + '</div>' +
       bodyHtml;
@@ -469,13 +448,13 @@
     var initials = computeBrandInitials(compName);
 
     var logoPreviewInner = logo
-      ? '<img src="' + esc(logo) + '" alt="Logo Preview" class="w-full h-full object-contain bg-white p-1.5" onerror="this.style.display=\'none\'; this.parentNode.textContent=\'' + esc(initials) + '\'" />'
-      : esc(initials);
+      ? '<img src="' + escapeHtml(logo) + '" alt="Logo Preview" class="w-full h-full object-contain bg-white p-1.5" onerror="this.style.display=\'none\'; this.parentNode.textContent=\'' + escapeHandlerString(initials) + '\'" />'
+      : escapeHtml(initials);
 
     var presetBtns = COLOR_PRESETS.map(function(p) {
       return '<button type="button" onclick="window._hrSettingsPickColor(\'' + p.hex + '\')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#0F2942] dark:hover:border-slate-400 transition-colors">' +
         '<span class="w-3.5 h-3.5 rounded-full border border-black/10" style="background:' + p.hex + '"></span>' +
-        '<span>' + esc(p.label) + '</span>' +
+        '<span>' + escapeHtml(p.label) + '</span>' +
       '</button>';
     }).join('');
 
@@ -483,19 +462,19 @@
       '<div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm">' +
         '<form onsubmit="window._hrSettingsSaveProfil(event)" class="space-y-4">' +
           '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
-            '<div><label class="' + LBL_CLS + '">Nama Perusahaan <span class="text-rose-600">*</span></label><input id="set-comp-name" value="' + esc(compName) + '" oninput="window._hrSettingsUpdateBrandPreview()" required class="' + INP_CLS + '" /></div>' +
-            '<div><label class="' + LBL_CLS + '">Sub-Judul / Divisi (Opsional)</label><input id="set-comp-sub" value="' + esc(subClean) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="Misal: Divisi Operasional & SDM" class="' + INP_CLS + '" /></div>' +
+            '<div><label class="' + LBL_CLS + '">Nama Perusahaan <span class="text-rose-600">*</span></label><input id="set-comp-name" value="' + escapeHtml(compName) + '" oninput="window._hrSettingsUpdateBrandPreview()" required class="' + INP_CLS + '" /></div>' +
+            '<div><label class="' + LBL_CLS + '">Sub-Judul / Divisi (Opsional)</label><input id="set-comp-sub" value="' + escapeHtml(subClean) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="Misal: Divisi Operasional & SDM" class="' + INP_CLS + '" /></div>' +
           '</div>' +
-          '<div><label class="' + LBL_CLS + '">Alamat Kantor (Kop Surat Dokumen Resmi)</label><input id="set-comp-addr" value="' + esc(addr) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="Jl. Raya ..., Surabaya — Jawa Timur" class="' + INP_CLS + '" /></div>' +
+          '<div><label class="' + LBL_CLS + '">Alamat Kantor (Kop Surat Dokumen Resmi)</label><input id="set-comp-addr" value="' + escapeHtml(addr) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="Jl. Raya ..., Surabaya — Jawa Timur" class="' + INP_CLS + '" /></div>' +
           '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
-            '<div><label class="' + LBL_CLS + '">URL Logo Perusahaan (Opsional)</label><input id="set-comp-logo" value="' + esc(logo) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="https://.../logo.png" class="' + INP_CLS + '" /></div>' +
-            '<div><label class="' + LBL_CLS + '">Nomor WA Admin Bantuan</label><input id="set-comp-wa" value="' + esc(wa) + '" placeholder="Contoh: 6281234567890" class="' + INP_CLS + ' font-mono" /></div>' +
+            '<div><label class="' + LBL_CLS + '">URL Logo Perusahaan (Opsional)</label><input id="set-comp-logo" value="' + escapeHtml(logo) + '" oninput="window._hrSettingsUpdateBrandPreview()" placeholder="https://.../logo.png" class="' + INP_CLS + '" /></div>' +
+            '<div><label class="' + LBL_CLS + '">Nomor WA Admin Bantuan</label><input id="set-comp-wa" value="' + escapeHtml(wa) + '" placeholder="Contoh: 6281234567890" class="' + INP_CLS + ' font-mono" /></div>' +
           '</div>' +
           '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2.5">' +
             '<label class="' + LBL_CLS + '">Warna Aksen Utama</label>' +
             '<div class="flex flex-wrap items-center gap-2.5">' +
-              '<input id="set-col-picker" type="color" value="' + esc(col) + '" oninput="window._hrSettingsSyncColor(\'picker\')" class="h-10 w-16 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer" />' +
-              '<input id="set-col-hex" type="text" value="' + esc(col) + '" maxlength="7" oninput="window._hrSettingsSyncColor(\'hex\')" placeholder="#0F2942" class="w-28 px-3 py-2 text-sm font-mono uppercase rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />' +
+              '<input id="set-col-picker" type="color" value="' + escapeHtml(col) + '" oninput="window._hrSettingsSyncColor(\'picker\')" class="h-10 w-16 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer" />' +
+              '<input id="set-col-hex" type="text" value="' + escapeHtml(col) + '" maxlength="7" oninput="window._hrSettingsSyncColor(\'hex\')" placeholder="#0F2942" class="w-28 px-3 py-2 text-sm font-mono uppercase rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700" />' +
               '<div class="flex flex-wrap gap-1.5">' + presetBtns + '</div>' +
             '</div>' +
           '</div>' +
@@ -505,8 +484,8 @@
               '<p class="text-[11px] text-slate-500">Tampil pada blok tanda tangan Matriks Presensi, Rapor Evaluasi, &amp; Rekap Kualitas Layanan.</p>' +
             '</div>' +
             '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
-              '<div><label class="' + LBL_CLS + '">Nama Penandatangan HRD / Operasional</label><input id="set-sig-name" value="' + esc(sigName) + '" placeholder="Misal: Budi Santoso, S.Psi." class="' + INP_CLS + '" /></div>' +
-              '<div><label class="' + LBL_CLS + '">Jabatan Penandatangan</label><input id="set-sig-title" value="' + esc(sigTitle) + '" placeholder="Misal: HR &amp; Operasional" class="' + INP_CLS + '" /></div>' +
+              '<div><label class="' + LBL_CLS + '">Nama Penandatangan HRD / Operasional</label><input id="set-sig-name" value="' + escapeHtml(sigName) + '" placeholder="Misal: Budi Santoso, S.Psi." class="' + INP_CLS + '" /></div>' +
+              '<div><label class="' + LBL_CLS + '">Jabatan Penandatangan</label><input id="set-sig-title" value="' + escapeHtml(sigTitle) + '" placeholder="Misal: HR &amp; Operasional" class="' + INP_CLS + '" /></div>' +
             '</div>' +
           '</div>' +
           '<div class="flex justify-end pt-2">' +
@@ -518,16 +497,16 @@
         '<div class="text-xs font-bold uppercase tracking-wider text-slate-500">Live Preview Kop &amp; Logo</div>' +
         '<div class="p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">' +
           '<div class="flex items-center gap-3 pb-3 border-b-2 border-[#0F2942] dark:border-slate-400">' +
-            '<div id="set-preview-logo" class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden font-extrabold text-sm text-white border border-slate-200 dark:border-slate-700" style="background:' + esc(col) + '">' + logoPreviewInner + '</div>' +
+            '<div id="set-preview-logo" class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 overflow-hidden font-extrabold text-sm text-white border border-slate-200 dark:border-slate-700" style="background:' + escapeHtml(col) + '">' + logoPreviewInner + '</div>' +
             '<div class="min-w-0">' +
-              '<div id="set-preview-name" class="text-sm font-extrabold text-[#0F2942] dark:text-white leading-tight">' + esc(compName || 'NAMA PERUSAHAAN') + '</div>' +
-              '<div id="set-preview-sub" class="text-xs text-slate-600 dark:text-slate-300 mt-0.5 ' + (subClean ? '' : 'hidden') + '">' + esc(subClean) + '</div>' +
-              '<div id="set-preview-addr" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 ' + (addr ? '' : 'hidden') + '">' + esc(addr) + '</div>' +
+              '<div id="set-preview-name" class="text-sm font-extrabold text-[#0F2942] dark:text-white leading-tight">' + escapeHtml(compName || 'NAMA PERUSAHAAN') + '</div>' +
+              '<div id="set-preview-sub" class="text-xs text-slate-600 dark:text-slate-300 mt-0.5 ' + (subClean ? '' : 'hidden') + '">' + escapeHtml(subClean) + '</div>' +
+              '<div id="set-preview-addr" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 ' + (addr ? '' : 'hidden') + '">' + escapeHtml(addr) + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="mt-3 flex items-center justify-between text-[11px] text-slate-500">' +
             '<span>Inisial otomatis (non-PT):</span>' +
-            '<span id="set-preview-init" class="font-mono font-bold text-[#0F2942] dark:text-white">' + esc(initials) + '</span>' +
+            '<span id="set-preview-init" class="font-mono font-bold text-[#0F2942] dark:text-white">' + escapeHtml(initials) + '</span>' +
           '</div>' +
         '</div>' +
         '<p class="text-[11px] text-slate-500 leading-relaxed">Jika URL logo kosong atau gagal dimuat, inisial perusahaan tanpa awalan badan usaha (<code>PT/CV/UD</code>) akan digunakan otomatis pada header &amp; halaman Kotak Saran.</p>' +
@@ -580,7 +559,7 @@
     if (pLogo) {
       pLogo.style.background = col;
       if (logo) {
-        pLogo.innerHTML = '<img src="' + esc(logo) + '" alt="Logo Preview" class="w-full h-full object-contain bg-white p-1.5" onerror="this.style.display=\'none\'; this.parentNode.textContent=\'' + esc(init) + '\'" />';
+        pLogo.innerHTML = '<img src="' + escapeHtml(logo) + '" alt="Logo Preview" class="w-full h-full object-contain bg-white p-1.5" onerror="this.style.display=\'none\'; this.parentNode.textContent=\'' + escapeHandlerString(init) + '\'" />';
       } else {
         pLogo.textContent = init;
       }
@@ -644,7 +623,7 @@
     if (setState.adminsLoading) {
       rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Memuat daftar admin...</td></tr>';
     } else if (setState.adminsError) {
-      rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-rose-600 text-xs font-semibold">' + esc(setState.adminsError) + '</td></tr>';
+      rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-rose-600 text-xs font-semibold">' + escapeHtml(setState.adminsError) + '</td></tr>';
     } else if (!setState.admins.length) {
       rowsHtml = '<tr><td colspan="6" class="py-8 px-4 text-center text-slate-400">Belum ada data admin.</td></tr>';
     } else {
@@ -657,14 +636,14 @@
           : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Nonaktif</span>';
         var meTag = isMe ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/20 dark:text-blue-300">Anda</span>' : '';
         return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-          '<td class="py-3 px-4"><div class="font-semibold text-[#0F2942] dark:text-white">' + esc(u.display_name || (u.email ? u.email.split('@')[0] : '-')) + meTag + '</div><div class="text-xs font-mono text-slate-500">' + esc(u.email || '-') + '</div></td>' +
-          '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ' + meta.badgeCls + '">' + esc(meta.label) + '</span></td>' +
+          '<td class="py-3 px-4"><div class="font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(u.display_name || (u.email ? u.email.split('@')[0] : '-')) + meTag + '</div><div class="text-xs font-mono text-slate-500">' + escapeHtml(u.email || '-') + '</div></td>' +
+          '<td class="py-3 px-4 whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ' + meta.badgeCls + '">' + escapeHtml(meta.label) + '</span></td>' +
           '<td class="py-3 px-4 text-xs">' + summarizeAdminAccess(u) + '</td>' +
           '<td class="py-3 px-4 whitespace-nowrap">' + stBadge + '</td>' +
-          '<td class="py-3 px-4 text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">' + esc(formatDateTimeWIB(u.last_sign_in_at)) + '</td>' +
+          '<td class="py-3 px-4 text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">' + escapeHtml(formatDateTimeWIB(u.last_sign_in_at)) + '</td>' +
           '<td class="py-3 px-4 text-right whitespace-nowrap">' +
-            '<button type="button" onclick="window._hrSettingsOpenAdminModal(\'' + u.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button>' +
-            (!isMe ? '<button type="button" onclick="window._hrSettingsRemoveAdmin(\'' + u.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">Hapus</button>' : '') +
+            '<button type="button" onclick="window._hrSettingsOpenAdminModal(\'' + escapeHandlerString(u.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button>' +
+            (!isMe ? '<button type="button" onclick="window._hrSettingsRemoveAdmin(\'' + escapeHandlerString(u.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">Hapus</button>' : '') +
           '</td>' +
         '</tr>';
       }).join('');
@@ -734,14 +713,14 @@
 
     var presetBtns = Object.keys(ROLE_PRESETS).map(function(k) {
       var p = ROLE_PRESETS[k];
-      return '<button type="button" onclick="window._hrSettingsApplyRolePreset(\'' + k + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ' + p.badgeCls + ' hover:opacity-85">' + esc(p.label) + '</button>';
+      return '<button type="button" onclick="window._hrSettingsApplyRolePreset(\'' + k + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ' + p.badgeCls + ' hover:opacity-85">' + escapeHtml(p.label) + '</button>';
     }).join('');
 
     var menuChecks = ALL_MENUS.map(function(m) {
       var chk = curMenus.indexOf(m.key) !== -1 ? 'checked' : '';
       return '<label class="flex items-center gap-2 p-2 rounded-lg bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold cursor-pointer">' +
         '<input type="checkbox" class="rbac-menu-chk rounded" value="' + m.key + '" ' + chk + ' />' +
-        '<span class="font-mono text-[11px] text-[#0D9488]">' + m.num + '</span><span>' + esc(m.label) + '</span>' +
+        '<span class="font-mono text-[11px] text-[#0D9488]">' + m.num + '</span><span>' + escapeHtml(m.label) + '</span>' +
       '</label>';
     }).join('');
 
@@ -749,7 +728,7 @@
       var chk = curActions.indexOf(a.key) !== -1 ? 'checked' : '';
       return '<label class="flex items-center gap-2 p-2 rounded-lg bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold cursor-pointer">' +
         '<input type="checkbox" class="rbac-act-chk rounded" value="' + a.key + '" ' + chk + ' />' +
-        '<span>' + esc(a.label) + '</span>' +
+        '<span>' + escapeHtml(a.label) + '</span>' +
       '</label>';
     }).join('');
 
@@ -757,8 +736,8 @@
       ? allLocs.map(function(l) {
           var chk = curLocIds.indexOf(l.id) !== -1 ? 'checked' : '';
           return '<label class="flex items-center gap-2 text-xs py-1 cursor-pointer">' +
-            '<input type="checkbox" class="rbac-loc-chk rounded" value="' + l.id + '" ' + chk + ' />' +
-            '<span>' + esc(l.nama_lokasi) + (l.kota ? ' (' + esc(l.kota) + ')' : '') + '</span>' +
+            '<input type="checkbox" class="rbac-loc-chk rounded" value="' + escapeHtml(l.id) + '" ' + chk + ' />' +
+            '<span>' + escapeHtml(l.nama_lokasi) + (l.kota ? ' (' + escapeHtml(l.kota) + ')' : '') + '</span>' +
           '</label>';
         }).join('')
       : '<p class="text-xs text-slate-400">Belum ada data lokasi penempatan.</p>';
@@ -770,8 +749,8 @@
       '</div>' +
       '<form onsubmit="window._hrSettingsSaveAdmin(event)" class="space-y-4">' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-          '<div><label class="' + LBL_CLS + '">Email Akun <span class="text-rose-600">*</span></label><input type="email" id="adm-email" value="' + esc(existing ? (existing.email || '') : '') + '" ' + (isEdit ? 'readonly' : 'required') + ' placeholder="nama@perusahaan.com" class="' + INP_CLS + (isEdit ? ' opacity-75' : '') + '" /></div>' +
-          '<div><label class="' + LBL_CLS + '">Nama Tampilan</label><input id="adm-name" value="' + esc(existing ? (existing.display_name || '') : '') + '" placeholder="Misal: Rina — PIC Surabaya" class="' + INP_CLS + '" /></div>' +
+          '<div><label class="' + LBL_CLS + '">Email Akun <span class="text-rose-600">*</span></label><input type="email" id="adm-email" value="' + escapeHtml(existing ? (existing.email || '') : '') + '" ' + (isEdit ? 'readonly' : 'required') + ' placeholder="nama@perusahaan.com" class="' + INP_CLS + (isEdit ? ' opacity-75' : '') + '" /></div>' +
+          '<div><label class="' + LBL_CLS + '">Nama Tampilan</label><input id="adm-name" value="' + escapeHtml(existing ? (existing.display_name || '') : '') + '" placeholder="Misal: Rina — PIC Surabaya" class="' + INP_CLS + '" /></div>' +
         '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">' +
           '<div>' +
@@ -916,9 +895,9 @@
     var holRowsHtml = holList.length
       ? holList.map(function(h) {
           return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-            '<td class="py-2.5 px-3 font-mono text-xs font-bold tabular-nums whitespace-nowrap">' + esc(h.date) + '</td>' +
-            '<td class="py-2.5 px-3 text-xs text-slate-700 dark:text-slate-200">' + esc(h.name) + '</td>' +
-            '<td class="py-2.5 px-3 text-right"><button type="button" onclick="window._hrSettingsRemoveHoliday(\'' + esc(h.date) + '\')" class="px-2 py-0.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>' +
+            '<td class="py-2.5 px-3 font-mono text-xs font-bold tabular-nums whitespace-nowrap">' + escapeHtml(h.date) + '</td>' +
+            '<td class="py-2.5 px-3 text-xs text-slate-700 dark:text-slate-200">' + escapeHtml(h.name) + '</td>' +
+            '<td class="py-2.5 px-3 text-right"><button type="button" onclick="window._hrSettingsRemoveHoliday(\'' + escapeHandlerString(h.date) + '\')" class="px-2 py-0.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>' +
           '</tr>';
         }).join('')
       : '<tr><td colspan="3" class="py-5 px-3 text-center text-xs text-slate-400">Belum ada tanggal merah tersimpan. Tambahkan tanggal libur nasional agar otomatis terpakai di Evaluasi &amp; Matriks Presensi.</td></tr>';
@@ -932,12 +911,12 @@
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">' +
           '<div>' +
             '<label class="' + LBL_CLS + '">Batas Jam Lupa Pulang (Jam)</label>' +
-            '<input type="number" id="set-ops-shift" min="8" max="72" value="' + esc(rules.max_shift_hours) + '" required class="' + INP_CLS + ' font-mono tabular-nums" />' +
+            '<input type="number" id="set-ops-shift" min="8" max="72" value="' + escapeHtml(rules.max_shift_hours) + '" required class="' + INP_CLS + ' font-mono tabular-nums" />' +
             '<p class="text-[11px] text-slate-500 mt-1">Default 28 jam (aman untuk shift 24 jam).</p>' +
           '</div>' +
           '<div>' +
             '<label class="' + LBL_CLS + '">Toleransi Keterlambatan (Menit)</label>' +
-            '<input type="number" id="set-ops-late" min="0" max="120" value="' + esc(rules.late_tolerance_min) + '" required class="' + INP_CLS + ' font-mono tabular-nums" />' +
+            '<input type="number" id="set-ops-late" min="0" max="120" value="' + escapeHtml(rules.late_tolerance_min) + '" required class="' + INP_CLS + ' font-mono tabular-nums" />' +
             '<p class="text-[11px] text-slate-500 mt-1">Default 15 menit dari jadwal masuk.</p>' +
           '</div>' +
         '</div>' +
@@ -951,7 +930,7 @@
           '</label>' +
           '<div class="pt-2 border-t border-slate-200 dark:border-slate-700">' +
             '<label class="' + LBL_CLS + '">Batas Akurasi GPS Maksimal (Meter)</label>' +
-            '<input type="number" id="set-ops-gps" min="15" max="1000" value="' + esc(rules.max_gps_accuracy_m) + '" required class="' + INP_CLS + ' font-mono tabular-nums max-w-[180px]" />' +
+            '<input type="number" id="set-ops-gps" min="15" max="1000" value="' + escapeHtml(rules.max_gps_accuracy_m) + '" required class="' + INP_CLS + ' font-mono tabular-nums max-w-[180px]" />' +
             '<p class="text-[11px] text-slate-500 mt-1">Default 100 m. Sinyal GPS lebih meleset dari batas ini akan ditandai/ditolak.</p>' +
           '</div>' +
         '</div>' +
@@ -1062,7 +1041,7 @@
       var r2Cls = setState.r2Status.ok
         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
         : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
-      r2Badge = '<div class="p-3 rounded-xl border text-xs font-bold ' + r2Cls + '">' + esc(setState.r2Status.text) + '</div>';
+      r2Badge = '<div class="p-3 rounded-xl border text-xs font-bold ' + r2Cls + '">' + escapeHtml(setState.r2Status.text) + '</div>';
     }
 
     var statusBadge = '';
@@ -1070,7 +1049,7 @@
       var stCls = setState.webhookStatus.ok
         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
         : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
-      statusBadge = '<div class="p-3 rounded-xl border text-xs font-bold ' + stCls + '">' + esc(setState.webhookStatus.text) + '</div>';
+      statusBadge = '<div class="p-3 rounded-xl border text-xs font-bold ' + stCls + '">' + escapeHtml(setState.webhookStatus.text) + '</div>';
     }
 
     var cardActiveCls = 'border-2 border-[#0F2942] dark:border-slate-300 bg-slate-50/90 dark:bg-slate-800/80 text-left';
@@ -1128,12 +1107,12 @@
               ? '<p class="text-[11px] text-slate-500 mb-3">Opsional saat Cloudflare R2 aktif. Jika diisi, sistem otomatis mem-fallback upload foto presensi/pengajuan ke Google Drive apabila R2 sedang gangguan.</p>'
               : '<p class="text-[11px] text-slate-500 mb-3">Digunakan sebagai kurir utama upload foto presensi dan pengajuan ke Google Drive perusahaan.</p>') +
             '<label class="' + LBL_CLS + '">Link Kurir Foto Google Drive (Webhook URL)</label>' +
-            '<input id="set-drv-url" type="url" value="' + esc(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
+            '<input id="set-drv-url" type="url" value="' + escapeHtml(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
           '</div>' +
           '<div>' +
             '<label class="' + LBL_CLS + '">Kunci Rahasia Kurir Foto (Drive Secret)</label>' +
             '<div class="flex items-center gap-2">' +
-              '<input id="set-drv-sec" type="password" value="' + esc(drvSec) + '" autocomplete="new-password" placeholder="Kunci rahasia Apps Script klien ini" class="' + INP_CLS + ' font-mono text-xs flex-1" />' +
+              '<input id="set-drv-sec" type="password" value="' + escapeHtml(drvSec) + '" autocomplete="new-password" placeholder="Kunci rahasia Apps Script klien ini" class="' + INP_CLS + ' font-mono text-xs flex-1" />' +
               '<button type="button" id="btn-toggle-drv-sec" onclick="window._hrSettingsToggleSecret()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap">Lihat</button>' +
             '</div>' +
           '</div>' +
@@ -1178,7 +1157,7 @@
   function getAllowedArchiveLocations() {
     var locs = (typeof hrCache !== 'undefined' && hrCache && Array.isArray(hrCache.locations)) ? hrCache.locations : [];
     var allowedIds = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
-    if (Array.isArray(allowedIds) && allowedIds.length > 0) {
+    if (Array.isArray(allowedIds)) {
       return locs.filter(function(l) { return allowedIds.indexOf(l.id) !== -1; });
     }
     return locs;
@@ -1493,7 +1472,7 @@
     if (!rawData) return null;
     var allFiles = Array.isArray(rawData.files) ? rawData.files : [];
     var allowedIds = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
-    var hasScopeRestriction = Array.isArray(allowedIds) && allowedIds.length > 0;
+    var hasScopeRestriction = Array.isArray(allowedIds);
     var filterLocId = String(locationId || '').trim();
 
     var byCat = {
@@ -1512,11 +1491,8 @@
       var key = String((f && f.key) || '');
       var meta = (metadataMap && typeof metadataMap.get === 'function') ? metadataMap.get(key) : null;
 
-      if (filterLocId) {
-        if (!meta || meta.location_id !== filterLocId) return;
-      } else if (hasScopeRestriction) {
-        if (!meta || allowedIds.indexOf(meta.location_id) === -1) return;
-      }
+      if (hasScopeRestriction && (!meta || !allowedIds.includes(meta.location_id))) return;
+      if (filterLocId && (!meta || meta.location_id !== filterLocId)) return;
 
       if (meta) matchedCount++;
       else unmatchedCount++;
@@ -1669,25 +1645,25 @@
     }
 
     var monthOpts = ARCHIVE_MONTHS.map(function(m) {
-      return '<option value="' + m.val + '" ' + (ar.month === m.val ? 'selected' : '') + '>' + esc(m.label) + '</option>';
+      return '<option value="' + m.val + '" ' + (ar.month === m.val ? 'selected' : '') + '>' + escapeHtml(m.label) + '</option>';
     }).join('');
 
     var catOpts = ARCHIVE_CATEGORIES.map(function(c) {
-      return '<option value="' + c.val + '" ' + (ar.category === c.val ? 'selected' : '') + '>' + esc(c.label) + '</option>';
+      return '<option value="' + c.val + '" ' + (ar.category === c.val ? 'selected' : '') + '>' + escapeHtml(c.label) + '</option>';
     }).join('');
 
     var allowedLocs = getAllowedArchiveLocations();
     var locOpts = '<option value="" ' + (ar.locationId === '' ? 'selected' : '') + '>Semua Lokasi</option>' +
       allowedLocs.map(function(l) {
         var lbl = l.nama_lokasi + (l.kota ? (' (' + l.kota + ')') : '');
-        return '<option value="' + esc(l.id) + '" ' + (ar.locationId === l.id ? 'selected' : '') + '>' + esc(lbl) + '</option>';
+        return '<option value="' + escapeHtml(l.id) + '" ' + (ar.locationId === l.id ? 'selected' : '') + '>' + escapeHtml(lbl) + '</option>';
       }).join('');
 
     var layoutOpts = ARCHIVE_LAYOUTS.map(function(ly) {
-      return '<option value="' + ly.val + '" ' + (ar.layout === ly.val ? 'selected' : '') + '>' + esc(ly.label) + '</option>';
+      return '<option value="' + ly.val + '" ' + (ar.layout === ly.val ? 'selected' : '') + '>' + escapeHtml(ly.label) + '</option>';
     }).join('');
 
-    var isSuperAdmin = !!(window.HR_ACCESS && window.HR_ACCESS.is_super_admin === true);
+    var isSuperAdmin = window.hrCanAccess('set', 'manage_admins') && window.HR_ACCESS.is_super_admin === true && !window.hrGetAllowedLocationIds();
     var res = ar.result;
     var totalFiles = res ? (Number(res.total_files) || 0) : 0;
     var totalBytes = res ? (Number(res.total_bytes) || 0) : 0;
@@ -1695,7 +1671,7 @@
 
     var summaryHtml = '';
     if (ar.error) {
-      summaryHtml = '<div class="p-3 rounded-xl border bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30 text-xs font-bold">' + esc(ar.error) + '</div>';
+      summaryHtml = '<div class="p-3 rounded-xl border bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30 text-xs font-bold">' + escapeHtml(ar.error) + '</div>';
     } else if (res) {
       var byCat = res.by_category || {};
       var catKeys = ['presensi', 'pengajuan', 'insiden', 'evaluasi', 'saran_publik'];
@@ -1706,14 +1682,14 @@
           ? 'bg-blue-50 text-[#0F2942] dark:bg-blue-500/15 dark:text-blue-200 border-blue-200 dark:border-blue-500/30'
           : 'bg-slate-50 text-slate-400 dark:bg-slate-800/60 dark:text-slate-500 border-slate-200 dark:border-slate-700';
         return '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold tabular-nums ' + chipCls + '">' +
-          '<span>' + esc(getArchiveCatLabel(ck)) + ':</span>' +
+          '<span>' + escapeHtml(getArchiveCatLabel(ck)) + ':</span>' +
           '<b class="font-mono">' + cnt.toLocaleString('id-ID') + '</b>' +
-          (cnt > 0 ? '<span class="text-[10px] opacity-75">(' + esc(formatArchiveBytes(info.bytes)) + ')</span>' : '') +
+          (cnt > 0 ? '<span class="text-[10px] opacity-75">(' + escapeHtml(formatArchiveBytes(info.bytes)) + ')</span>' : '') +
         '</span>';
       }).join('');
 
       var metaFoot = res.location_id
-        ? ('Lokasi: ' + esc(res.location_name || '-'))
+        ? ('Lokasi: ' + escapeHtml(res.location_name || '-'))
         : ('Terpetakan DB: ' + Number(res.matched_count || 0).toLocaleString('id-ID') + (res.unmatched_count > 0 ? (' • Tanpa referensi: ' + Number(res.unmatched_count).toLocaleString('id-ID')) : ''));
 
       summaryHtml =
@@ -1726,8 +1702,8 @@
           '</div>' +
           '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
             '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Ukuran</div>' +
-            '<div class="text-xl font-extrabold font-mono tabular-nums text-[#1D5BD6] dark:text-blue-400 mt-1">' + esc(formatArchiveBytes(totalBytes)) + '</div>' +
-            '<div class="text-[10px] text-slate-500 mt-0.5 font-mono truncate">Folder: ' + esc(res.company_slug || '-') + '/</div>' +
+            '<div class="text-xl font-extrabold font-mono tabular-nums text-[#1D5BD6] dark:text-blue-400 mt-1">' + escapeHtml(formatArchiveBytes(totalBytes)) + '</div>' +
+            '<div class="text-[10px] text-slate-500 mt-0.5 font-mono truncate">Folder: ' + escapeHtml(res.company_slug || '-') + '/</div>' +
           '</div>' +
           '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
             '<div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Rincian per Kategori</div>' +
@@ -1748,7 +1724,7 @@
     var progressHtml = ar.zipping
       ? '<div id="r2-zip-progress-box" class="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-2">' +
           '<div class="flex items-center justify-between gap-2 text-xs">' +
-            '<span id="r2-zip-status-txt" class="font-bold text-[#0F2942] dark:text-blue-100 tabular-nums">' + esc(zipLabel) + '</span>' +
+            '<span id="r2-zip-status-txt" class="font-bold text-[#0F2942] dark:text-blue-100 tabular-nums">' + escapeHtml(zipLabel) + '</span>' +
             '<div class="flex items-center gap-2 shrink-0">' +
               '<span id="r2-zip-pct-txt" class="font-mono font-extrabold tabular-nums text-[#1D5BD6] dark:text-blue-300">' + zipPct + '%</span>' +
               '<button type="button" onclick="window._hrSettingsCancelZip()" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/40 hover:bg-rose-50">Batal</button>' +
@@ -1760,7 +1736,7 @@
         '</div>'
       : '';
 
-    var canDownload = totalFiles > 0 && !busy;
+    var canDownload = window.hrCanAccess('set', 'export_sensitive') && totalFiles > 0 && !busy;
     var canDelete = isSuperAdmin && totalFiles > 0 && !busy;
 
     return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">' +
@@ -1892,7 +1868,7 @@
   };
 
   window._hrSettingsCheckArchive = function() {
-    if (!activeCompany || !activeCompany.id) return;
+    if (!window.hrCanAccess('set')) return;
     var ar = setState.archive;
     if (ar.loading || ar.zipping || ar.deleting) return;
 
@@ -1964,6 +1940,7 @@
   };
 
   window._hrSettingsDownloadZip = function() {
+    if (!window.hrCanAccess('set', 'export_sensitive')) return;
     var ar = setState.archive;
     var res = ar.result;
     var rf = ar.resultFilter || { year: ar.year, month: ar.month, category: ar.category, location_id: ar.locationId };
@@ -2107,7 +2084,7 @@
   };
 
   window._hrSettingsOpenDeleteArchiveModal = function() {
-    if (!window.HR_ACCESS || window.HR_ACCESS.is_super_admin !== true) {
+    if (!window.hrCanAccess('set', 'manage_admins') || window.HR_ACCESS.is_super_admin !== true || window.hrGetAllowedLocationIds()) {
       showToast('Akses ditolak: hanya Super Admin yang dapat menghapus arsip.', true);
       return;
     }
@@ -2134,11 +2111,11 @@
           '<div>Pastikan Anda telah mengunduh dan memeriksa isi file <b>.ZIP</b> arsip di komputer/penyimpanan lokal sebelum menghapus. File foto yang dihapus dari Cloudflare R2 <b>tidak dapat dikembalikan</b>.</div>' +
         '</div>' +
         '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">' +
-          '<div class="flex justify-between gap-2"><span class="text-slate-500">Folder Tenant:</span><b class="font-mono text-[#0F2942] dark:text-white">' + esc(res.company_slug || '-') + '/</b></div>' +
-          '<div class="flex justify-between gap-2"><span class="text-slate-500">Lokasi:</span><b class="text-[#0F2942] dark:text-white">' + esc(locTxt) + '</b></div>' +
-          '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Arsip:</span><b class="text-[#0F2942] dark:text-white">' + esc(periodTxt) + '</b></div>' +
-          '<div class="flex justify-between gap-2"><span class="text-slate-500">Kategori:</span><b class="text-[#0F2942] dark:text-white">' + esc(catTxt) + '</b></div>' +
-          '<div class="flex justify-between gap-2"><span class="text-slate-500">Jumlah File Dihapus:</span><b class="font-mono tabular-nums text-rose-700 dark:text-rose-400">' + Number(res.total_files || 0).toLocaleString('id-ID') + ' foto (' + esc(formatArchiveBytes(res.total_bytes || 0)) + ')</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Folder Tenant:</span><b class="font-mono text-[#0F2942] dark:text-white">' + escapeHtml(res.company_slug || '-') + '/</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Lokasi:</span><b class="text-[#0F2942] dark:text-white">' + escapeHtml(locTxt) + '</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Arsip:</span><b class="text-[#0F2942] dark:text-white">' + escapeHtml(periodTxt) + '</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Kategori:</span><b class="text-[#0F2942] dark:text-white">' + escapeHtml(catTxt) + '</b></div>' +
+          '<div class="flex justify-between gap-2"><span class="text-slate-500">Jumlah File Dihapus:</span><b class="font-mono tabular-nums text-rose-700 dark:text-rose-400">' + Number(res.total_files || 0).toLocaleString('id-ID') + ' foto (' + escapeHtml(formatArchiveBytes(res.total_bytes || 0)) + ')</b></div>' +
         '</div>' +
         '<form onsubmit="window._hrSettingsConfirmDeleteArchive(event)" class="space-y-3">' +
           '<div>' +
@@ -2161,7 +2138,7 @@
 
   window._hrSettingsConfirmDeleteArchive = function(ev) {
     ev.preventDefault();
-    if (!window.HR_ACCESS || window.HR_ACCESS.is_super_admin !== true) {
+    if (!window.hrCanAccess('set', 'manage_admins') || window.HR_ACCESS.is_super_admin !== true || window.hrGetAllowedLocationIds()) {
       showToast('Akses ditolak: hanya Super Admin yang dapat menghapus arsip.', true);
       return;
     }
@@ -2368,7 +2345,7 @@
       ADMIN_RBAC: 'bg-rose-50 text-rose-700 border-rose-200'
     };
     var cls = map[m] || 'bg-slate-100 text-slate-600 border-slate-200';
-    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ' + cls + '">' + esc(m || '-') + '</span>';
+    return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ' + cls + '">' + escapeHtml(m || '-') + '</span>';
   }
 
   function formatAuditDetails(details) {
@@ -2381,7 +2358,7 @@
       var v = details[k];
       if (Array.isArray(v)) v = v.length ? (v.length + ' item') : 'kosong';
       else if (typeof v === 'object') v = JSON.stringify(v);
-      return esc(k) + ': ' + esc(String(v));
+      return escapeHtml(k) + ': ' + escapeHtml(String(v));
     }).join(' • ');
   }
 
@@ -2404,11 +2381,11 @@
       rowsHtml = filtered.map(function(row) {
         var detTxt = formatAuditDetails(row.details);
         return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
-          '<td class="py-3 px-4 font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap">' + esc(formatDateTimeWIB(row.created_at)) + '</td>' +
-          '<td class="py-3 px-4"><div class="text-xs font-bold text-[#0F2942] dark:text-white">' + esc(row.actor_name || '-') + '</div><div class="text-[11px] font-mono text-slate-400">' + esc(row.actor_email || '') + '</div></td>' +
+          '<td class="py-3 px-4 font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap">' + escapeHtml(formatDateTimeWIB(row.created_at)) + '</td>' +
+          '<td class="py-3 px-4"><div class="text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(row.actor_name || '-') + '</div><div class="text-[11px] font-mono text-slate-400">' + escapeHtml(row.actor_email || '') + '</div></td>' +
           '<td class="py-3 px-4 whitespace-nowrap">' + modulePill(row.module) + '</td>' +
-          '<td class="py-3 px-4 font-mono text-xs font-semibold text-[#0F2942] dark:text-slate-200 whitespace-nowrap">' + esc(row.action || '-') + '</td>' +
-          '<td class="py-3 px-4 text-xs"><div class="font-semibold text-slate-800 dark:text-slate-100">' + esc(row.target_label || '—') + '</div>' + (detTxt ? '<div class="text-[11px] text-slate-500 mt-0.5">' + detTxt + '</div>' : '') + '</td>' +
+          '<td class="py-3 px-4 font-mono text-xs font-semibold text-[#0F2942] dark:text-slate-200 whitespace-nowrap">' + escapeHtml(row.action || '-') + '</td>' +
+          '<td class="py-3 px-4 text-xs"><div class="font-semibold text-slate-800 dark:text-slate-100">' + escapeHtml(row.target_label || '—') + '</div>' + (detTxt ? '<div class="text-[11px] text-slate-500 mt-0.5">' + detTxt + '</div>' : '') + '</td>' +
         '</tr>';
       }).join('');
     }
@@ -2425,7 +2402,7 @@
             '<option value="PENGATURAN" ' + (modF === 'PENGATURAN' ? 'selected' : '') + '>PENGATURAN</option>' +
             '<option value="ADMIN_RBAC" ' + (modF === 'ADMIN_RBAC' ? 'selected' : '') + '>ADMIN_RBAC</option>' +
           '</select>' +
-          '<input id="audit-search-input" value="' + esc(setState.auditSearch) + '" oninput="window._hrSettingsSetAuditFilter(\'search\', this.value)" placeholder="Cari admin, aksi, atau target..." class="flex-1 min-w-[180px] px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />' +
+          '<input id="audit-search-input" value="' + escapeHtml(setState.auditSearch) + '" oninput="window._hrSettingsSetAuditFilter(\'search\', this.value)" placeholder="Cari admin, aksi, atau target..." class="flex-1 min-w-[180px] px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />' +
         '</div>' +
         '<div class="flex items-center gap-2">' +
           '<span class="text-[11px] font-semibold text-slate-500 tabular-nums">Read-only • 100 terbaru</span>' +
@@ -2470,6 +2447,8 @@
 
   // ===== NAVIGASI TAB & LIFECYCLE =====
   window._hrSettingsSwitchTab = function(tabKey) {
+    var tab = TABS.find(function(t) { return t.key === tabKey; });
+    if (!tab || !window.hrCanAccess('set', tab.requireAction)) return;
     setState.activeTab = tabKey;
     setState.webhookStatus = null;
     if (tabKey === 'ops') setState.holidaysDraft = window.hrGetCompanyNationalHolidaysList();

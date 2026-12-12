@@ -65,7 +65,7 @@ BEGIN
   SELECT e.id, e.company_id, e.nama_lengkap, e.is_korlap, e.status_kerja, e.location_id
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -134,7 +134,7 @@ BEGIN
     ON m.id = km.member_id
    AND m.company_id = km.company_id
   LEFT JOIN public.hris_locations l
-    ON l.id = m.location_id
+    ON l.id = m.location_id AND l.company_id = m.company_id
   WHERE km.company_id = v_emp.company_id
     AND km.korlap_id = v_emp.id
     AND km.member_id <> v_emp.id
@@ -156,9 +156,11 @@ BEGIN
   INTO v_evals
   FROM public.os_evaluations ev
   JOIN public.os_eval_periods p
-    ON p.id = ev.period_id
+    ON p.id = ev.period_id AND p.company_id = ev.company_id
    AND p.status = 'open'
+  JOIN public.hris_employees target ON target.id = ev.employee_id AND target.company_id = ev.company_id
   WHERE ev.company_id = v_emp.company_id
+    AND public.os_period_includes_location(p.target_location_ids, target.location_id)
     AND ev.evaluator_type = 'KORLAP'
     AND ev.evaluator_employee_id = v_emp.id;
 
@@ -180,7 +182,7 @@ BEGIN
     AND NOT EXISTS (
       SELECT 1
       FROM public.os_evaluations ev
-      WHERE ev.period_id = p.id
+      WHERE ev.period_id = p.id AND ev.company_id = p.company_id
         AND ev.employee_id = km.member_id
         AND ev.evaluator_type = 'KORLAP'
         AND ev.evaluator_employee_id = v_emp.id
@@ -239,7 +241,7 @@ BEGIN
   SELECT e.id, e.company_id, e.nama_lengkap, e.is_korlap, e.status_kerja
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -271,7 +273,7 @@ BEGIN
   SELECT m.id, m.location_id
   INTO v_member
   FROM public.os_korlap_members km
-  JOIN public.hris_employees m ON m.id = km.member_id
+  JOIN public.hris_employees m ON m.id = km.member_id AND m.company_id = km.company_id
   WHERE km.company_id = v_emp.company_id
     AND km.korlap_id = v_emp.id
     AND km.member_id = p_employee_id
@@ -363,7 +365,7 @@ BEGIN
   SELECT e.id, e.company_id, e.nama_lengkap, e.status_kerja, e.location_id
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -391,7 +393,7 @@ BEGIN
    AND k.status_kerja = 'AKTIF'
    AND coalesce(k.is_korlap, false) = true
   LEFT JOIN public.hris_locations l
-    ON l.id = k.location_id
+    ON l.id = k.location_id AND l.company_id = k.company_id
   WHERE km.company_id = v_emp.company_id
     AND km.member_id = v_emp.id
     AND km.korlap_id <> v_emp.id;
@@ -457,9 +459,12 @@ BEGIN
   INTO v_evals
   FROM public.os_evaluations ev
   JOIN public.os_eval_periods p
-    ON p.id = ev.period_id
+    ON p.id = ev.period_id AND p.company_id = ev.company_id
    AND p.status = 'open'
+  JOIN public.hris_employees target ON target.id = ev.employee_id AND target.company_id = ev.company_id
   WHERE ev.company_id = v_emp.company_id
+    AND (public.os_period_includes_location(p.target_location_ids, v_emp.location_id)
+      OR public.os_period_includes_location(p.target_location_ids, target.location_id))
     AND ev.evaluator_type = 'OS_TO_KORLAP'
     AND ev.evaluator_employee_id = v_emp.id;
 
@@ -485,7 +490,7 @@ BEGIN
     AND NOT EXISTS (
       SELECT 1
       FROM public.os_evaluations ev
-      WHERE ev.period_id = p.id
+      WHERE ev.period_id = p.id AND ev.company_id = p.company_id
         AND ev.employee_id = km.korlap_id
         AND ev.evaluator_type = 'OS_TO_KORLAP'
         AND ev.evaluator_employee_id = v_emp.id
@@ -544,7 +549,7 @@ BEGIN
   SELECT e.id, e.company_id, e.nama_lengkap, e.status_kerja, e.location_id
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -576,7 +581,7 @@ BEGIN
   SELECT k.id, k.location_id
   INTO v_korlap
   FROM public.os_korlap_members km
-  JOIN public.hris_employees k ON k.id = km.korlap_id
+  JOIN public.hris_employees k ON k.id = km.korlap_id AND k.company_id = km.company_id
   WHERE km.company_id = v_emp.company_id
     AND km.member_id = v_emp.id
     AND km.korlap_id = p_korlap_id

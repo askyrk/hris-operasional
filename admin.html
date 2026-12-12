@@ -625,17 +625,17 @@
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Presensi & Rekap</h2>
             </div>
             <div class="flex items-center gap-2.5 flex-wrap">
-              <button id="btn-monitoring-links" type="button" onclick="window.openMonitoringLinksModal()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-[#0F2942]/30 dark:border-slate-700 hover:bg-[#F7F9FC] dark:hover:bg-slate-800 shadow-sm transition-colors">
+              <button id="btn-monitoring-links" data-rbac-menu="pres" data-rbac-action="export_sensitive" type="button" onclick="window.openMonitoringLinksModal()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-[#0F2942]/30 dark:border-slate-700 hover:bg-[#F7F9FC] dark:hover:bg-slate-800 shadow-sm transition-colors">
                 <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                 <span>Link Monitoring Live</span>
               </button>
               <div id="pres-head-actions-harian" class="flex items-center gap-2.5 flex-wrap">
-                <button data-rbac-action="export_sensitive" onclick="exportAttendanceCSV()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV</button>
+                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" onclick="exportAttendanceCSV()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV</button>
                 <button onclick="openManualAttModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">+ Input Manual</button>
               </div>
               <div id="pres-head-actions-bulanan" class="hidden flex items-center gap-2.5 flex-wrap">
-                <button data-rbac-action="export_sensitive" onclick="exportMonthlyCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Ringkasan CSV</button>
-                <button data-rbac-action="export_sensitive" onclick="exportMonthlyMatrixXLSX()" class="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">⬇ Export Matriks Excel (.xlsx)</button>
+                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" onclick="exportMonthlyCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Ringkasan CSV</button>
+                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" onclick="exportMonthlyMatrixXLSX()" class="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">⬇ Export Matriks Excel (.xlsx)</button>
                 <button onclick="openPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">🖨 Cetak Matriks (PDF / Kertas)</button>
               </div>
             </div>
@@ -805,7 +805,7 @@
               <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Kepesertaan</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Kontrol BPJS</h2>
             </div>
-            <button data-rbac-action="export_sensitive" onclick="exportBpjsCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV BPJS</button>
+            <button data-rbac-menu="bpjs" data-rbac-action="export_sensitive" onclick="exportBpjsCSV()" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV BPJS</button>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
@@ -842,7 +842,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" onclick="openAddEmpModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors">+ Tambah Karyawan</button>
               <button type="button" data-feature="people_import_csv" onclick="openImportCsvModal()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬆ Import CSV</button>
-              <button type="button" data-rbac-action="export_sensitive" onclick="exportMasterEmpCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export Biodata Lengkap (CSV)</button>
+              <button type="button" data-rbac-menu="emp" data-rbac-action="export_sensitive" onclick="exportMasterEmpCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export Biodata Lengkap (CSV)</button>
             </div>
           </div>
 
@@ -883,7 +883,7 @@
                 <button type="button" onclick="openBulkKorlapModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0D9488] border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40">Atur / Pindah Korlap</button>
                 <button type="button" onclick="openBulkPatternModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Ubah Pola Kerja</button>
                 <button type="button" onclick="openBulkLocationModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Pindah Lokasi</button>
-                <button type="button" data-rbac-action="deactivate_emp" onclick="bulkDeactivateEmployees()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Nonaktifkan Massal</button>
+                <button type="button" data-rbac-menu="emp" data-rbac-action="deactivate_emp" onclick="bulkDeactivateEmployees()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Nonaktifkan Massal</button>
               </div>
             </div>
 
@@ -903,7 +903,7 @@
               <div class="flex items-center gap-2 text-xs font-bold text-[#0D9488] dark:text-teal-400 mb-1"><span>Geofencing</span></div>
               <h2 class="text-2xl font-extrabold tracking-tight text-[#0F2942] dark:text-white">Lokasi Penempatan</h2>
             </div>
-            <button type="button" onclick="openAddLocModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors">+ Tambah Lokasi</button>
+            <button type="button" data-rbac-menu="loc" data-rbac-all-locations onclick="openAddLocModal()" class="self-start sm:self-auto px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm transition-colors">+ Tambah Lokasi</button>
           </div>
           <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div class="hr-table-scroll">
@@ -985,9 +985,9 @@
   <script src="/config.js"></script>
   <script src="/js/storage-helper.js"></script>
   <script src="/js/hr-ui.js"></script>
-  <script src="/hr.js?v=20261211-mon2"></script>
+  <script src="/hr.js?v=20261212-access"></script>
   <script src="/js/hr-dashboard.js"></script>
   <script src="/js/hr-settings.js"></script>
-  <script src="/js/hr-eval.js?v=20261211-mon2"></script>
+  <script src="/js/hr-eval.js?v=20261212-access"></script>
 </body>
 </html>

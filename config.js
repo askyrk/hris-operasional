@@ -59,13 +59,23 @@ function isLupaPulang(a, isShift24) {
   return !isNonWorkStatus(a.status) && !a.jam_pulang && a.jam_masuk && ((Date.now() - new Date(a.jam_masuk).getTime()) > maxHours * 3600 * 1000);
 }
 
-function esc(s) {
+function escapeHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
+
+// Inline handlers are decoded as HTML before the browser reads the JS string.
+function escapeHandlerString(value) {
+  var text = String(value == null ? '' : value);
+  return escapeHtml(text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
+}
+
+// Compatibility for pages still using the short helper name.
+var esc = escapeHtml;
 
 function formatWaNumber(raw) {
   var wa = String(raw || '').replace(/\D/g, '');

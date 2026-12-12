@@ -53,7 +53,7 @@ BEGIN
   SELECT e.id, e.company_id
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -121,8 +121,27 @@ BEGIN
 
   IF v_tok.id IS NULL
      OR v_tok.revoked_at IS NOT NULL
-     OR v_tok.expires_at < now() THEN
+     OR v_tok.used_at IS NOT NULL
+     OR v_tok.expires_at IS NULL OR v_tok.expires_at <= now() THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Token tidak valid atau sudah kedaluwarsa');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.os_eval_periods p
+    WHERE p.status = 'open'
+      AND p.company_id = v_tok.company_id
+      AND p.id = v_tok.period_id
+      AND EXISTS (
+        SELECT 1 FROM public.hris_locations l
+        WHERE l.id = v_tok.location_id AND l.company_id = p.company_id
+      )
+      AND (
+        to_jsonb(p)->'target_location_ids' IS NULL
+        OR to_jsonb(p)->'target_location_ids' IN ('null'::jsonb, '[]'::jsonb)
+        OR (to_jsonb(p)->'target_location_ids') ? v_tok.location_id::text
+      )
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Periode atau lokasi tidak tersedia');
   END IF;
 
   SELECT id, nama_lokasi, kota, kode_lokasi
@@ -155,6 +174,7 @@ BEGIN
       SELECT a.status, a.jam_masuk, a.jam_pulang, a.keterangan
       FROM public.hris_attendance a
       WHERE a.company_id = v_tok.company_id
+        AND (a.location_id IS NULL OR a.location_id = v_tok.location_id)
         AND a.employee_id = e.id
         AND a.tanggal = v_date
       ORDER BY a.created_at DESC NULLS LAST

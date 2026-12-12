@@ -274,45 +274,45 @@
         criteria.forEach(function(ind) {
           var btns = '';
           for (var n = 1; n <= 5; n++) {
-            btns += '<button type="button" id="pill-' + e.id + '-' + esc(ind.code) + '-' + n + '" onclick="setPejabatScore(\'' + e.id + '\',\'' + esc(ind.code) + '\',' + n + ')" ' +
+            btns += '<button type="button" id="pill-' + escapeHtml(e.id) + '-' + escapeHtml(ind.code) + '-' + n + '" onclick="setPejabatScore(\'' + escapeHandlerString(e.id) + '\',\'' + escapeHandlerString(ind.code) + '\',' + n + ')" ' +
               'class="score-pill flex-1 min-h-[48px] py-2.5 rounded-xl border text-base font-extrabold tabular-nums bg-[#F7F9FC] dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-slate-200 hover:border-[#1D5BD6]">' + n + '</button>';
           }
           indHtml += '<div class="space-y-1.5">' +
             '<div>' +
-              '<span class="block text-sm font-bold text-[#0F2942] dark:text-slate-100">' + esc(ind.label) + '</span>' +
-              (ind.description ? '<span class="block text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">' + esc(ind.description) + '</span>' : '') +
+              '<span class="block text-sm font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(ind.label) + '</span>' +
+              (ind.description ? '<span class="block text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">' + escapeHtml(ind.description) + '</span>' : '') +
             '</div>' +
             '<div class="flex gap-2">' + btns + '</div>' +
           '</div>';
         });
 
-        html += '<article id="card-emp-' + e.id + '" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">' +
+        html += '<article id="card-emp-' + escapeHtml(e.id) + '" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">' +
           '<div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">' +
             '<div class="flex items-center gap-3 min-w-0">' +
               '<div class="w-10 h-10 rounded-xl bg-[#0F2942] dark:bg-slate-800 text-white font-bold tabular-nums text-sm flex items-center justify-center shrink-0">' + String(idx + 1).padStart(2, '0') + '</div>' +
               '<div class="min-w-0">' +
                 '<div class="flex items-center gap-2 flex-wrap">' +
-                  '<h3 class="text-base font-extrabold text-[#0F2942] dark:text-white truncate">' + esc(e.nama_lengkap) + '</h3>' + korlapTag +
+                  '<h3 class="text-base font-extrabold text-[#0F2942] dark:text-white truncate">' + escapeHtml(e.nama_lengkap) + '</h3>' + korlapTag +
                 '</div>' +
-                '<p class="text-sm text-slate-600 dark:text-slate-300 mt-0.5">' + esc(e.jabatan || e.kategori || 'Tenaga OS') + (e.is_korlap ? ' • Indikator Supervisi Korlap' : '') + '</p>' +
+                '<p class="text-sm text-slate-600 dark:text-slate-300 mt-0.5">' + escapeHtml(e.jabatan || e.kategori || 'Tenaga OS') + (e.is_korlap ? ' • Indikator Supervisi Korlap' : '') + '</p>' +
               '</div>' +
             '</div>' +
-            '<span id="card-status-' + e.id + '" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">Belum Lengkap</span>' +
+            '<span id="card-status-' + escapeHtml(e.id) + '" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">Belum Lengkap</span>' +
           '</div>' +
           '<div class="space-y-4">' + indHtml + '</div>' +
           '<div class="pt-1">' +
             '<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">' +
               '<label class="text-sm font-bold text-[#0F2942] dark:text-slate-200">Catatan / Masukan Singkat</label>' +
-              '<span id="note-req-' + e.id + '" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400">Wajib diisi karena ada skor 1 atau 2</span>' +
+              '<span id="note-req-' + escapeHtml(e.id) + '" class="hidden text-xs font-bold text-rose-600 dark:text-rose-400">Wajib diisi karena ada skor 1 atau 2</span>' +
             '</div>' +
-            '<textarea id="note-inp-' + e.id + '" rows="2" oninput="setPejabatNote(\'' + e.id + '\', this.value)" placeholder="Tuliskan catatan singkat kinerja atau apresiasi..." class="w-full px-3.5 py-2.5 text-base rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#1D5BD6]"></textarea>' +
+            '<textarea id="note-inp-' + escapeHtml(e.id) + '" rows="2" oninput="setPejabatNote(\'' + escapeHandlerString(e.id) + '\', this.value)" placeholder="Tuliskan catatan singkat kinerja atau apresiasi..." class="w-full px-3.5 py-2.5 text-base rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#1D5BD6]"></textarea>' +
           '</div>' +
           '<div class="pt-2 border-t border-slate-100 dark:border-slate-800">' +
-            '<label for="photo-inp-' + e.id + '" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">Bukti Foto Lapangan (Opsional)</label>' +
-            '<input id="photo-inp-' + e.id + '" type="file" accept="image/*" onchange="setPejabatPhoto(\'' + e.id + '\', this)" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border file:border-slate-300 dark:file:border-slate-600 file:text-xs file:font-bold file:bg-[#F7F9FC] dark:file:bg-slate-800 file:text-[#0F2942] dark:file:text-slate-100 hover:file:bg-slate-100" />' +
-            '<div id="photo-meta-' + e.id + '" class="hidden mt-1.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">' +
-              '<span id="photo-name-' + e.id + '" class="truncate text-slate-700 dark:text-slate-200 font-medium"></span>' +
-              '<button type="button" onclick="clearPejabatPhoto(\'' + e.id + '\')" class="text-rose-600 dark:text-rose-400 font-bold hover:underline shrink-0">Hapus</button>' +
+            '<label for="photo-inp-' + escapeHtml(e.id) + '" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">Bukti Foto Lapangan (Opsional)</label>' +
+            '<input id="photo-inp-' + escapeHtml(e.id) + '" type="file" accept="image/*" onchange="setPejabatPhoto(\'' + escapeHandlerString(e.id) + '\', this)" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border file:border-slate-300 dark:file:border-slate-600 file:text-xs file:font-bold file:bg-[#F7F9FC] dark:file:bg-slate-800 file:text-[#0F2942] dark:file:text-slate-100 hover:file:bg-slate-100" />' +
+            '<div id="photo-meta-' + escapeHtml(e.id) + '" class="hidden mt-1.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">' +
+              '<span id="photo-name-' + escapeHtml(e.id) + '" class="truncate text-slate-700 dark:text-slate-200 font-medium"></span>' +
+              '<button type="button" onclick="clearPejabatPhoto(\'' + escapeHandlerString(e.id) + '\')" class="text-rose-600 dark:text-rose-400 font-bold hover:underline shrink-0">Hapus</button>' +
             '</div>' +
           '</div>' +
         '</article>';

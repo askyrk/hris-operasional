@@ -30,9 +30,18 @@ const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3Mi
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const SAFE_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,63}\/(presensi|pengajuan|insiden|evaluasi|saran_publik)\/\d{4}\/\d{2}\/[a-f0-9-]{8,64}\.(jpg|jpeg|png|webp)$/i;
+const SAFE_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,63}\/(presensi|pengajuan|insiden|evaluasi|saran_publik)\/\d{4}\/(0[1-9]|1[0-2])\/[a-f0-9][a-f0-9-]{7,63}\.(jpg|jpeg|png|webp)$/;
+const MAX_UPLOAD_BODY = 600 * 1024;
 
-const PRIVATE_PATH_RE = /^\/(?:worker\.js|wrangler\.jsonc|\.assetsignore|sql(?:\/.*)?)$/i;
+function isPrivatePath(pathname) {
+  try {
+    const path = decodeURIComponent(pathname);
+    return /[\\%\x00-\x1f\x7f]/.test(path) ||
+      path.split('/').some(part => part.startsWith('.') || /^(sql|worker\.js|wrangler\.jsonc|_headers)$/i.test(part));
+  } catch {
+    return true;
+  }
+}
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -47,14 +56,26 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
   });
 }
 
-function sanitizeSlug(raw) {
-  const s = String(raw || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64);
-  return SAFE_SLUG_RE.test(s) ? s : '';
+function normalizeSlug(raw) {
+  return typeof raw === 'string' && SAFE_SLUG_RE.test(raw.toLowerCase()) ? raw.toLowerCase() : '';
+}
+
+// Limit the actual body even when a streaming client omits Content-Length.
+async function readUpload(request) {
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_UPLOAD_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new Response(new Blob(chunks), { headers: { 'Content-Type': request.headers.get('content-type') } });
 }
 
 function detectImageFormat(bytes) {
@@ -81,7 +102,7 @@ function detectImageFormat(bytes) {
 }
 
 function decodeBase64ToBytes(rawInput) {
-  const raw = String(rawInput || '').trim();
+  const raw = String(rawInput || '');
   if (!raw) return null;
   const commaIdx = raw.indexOf(',');
   const b64 = (raw.startsWith('data:') && commaIdx !== -1) ? raw.slice(commaIdx + 1) : raw;
@@ -109,7 +130,7 @@ function getWibYearMonth() {
 
 function isValidPhotoKey(key) {
   if (!key || typeof key !== 'string') return false;
-  if (key.includes('..') || key.includes('\\') || key.includes('\0') || key.startsWith('/')) return false;
+  if (key.includes('..') || /[\\\x00-\x1f\x7f]/.test(key)) return false;
   return SAFE_KEY_RE.test(key);
 }
 
@@ -139,31 +160,45 @@ async function handleUploadPhoto(request, env) {
 
   const contentLength = parseInt(request.headers.get('content-length') || '0', 10);
   // Batas kasar awal untuk request multipart/JSON (base64 + overhead ~1.4x)
-  if (contentLength > 600 * 1024) {
+  if (contentLength > MAX_UPLOAD_BODY) {
     return jsonResponse({ ok: false, message: 'Ukuran payload melebihi batas maksimal upload foto.' }, 413);
   }
 
-  const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  const contentType = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const declaredTypes = [];
   let companySlugRaw = '';
   let categoryRaw = '';
   let bytes = null;
 
   try {
-    if (contentType.includes('multipart/form-data')) {
-      const form = await request.formData();
+    const payload = await readUpload(request);
+    if (!payload) return jsonResponse({ ok: false, message: 'Payload foto terlalu besar.' }, 413);
+    if (contentType === 'multipart/form-data') {
+      const form = await payload.formData();
       companySlugRaw = form.get('company_slug') || form.get('slug') || '';
       categoryRaw = form.get('category') || '';
       const file = form.get('file') || form.get('photo');
       if (!file || typeof file.arrayBuffer !== 'function') {
         return jsonResponse({ ok: false, message: 'File foto wajib disertakan pada field "file".' }, 400);
       }
+      declaredTypes.push(file.type);
       const ab = await file.arrayBuffer();
       bytes = new Uint8Array(ab);
-    } else if (contentType.includes('application/json')) {
-      const data = await request.json();
+    } else if (contentType === 'application/json') {
+      const data = await payload.json();
       companySlugRaw = data.company_slug || data.slug || '';
       categoryRaw = data.category || '';
-      const decoded = decodeBase64ToBytes(data.imageBase64 || data.image_base64 || data.dataUrl || '');
+      const image = data.imageBase64 || data.image_base64 || data.dataUrl || '';
+      for (const mime of [data.mimeType, data.mime_type, data.contentType, data.content_type]) {
+        if (mime != null) declaredTypes.push(mime);
+      }
+      if (typeof image !== 'string') return jsonResponse({ ok: false, message: 'Data foto tidak valid.' }, 400);
+      if (image.startsWith('data:')) {
+        const match = /^data:(image\/(?:jpeg|png|webp));base64,/i.exec(image);
+        if (!match) return jsonResponse({ ok: false, message: 'MIME foto tidak valid.' }, 415);
+        declaredTypes.push(match[1]);
+      }
+      const decoded = decodeBase64ToBytes(image);
       if (decoded && decoded.oversized) {
         return jsonResponse({ ok: false, message: 'Ukuran foto terlalu besar.' }, 413);
       }
@@ -175,7 +210,7 @@ async function handleUploadPhoto(request, env) {
     return jsonResponse({ ok: false, message: 'Gagal membaca data foto yang dikirim.' }, 400);
   }
 
-  const category = String(categoryRaw || '').trim().toLowerCase();
+  const category = typeof categoryRaw === 'string' ? categoryRaw.toLowerCase() : '';
   if (!ALLOWED_CATEGORIES.has(category)) {
     return jsonResponse({
       ok: false,
@@ -183,7 +218,7 @@ async function handleUploadPhoto(request, env) {
     }, 400);
   }
 
-  const companySlug = sanitizeSlug(companySlugRaw);
+  const companySlug = normalizeSlug(companySlugRaw);
   if (!companySlug) {
     return jsonResponse({ ok: false, message: 'company_slug tidak valid atau kosong.' }, 400);
   }
@@ -202,7 +237,7 @@ async function handleUploadPhoto(request, env) {
   }
 
   const fmt = detectImageFormat(bytes);
-  if (!fmt) {
+  if (!fmt || declaredTypes.some(type => typeof type !== 'string' || type.toLowerCase() !== fmt.contentType)) {
     return jsonResponse({
       ok: false,
       message: 'Format file tidak didukung. Hanya gambar JPEG, PNG, atau WebP yang diperbolehkan.'
@@ -212,6 +247,8 @@ async function handleUploadPhoto(request, env) {
   const { yyyy, mm } = getWibYearMonth();
   const uuid = crypto.randomUUID();
   const key = `${companySlug}/${category}/${yyyy}/${mm}/${uuid}.${fmt.ext}`;
+
+  if (!isValidPhotoKey(key)) return jsonResponse({ ok: false, message: 'Key foto tidak valid.' }, 400);
 
   try {
     await env.PHOTOS_BUCKET.put(key, bytes, {
@@ -243,7 +280,8 @@ async function handleGetPhoto(request, env, url) {
     return jsonResponse({ ok: false, message: 'Binding R2 PHOTOS_BUCKET belum terkonfigurasi.' }, 503);
   }
 
-  const key = (url.searchParams.get('key') || '').trim();
+  const keys = url.searchParams.getAll('key');
+  const key = keys.length === 1 ? keys[0] : null;
   if (!isValidPhotoKey(key)) {
     return jsonResponse({ ok: false, message: 'Parameter key foto tidak valid.' }, 400);
   }
@@ -254,7 +292,7 @@ async function handleGetPhoto(request, env, url) {
   }
 
   const headers = new Headers();
-  const contentType = (object.httpMetadata && object.httpMetadata.contentType) || guessContentTypeFromKey(key);
+  const contentType = guessContentTypeFromKey(key);
   headers.set('Content-Type', contentType);
   headers.set('Cache-Control', 'private, max-age=86400');
   headers.set('X-Content-Type-Options', 'nosniff');
@@ -317,6 +355,11 @@ async function verifyAdminSession(request, env, companyIdRaw) {
     };
   }
 
+  const permissions = accessData.permissions;
+  if (!Array.isArray(permissions?.menus) || !permissions.menus.includes('pengaturan')) {
+    return { ok: false, status: 403, message: 'Anda tidak memiliki akses ke pengaturan penyimpanan.' };
+  }
+
   let verifiedSlug = '';
   try {
     const compResp = await fetch(
@@ -328,7 +371,7 @@ async function verifyAdminSession(request, env, companyIdRaw) {
     }
     const rows = await compResp.json();
     const rawSlug = (Array.isArray(rows) && rows[0] && rows[0].slug) ? rows[0].slug : '';
-    verifiedSlug = sanitizeSlug(rawSlug);
+    verifiedSlug = normalizeSlug(rawSlug);
   } catch (err) {
     return { ok: false, status: 502, message: 'Gagal memverifikasi tenant perusahaan di Supabase.' };
   }
@@ -341,7 +384,9 @@ async function verifyAdminSession(request, env, companyIdRaw) {
     ok: true,
     company_id: companyId,
     company_slug: verifiedSlug,
-    is_super_admin: accessData.is_super_admin === true,
+    // Object keys do not encode a location. Batch deletion requires company-wide scope.
+    can_delete: accessData.is_super_admin === true && permissions.allowed_location_ids === null &&
+      Array.isArray(permissions.actions) && permissions.actions.includes('manage_admins'),
     email: accessData.email || '',
     role: accessData.role || ''
   };
@@ -364,13 +409,16 @@ async function handleStorageList(request, env) {
     return jsonResponse({ ok: false, message: auth.message }, auth.status);
   }
 
-  const catRaw = String((body && body.category) || 'all').trim().toLowerCase();
+  const catRaw = typeof body.category === 'string' ? body.category.toLowerCase() : (body.category == null ? 'all' : '');
   if (catRaw !== 'all' && !ALLOWED_CATEGORIES.has(catRaw)) {
     return jsonResponse({ ok: false, message: 'Filter kategori tidak valid.' }, 400);
   }
 
-  const yearRaw = String((body && body.year) || '').trim();
-  const monthRawInput = String((body && body.month) || '').trim();
+  const yearRaw = typeof body.year === 'number' ? String(body.year) : (body.year ?? '');
+  const monthRawInput = typeof body.month === 'number' ? String(body.month) : (body.month ?? '');
+  if (typeof yearRaw !== 'string' || typeof monthRawInput !== 'string') {
+    return jsonResponse({ ok: false, message: 'Filter tanggal tidak valid.' }, 400);
+  }
   const monthRaw = monthRawInput ? monthRawInput.padStart(2, '0') : '';
 
   if (yearRaw && !/^\d{4}$/.test(yearRaw)) {
@@ -411,8 +459,8 @@ async function handleStorageList(request, env) {
         const objects = (page && Array.isArray(page.objects)) ? page.objects : [];
 
         for (const obj of objects) {
-          const key = String((obj && obj.key) || '');
-          if (!key.startsWith(slugPrefix) || key.includes('..')) continue;
+          const key = obj && obj.key;
+          if (!isValidPhotoKey(key) || !key.startsWith(prefix)) continue;
 
           const parts = key.split('/');
           const keyCat = parts[1] || cat;
@@ -474,10 +522,10 @@ async function handleStorageDelete(request, env) {
     return jsonResponse({ ok: false, message: auth.message }, auth.status);
   }
 
-  if (auth.is_super_admin !== true) {
+  if (!auth.can_delete) {
     return jsonResponse({
       ok: false,
-      message: 'Akses ditolak: hanya Super Admin yang diizinkan menghapus arsip R2.'
+      message: 'Akses ditolak: hanya Super Admin dengan cakupan seluruh lokasi yang diizinkan menghapus arsip R2.'
     }, 403);
   }
 
@@ -493,12 +541,11 @@ async function handleStorageDelete(request, env) {
   const uniqueKeys = [];
   const seen = new Set();
 
-  for (const item of rawKeys) {
-    const k = String(item || '').trim();
-    if (!k || k.includes('..') || k.includes('\\') || k.includes('\0') || k.startsWith('/')) {
+  for (const k of rawKeys) {
+    if (!isValidPhotoKey(k)) {
       return jsonResponse({ ok: false, message: 'Terdapat key arsip tidak valid.' }, 400);
     }
-    if (!k.startsWith(slugPrefix) || !isValidPhotoKey(k)) {
+    if (!k.startsWith(slugPrefix)) {
       return jsonResponse({
         ok: false,
         message: 'Akses ditolak: terdapat key arsip di luar folder perusahaan Anda.'
@@ -529,62 +576,78 @@ async function handleStorageDelete(request, env) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const pathname = url.pathname;
-
-    // Blokir akses publik langsung ke file konfigurasi/worker/SQL
-    if (PRIVATE_PATH_RE.test(pathname)) {
-      return new Response('Not Found', {
-        status: 404,
-        headers: { 'X-Robots-Tag': 'noindex, nofollow' }
-      });
+  async fetch(request, env) {
+    let response;
+    try {
+      response = await route(request, env);
+    } catch {
+      response = jsonResponse({ ok: false, message: 'Gagal memproses permintaan.' }, 500);
     }
-
-    // Routing API Cloudflare R2
-    if (pathname === '/api/storage-health') {
-      if (request.method === 'GET' || request.method === 'HEAD') {
-        return handleStorageHealth(env);
-      }
-      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
-    }
-
-    if (pathname === '/api/upload-photo') {
-      if (request.method === 'POST') {
-        return handleUploadPhoto(request, env);
-      }
-      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
-    }
-
-    if (pathname === '/api/photo') {
-      if (request.method === 'GET' || request.method === 'HEAD') {
-        return handleGetPhoto(request, env, url);
-      }
-      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
-    }
-
-    if (pathname === '/api/storage-list') {
-      if (request.method === 'POST') {
-        return handleStorageList(request, env);
-      }
-      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
-    }
-
-    if (pathname === '/api/storage-delete') {
-      if (request.method === 'POST') {
-        return handleStorageDelete(request, env);
-      }
-      return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
-    }
-
-    if (pathname.startsWith('/api/')) {
-      return jsonResponse({ ok: false, message: 'Endpoint API tidak ditemukan.' }, 404);
-    }
-
-    // Semua request selain /api/* diteruskan ke Static Assets
-    if (env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
-      return env.ASSETS.fetch(request);
-    }
-    return new Response('Static assets binding (ASSETS) belum terkonfigurasi.', { status: 500 });
+    const headers = new Headers(response.headers);
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('X-Frame-Options', 'SAMEORIGIN');
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    return new Response(request.method === 'HEAD' ? null : response.body, {
+      status: response.status, statusText: response.statusText, headers
+    });
   }
 };
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const pathname = url.pathname;
+
+  // Blokir akses publik langsung ke file konfigurasi/worker/SQL
+  if (isPrivatePath(pathname)) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: { 'X-Robots-Tag': 'noindex, nofollow' }
+    });
+  }
+
+  // Routing API Cloudflare R2
+  if (pathname === '/api/storage-health') {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return handleStorageHealth(env);
+    }
+    return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+  }
+
+  if (pathname === '/api/upload-photo') {
+    if (request.method === 'POST') {
+      return handleUploadPhoto(request, env);
+    }
+    return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+  }
+
+  if (pathname === '/api/photo') {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return handleGetPhoto(request, env, url);
+    }
+    return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+  }
+
+  if (pathname === '/api/storage-list') {
+    if (request.method === 'POST') {
+      return handleStorageList(request, env);
+    }
+    return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+  }
+
+  if (pathname === '/api/storage-delete') {
+    if (request.method === 'POST') {
+      return handleStorageDelete(request, env);
+    }
+    return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+  }
+
+  if (pathname.startsWith('/api/')) {
+    return jsonResponse({ ok: false, message: 'Endpoint API tidak ditemukan.' }, 404);
+  }
+
+  // Semua request selain /api/* diteruskan ke Static Assets
+  if (env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
+    return env.ASSETS.fetch(request);
+  }
+  return new Response('Static assets binding (ASSETS) belum terkonfigurasi.', { status: 500 });
+}

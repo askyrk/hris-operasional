@@ -70,14 +70,14 @@
       return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30 whitespace-nowrap">Dinas Luar</span>';
     }
     if (lower === 'izin' || lower === 'sakit' || lower === 'cuti') {
-      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 whitespace-nowrap">' + esc(s) + '</span>';
+      return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 whitespace-nowrap">' + escapeHtml(s) + '</span>';
     }
     return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 whitespace-nowrap">Belum Absen</span>';
   }
 
   function formatJamPairHtml(jamIn, jamOut) {
-    var jIn = jamIn ? esc(jamIn) : '—';
-    var jOut = jamOut ? esc(jamOut) : '—';
+    var jIn = jamIn ? escapeHtml(jamIn) : '—';
+    var jOut = jamOut ? escapeHtml(jamOut) : '—';
     if (!jamIn && !jamOut) {
       return '<span class="font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">—</span>';
     }
@@ -239,7 +239,7 @@
         state.locations.map(function(loc) {
           var label = loc.name + (loc.kota ? (' — ' + loc.kota) : '');
           var sel = state.locationId === loc.id ? ' selected' : '';
-          return '<option value="' + esc(loc.id) + '"' + sel + '>' + esc(label) + '</option>';
+          return '<option value="' + escapeHtml(loc.id) + '"' + sel + '>' + escapeHtml(label) + '</option>';
         }).join('');
       selectEl.innerHTML = opts;
     } else if (state.locations.length === 1) {
@@ -293,21 +293,21 @@
 
     if (!filtered.length) {
       var emptyMsg = recs.length ? 'Tidak ada personel yang cocok dengan filter.' : 'Belum ada personel aktif pada lokasi ini.';
-      tbody.innerHTML = '<tr><td colspan="' + colCount + '" class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + esc(emptyMsg) + '</td></tr>';
-      cards.innerHTML = '<div class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + esc(emptyMsg) + '</div>';
+      tbody.innerHTML = '<tr><td colspan="' + colCount + '" class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(emptyMsg) + '</td></tr>';
+      cards.innerHTML = '<div class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(emptyMsg) + '</div>';
       return;
     }
 
     tbody.innerHTML = filtered.map(function(r) {
       return '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
         '<td class="py-3 px-4">' +
-          '<div class="font-bold text-[#0F2942] dark:text-white">' + esc(r.nama || '-') + '</div>' +
-          '<div class="text-xs text-slate-500 dark:text-slate-400">' + esc(r.jabatan || 'Tenaga OS') + '</div>' +
+          '<div class="font-bold text-[#0F2942] dark:text-white">' + escapeHtml(r.nama || '-') + '</div>' +
+          '<div class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(r.jabatan || 'Tenaga OS') + '</div>' +
         '</td>' +
-        (multiLoc ? '<td class="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">' + esc(r.location_name || '-') + '</td>' : '') +
+        (multiLoc ? '<td class="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">' + escapeHtml(r.location_name || '-') + '</td>' : '') +
         '<td class="py-3 px-4 whitespace-nowrap">' + formatJamPairHtml(r.jam_masuk, r.jam_pulang) + '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap">' + statusBadgeHtml(r.status) + '</td>' +
-        '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + esc(r.keterangan || '—') + '</td>' +
+        '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(r.keterangan || '—') + '</td>' +
       '</tr>';
     }).join('');
 
@@ -315,18 +315,18 @@
       return '<div class="p-4 space-y-2.5">' +
         '<div class="flex items-start justify-between gap-2">' +
           '<div class="min-w-0">' +
-            '<div class="font-bold text-sm text-[#0F2942] dark:text-white truncate">' + esc(r.nama || '-') + '</div>' +
-            '<div class="text-xs text-slate-500 dark:text-slate-400">' + esc(r.jabatan || 'Tenaga OS') + (multiLoc ? (' • ' + esc(r.location_name || '-')) : '') + '</div>' +
+            '<div class="font-bold text-sm text-[#0F2942] dark:text-white truncate">' + escapeHtml(r.nama || '-') + '</div>' +
+            '<div class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(r.jabatan || 'Tenaga OS') + (multiLoc ? (' • ' + escapeHtml(r.location_name || '-')) : '') + '</div>' +
           '</div>' +
           statusBadgeHtml(r.status) +
         '</div>' +
         '<div class="flex items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">' +
           '<div class="flex items-center gap-3 tabular-nums">' +
-            '<div><span class="text-slate-400">Masuk:</span> <span class="font-mono font-bold text-[#0F2942] dark:text-slate-100">' + esc(r.jam_masuk || '—') + '</span></div>' +
-            '<div><span class="text-slate-400">Pulang:</span> <span class="font-mono font-bold text-[#0F2942] dark:text-slate-100">' + esc(r.jam_pulang || '—') + '</span></div>' +
+            '<div><span class="text-slate-400">Masuk:</span> <span class="font-mono font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(r.jam_masuk || '—') + '</span></div>' +
+            '<div><span class="text-slate-400">Pulang:</span> <span class="font-mono font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(r.jam_pulang || '—') + '</span></div>' +
           '</div>' +
         '</div>' +
-        (r.keterangan ? '<p class="text-xs text-slate-600 dark:text-slate-300">' + esc(r.keterangan) + '</p>' : '') +
+        (r.keterangan ? '<p class="text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(r.keterangan) + '</p>' : '') +
       '</div>';
     }).join('');
   };
@@ -349,11 +349,11 @@
         '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
           logs.map(function(log) {
             return '<tr>' +
-              '<td class="py-2 px-3 font-semibold text-[#0F2942] dark:text-slate-200 whitespace-nowrap tabular-nums">' + esc(formatIndoDate(log.tanggal, true)) + '</td>' +
+              '<td class="py-2 px-3 font-semibold text-[#0F2942] dark:text-slate-200 whitespace-nowrap tabular-nums">' + escapeHtml(formatIndoDate(log.tanggal, true)) + '</td>' +
               '<td class="py-2 px-3 whitespace-nowrap">' + statusBadgeHtml(log.status) + '</td>' +
-              '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + esc(log.jam_masuk || '—') + '</td>' +
-              '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + esc(log.jam_pulang || '—') + '</td>' +
-              '<td class="py-2 px-3 text-slate-600 dark:text-slate-300">' + esc(log.keterangan || '—') + '</td>' +
+              '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + escapeHtml(log.jam_masuk || '—') + '</td>' +
+              '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + escapeHtml(log.jam_pulang || '—') + '</td>' +
+              '<td class="py-2 px-3 text-slate-600 dark:text-slate-300">' + escapeHtml(log.keterangan || '—') + '</td>' +
             '</tr>';
           }).join('') +
         '</tbody>' +
@@ -369,14 +369,14 @@
       logs.map(function(log) {
         return '<div class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5">' +
           '<div class="flex items-center justify-between gap-2">' +
-            '<span class="text-xs font-bold text-[#0F2942] dark:text-white tabular-nums">' + esc(formatIndoDate(log.tanggal, true)) + '</span>' +
+            '<span class="text-xs font-bold text-[#0F2942] dark:text-white tabular-nums">' + escapeHtml(formatIndoDate(log.tanggal, true)) + '</span>' +
             statusBadgeHtml(log.status) +
           '</div>' +
           '<div class="flex items-center gap-4 text-xs tabular-nums">' +
-            '<span><span class="text-slate-400">Masuk:</span> <strong class="font-mono text-[#0F2942] dark:text-slate-100">' + esc(log.jam_masuk || '—') + '</strong></span>' +
-            '<span><span class="text-slate-400">Pulang:</span> <strong class="font-mono text-[#0F2942] dark:text-slate-100">' + esc(log.jam_pulang || '—') + '</strong></span>' +
+            '<span><span class="text-slate-400">Masuk:</span> <strong class="font-mono text-[#0F2942] dark:text-slate-100">' + escapeHtml(log.jam_masuk || '—') + '</strong></span>' +
+            '<span><span class="text-slate-400">Pulang:</span> <strong class="font-mono text-[#0F2942] dark:text-slate-100">' + escapeHtml(log.jam_pulang || '—') + '</strong></span>' +
           '</div>' +
-          (log.keterangan ? '<p class="text-[11px] text-slate-600 dark:text-slate-300">' + esc(log.keterangan) + '</p>' : '') +
+          (log.keterangan ? '<p class="text-[11px] text-slate-600 dark:text-slate-300">' + escapeHtml(log.keterangan) + '</p>' : '') +
         '</div>';
       }).join('') +
     '</div>';
@@ -422,24 +422,24 @@
 
     if (!filtered.length) {
       var emptyMsg = emps.length ? 'Tidak ada personel yang cocok dengan pencarian.' : 'Belum ada personel aktif pada lokasi ini.';
-      tbody.innerHTML = '<tr><td colspan="' + colCount + '" class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + esc(emptyMsg) + '</td></tr>';
-      cards.innerHTML = '<div class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + esc(emptyMsg) + '</div>';
+      tbody.innerHTML = '<tr><td colspan="' + colCount + '" class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(emptyMsg) + '</td></tr>';
+      cards.innerHTML = '<div class="py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(emptyMsg) + '</div>';
       return;
     }
 
     tbody.innerHTML = filtered.map(function(e) {
       var expanded = !!state.expandedEmpIds[e.employee_id];
-      var mainRow = '<tr onclick="window.monitorToggleEmpLogs(\'' + esc(e.employee_id) + '\')" class="cursor-pointer hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors ' + (expanded ? 'bg-[#F7F9FC] dark:bg-slate-800/40' : '') + '">' +
+      var mainRow = '<tr onclick="window.monitorToggleEmpLogs(\'' + escapeHandlerString(e.employee_id) + '\')" class="cursor-pointer hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors ' + (expanded ? 'bg-[#F7F9FC] dark:bg-slate-800/40' : '') + '">' +
         '<td class="py-3 px-4">' +
-          '<div class="font-bold text-[#0F2942] dark:text-white">' + esc(e.nama || '-') + '</div>' +
-          '<div class="text-xs text-slate-500 dark:text-slate-400">' + esc(e.jabatan || 'Tenaga OS') + '</div>' +
+          '<div class="font-bold text-[#0F2942] dark:text-white">' + escapeHtml(e.nama || '-') + '</div>' +
+          '<div class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(e.jabatan || 'Tenaga OS') + '</div>' +
         '</td>' +
-        (multiLoc ? '<td class="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">' + esc(e.location_name || '-') + '</td>' : '') +
-        '<td class="py-3 px-3 text-center"><span class="inline-flex min-w-[32px] justify-center px-2 py-0.5 rounded-lg text-xs font-extrabold tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">' + (e.count_hadir || 0) + '</span></td>' +
-        '<td class="py-3 px-3 text-center"><span class="inline-flex min-w-[32px] justify-center px-2 py-0.5 rounded-lg text-xs font-extrabold tabular-nums bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">' + (e.count_dl || 0) + '</span></td>' +
-        '<td class="py-3 px-3 text-center"><span class="inline-flex min-w-[32px] justify-center px-2 py-0.5 rounded-lg text-xs font-extrabold tabular-nums bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">' + (e.count_izin_sakit || 0) + '</span></td>' +
+        (multiLoc ? '<td class="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">' + escapeHtml(e.location_name || '-') + '</td>' : '') +
+        '<td class="py-3 px-3 text-center"><span class="inline-flex min-w-[32px] justify-center px-2 py-0.5 rounded-lg text-xs font-extrabold tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">' + escapeHtml(e.count_hadir || 0) + '</span></td>' +
+        '<td class="py-3 px-3 text-center"><span class="inline-flex min-w-[32px] justify-center px-2 py-0.5 rounded-lg text-xs font-extrabold tabular-nums bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">' + escapeHtml(e.count_dl || 0) + '</span></td>' +
+        '<td class="py-3 px-3 text-center"><span class="inline-flex min-w-[32px] justify-center px-2 py-0.5 rounded-lg text-xs font-extrabold tabular-nums bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">' + escapeHtml(e.count_izin_sakit || 0) + '</span></td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap">' +
-          '<button type="button" onclick="event.stopPropagation(); window.monitorToggleEmpLogs(\'' + esc(e.employee_id) + '\')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ' + (expanded ? 'bg-[#0F2942] text-white dark:bg-[#1E3A5F]' : 'bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700') + ' transition-colors">' +
+          '<button type="button" onclick="event.stopPropagation(); window.monitorToggleEmpLogs(\'' + escapeHandlerString(e.employee_id) + '\')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ' + (expanded ? 'bg-[#0F2942] text-white dark:bg-[#1E3A5F]' : 'bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700') + ' transition-colors">' +
             (expanded ? 'Tutup Jam Harian ▲' : 'Lihat Jam Harian ▼') +
           '</button>' +
         '</td>' +
@@ -457,26 +457,26 @@
     cards.innerHTML = filtered.map(function(e) {
       var expanded = !!state.expandedEmpIds[e.employee_id];
       return '<div class="p-4 space-y-3">' +
-        '<div onclick="window.monitorToggleEmpLogs(\'' + esc(e.employee_id) + '\')" class="cursor-pointer space-y-2.5">' +
+        '<div onclick="window.monitorToggleEmpLogs(\'' + escapeHandlerString(e.employee_id) + '\')" class="cursor-pointer space-y-2.5">' +
           '<div class="flex items-start justify-between gap-2">' +
             '<div class="min-w-0">' +
-              '<div class="font-bold text-sm text-[#0F2942] dark:text-white truncate">' + esc(e.nama || '-') + '</div>' +
-              '<div class="text-xs text-slate-500 dark:text-slate-400">' + esc(e.jabatan || 'Tenaga OS') + (multiLoc ? (' • ' + esc(e.location_name || '-')) : '') + '</div>' +
+              '<div class="font-bold text-sm text-[#0F2942] dark:text-white truncate">' + escapeHtml(e.nama || '-') + '</div>' +
+              '<div class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(e.jabatan || 'Tenaga OS') + (multiLoc ? (' • ' + escapeHtml(e.location_name || '-')) : '') + '</div>' +
             '</div>' +
             '<span class="text-xs font-bold text-[#0F2942] dark:text-slate-300 shrink-0">' + (expanded ? 'Tutup ▲' : 'Jam Harian ▼') + '</span>' +
           '</div>' +
           '<div class="grid grid-cols-3 gap-2 text-center">' +
             '<div class="py-1.5 px-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15">' +
               '<div class="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Hadir</div>' +
-              '<div class="text-base font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">' + (e.count_hadir || 0) + '</div>' +
+              '<div class="text-base font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">' + escapeHtml(e.count_hadir || 0) + '</div>' +
             '</div>' +
             '<div class="py-1.5 px-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/15">' +
               '<div class="text-[10px] font-bold uppercase text-indigo-700 dark:text-indigo-300">DL</div>' +
-              '<div class="text-base font-extrabold tabular-nums text-indigo-700 dark:text-indigo-300">' + (e.count_dl || 0) + '</div>' +
+              '<div class="text-base font-extrabold tabular-nums text-indigo-700 dark:text-indigo-300">' + escapeHtml(e.count_dl || 0) + '</div>' +
             '</div>' +
             '<div class="py-1.5 px-2 rounded-xl bg-amber-50 dark:bg-amber-500/15">' +
               '<div class="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-300">Izin/Sakit</div>' +
-              '<div class="text-base font-extrabold tabular-nums text-amber-800 dark:text-amber-300">' + (e.count_izin_sakit || 0) + '</div>' +
+              '<div class="text-base font-extrabold tabular-nums text-amber-800 dark:text-amber-300">' + escapeHtml(e.count_izin_sakit || 0) + '</div>' +
             '</div>' +
           '</div>' +
         '</div>' +

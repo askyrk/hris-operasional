@@ -81,14 +81,14 @@ BEGIN
     SELECT l.id, l.company_id, l.kode_lokasi, l.nama_lokasi, l.kota
     INTO v_loc
     FROM public.hris_locations l
-    WHERE (v_cid IS NULL OR l.company_id = v_cid)
+    WHERE l.company_id = v_cid
       AND l.id = v_code::uuid
     LIMIT 1;
   ELSE
     SELECT l.id, l.company_id, l.kode_lokasi, l.nama_lokasi, l.kota
     INTO v_loc
     FROM public.hris_locations l
-    WHERE (v_cid IS NULL OR l.company_id = v_cid)
+    WHERE l.company_id = v_cid
       AND upper(trim(coalesce(l.kode_lokasi, ''))) = upper(v_code)
     LIMIT 1;
   END IF;
@@ -187,14 +187,14 @@ BEGIN
     SELECT l.id, l.company_id
     INTO v_loc
     FROM public.hris_locations l
-    WHERE (v_cid IS NULL OR l.company_id = v_cid)
+    WHERE l.company_id = v_cid
       AND l.id = v_code::uuid
     LIMIT 1;
   ELSE
     SELECT l.id, l.company_id
     INTO v_loc
     FROM public.hris_locations l
-    WHERE (v_cid IS NULL OR l.company_id = v_cid)
+    WHERE l.company_id = v_cid
       AND upper(trim(coalesce(l.kode_lokasi, ''))) = upper(v_code)
     LIMIT 1;
   END IF;
@@ -273,7 +273,7 @@ BEGIN
   SELECT e.id, e.company_id, e.nama_lengkap, e.is_korlap, e.status_kerja
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -336,8 +336,8 @@ BEGIN
   ), '[]'::jsonb)
   INTO v_members
   FROM public.os_korlap_members km
-  JOIN public.hris_employees m ON m.id = km.member_id
-  LEFT JOIN public.hris_locations l ON l.id = m.location_id
+  JOIN public.hris_employees m ON m.id = km.member_id AND m.company_id = km.company_id
+  LEFT JOIN public.hris_locations l ON l.id = m.location_id AND l.company_id = m.company_id
   WHERE km.company_id = v_emp.company_id
     AND km.korlap_id = v_emp.id
     AND km.member_id <> v_emp.id
@@ -359,9 +359,11 @@ BEGIN
   INTO v_evals
   FROM public.os_evaluations ev
   JOIN public.os_eval_periods p
-    ON p.id = ev.period_id
+    ON p.id = ev.period_id AND p.company_id = ev.company_id
    AND p.status = 'open'
+  JOIN public.hris_employees target ON target.id = ev.employee_id AND target.company_id = ev.company_id
   WHERE ev.company_id = v_emp.company_id
+    AND public.os_period_includes_location(p.target_location_ids, target.location_id)
     AND ev.evaluator_type = 'KORLAP'
     AND ev.evaluator_employee_id = v_emp.id;
 
@@ -382,7 +384,7 @@ BEGIN
     AND NOT EXISTS (
       SELECT 1
       FROM public.os_evaluations ev
-      WHERE ev.period_id = p.id
+      WHERE ev.period_id = p.id AND ev.company_id = p.company_id
         AND ev.employee_id = km.member_id
         AND ev.evaluator_type = 'KORLAP'
         AND ev.evaluator_employee_id = v_emp.id
@@ -449,7 +451,7 @@ BEGIN
   SELECT e.id, e.company_id, e.nama_lengkap, e.is_korlap, e.status_kerja
   INTO v_emp
   FROM public.hris_employees e
-  WHERE (v_cid IS NULL OR e.company_id = v_cid)
+  WHERE e.company_id = v_cid
     AND (e.nik_ktp = v_nik OR e.nik_karyawan = v_nik)
     AND (e.pin = v_pin OR e.pin_code = v_pin)
     AND e.status_kerja = 'AKTIF'
@@ -481,7 +483,7 @@ BEGIN
   SELECT m.id, m.location_id
   INTO v_member
   FROM public.os_korlap_members km
-  JOIN public.hris_employees m ON m.id = km.member_id
+  JOIN public.hris_employees m ON m.id = km.member_id AND m.company_id = km.company_id
   WHERE km.company_id = v_emp.company_id
     AND km.korlap_id = v_emp.id
     AND km.member_id = p_employee_id
@@ -586,16 +588,23 @@ BEGIN
     );
   END IF;
 
-  IF v_tok.expires_at < now() THEN
+  IF v_tok.expires_at IS NULL OR v_tok.expires_at <= now() THEN
     RETURN jsonb_build_object('ok', false, 'code', 'EXPIRED', 'message', 'Masa berlaku tautan penilaian ini sudah berakhir. Silakan hubungi HR untuk tautan baru.');
   END IF;
 
-  SELECT * INTO v_period FROM public.os_eval_periods WHERE id = v_tok.period_id;
+  SELECT p.* INTO v_period FROM public.os_eval_periods p
+  WHERE p.company_id = v_tok.company_id
+    AND p.id = v_tok.period_id
+    AND EXISTS (
+      SELECT 1 FROM public.hris_locations l
+      WHERE l.id = v_tok.location_id AND l.company_id = p.company_id
+    )
+    AND public.os_period_includes_location(p.target_location_ids, v_tok.location_id);
   IF v_period.id IS NULL OR v_period.status <> 'open' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FINALIZED', 'message', 'Periode penilaian sudah ditutup / difinalisasi oleh HR.');
   END IF;
 
-  SELECT * INTO v_loc FROM public.hris_locations WHERE id = v_tok.location_id;
+  SELECT * INTO v_loc FROM public.hris_locations WHERE id = v_tok.location_id AND company_id = v_tok.company_id;
   SELECT id, slug, branding, features, integrations INTO v_comp FROM public.companies WHERE id = v_tok.company_id;
 
   v_criteria_os := public.os_get_effective_criteria(v_tok.company_id, v_period.id, 'pejabat_to_os');
@@ -714,11 +723,18 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'message', 'Penilaian untuk tautan ini sudah pernah dikirim sebelumnya.');
   END IF;
 
-  IF v_tok.expires_at < now() THEN
+  IF v_tok.expires_at IS NULL OR v_tok.expires_at <= now() THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Masa berlaku tautan sudah berakhir.');
   END IF;
 
-  SELECT * INTO v_period FROM public.os_eval_periods WHERE id = v_tok.period_id;
+  SELECT p.* INTO v_period FROM public.os_eval_periods p
+  WHERE p.company_id = v_tok.company_id
+    AND p.id = v_tok.period_id
+    AND EXISTS (
+      SELECT 1 FROM public.hris_locations l
+      WHERE l.id = v_tok.location_id AND l.company_id = p.company_id
+    )
+    AND public.os_period_includes_location(p.target_location_ids, v_tok.location_id);
   IF v_period.id IS NULL OR v_period.status <> 'open' THEN
     RETURN jsonb_build_object('ok', false, 'message', 'Periode penilaian sudah difinalisasi oleh HR.');
   END IF;
@@ -793,7 +809,7 @@ BEGIN
     used_at = now(),
     pejabat_name = v_pname,
     pejabat_jabatan = nullif(v_pjab, '')
-  WHERE id = v_tok.id;
+  WHERE id = v_tok.id AND company_id = v_tok.company_id AND location_id = v_tok.location_id;
 
   RETURN jsonb_build_object(
     'ok', true,

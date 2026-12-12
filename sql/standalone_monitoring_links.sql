@@ -59,72 +59,44 @@ CREATE TRIGGER trg_os_monitoring_links_updated_at
 -- -----------------------------------------------------------------------------
 ALTER TABLE public.os_monitoring_links ENABLE ROW LEVEL SECURITY;
 
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.os_monitoring_links TO authenticated;
+REVOKE ALL ON TABLE public.os_monitoring_links FROM anon;
+REVOKE ALL ON TABLE public.os_monitoring_links FROM PUBLIC;
+
 DROP POLICY IF EXISTS "os_monitoring_links_select_company_admin" ON public.os_monitoring_links;
-CREATE POLICY "os_monitoring_links_select_company_admin"
-  ON public.os_monitoring_links
-  FOR SELECT
-  TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1
-      FROM public.user_roles ur
-      WHERE ur.user_id = auth.uid()
-        AND ur.company_id = os_monitoring_links.company_id
-        AND coalesce(ur.is_active, true) = true
-    )
-  );
-
 DROP POLICY IF EXISTS "os_monitoring_links_insert_company_admin" ON public.os_monitoring_links;
-CREATE POLICY "os_monitoring_links_insert_company_admin"
-  ON public.os_monitoring_links
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (
-    EXISTS (
-      SELECT 1
-      FROM public.user_roles ur
-      WHERE ur.user_id = auth.uid()
-        AND ur.company_id = os_monitoring_links.company_id
-        AND coalesce(ur.is_active, true) = true
-    )
-  );
-
 DROP POLICY IF EXISTS "os_monitoring_links_update_company_admin" ON public.os_monitoring_links;
-CREATE POLICY "os_monitoring_links_update_company_admin"
-  ON public.os_monitoring_links
-  FOR UPDATE
-  TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1
-      FROM public.user_roles ur
-      WHERE ur.user_id = auth.uid()
-        AND ur.company_id = os_monitoring_links.company_id
-        AND coalesce(ur.is_active, true) = true
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1
-      FROM public.user_roles ur
-      WHERE ur.user_id = auth.uid()
-        AND ur.company_id = os_monitoring_links.company_id
-        AND coalesce(ur.is_active, true) = true
-    )
-  );
-
 DROP POLICY IF EXISTS "os_monitoring_links_delete_company_admin" ON public.os_monitoring_links;
-CREATE POLICY "os_monitoring_links_delete_company_admin"
-  ON public.os_monitoring_links
-  FOR DELETE
-  TO authenticated
+DROP POLICY IF EXISTS os_monitoring_links_scoped ON public.os_monitoring_links;
+
+-- FOR ALL memakai USING juga untuk WITH CHECK, termasuk lokasi baru pada UPDATE.
+-- Akun lama tanpa konfigurasi permissions mengikuti hr_admin_get_my_access.
+CREATE POLICY os_monitoring_links_scoped ON public.os_monitoring_links
+  FOR ALL TO authenticated
   USING (
-    EXISTS (
-      SELECT 1
-      FROM public.user_roles ur
+    cardinality(location_ids) > 0
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(os_monitoring_links.location_ids) AS loc(id)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.hris_locations l
+        WHERE l.id = loc.id AND l.company_id = os_monitoring_links.company_id
+      )
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.user_roles ur
       WHERE ur.user_id = auth.uid()
         AND ur.company_id = os_monitoring_links.company_id
-        AND coalesce(ur.is_active, true) = true
+        AND ur.is_active IS TRUE
+        AND (
+          ur.permissions IS NULL OR ur.permissions = '{}'::jsonb
+          OR (
+            ur.permissions @> '{"menus":["presensi"],"actions":["export_sensitive"]}'::jsonb
+            AND (
+              coalesce(ur.permissions->'allowed_location_ids', 'null'::jsonb) = 'null'::jsonb
+              OR (ur.permissions->'allowed_location_ids') @> to_jsonb(os_monitoring_links.location_ids)
+            )
+          )
+        )
     )
   );
 
@@ -191,7 +163,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Link monitoring tidak valid atau sudah dinonaktifkan');
   END IF;
 
-  SELECT *
+  SELECT id, company_id, location_ids, label, role_type
   INTO v_link
   FROM public.os_monitoring_links
   WHERE token = v_clean_token
@@ -229,6 +201,9 @@ BEGIN
     AND l.id = ANY(coalesce(v_link.location_ids, '{}'::uuid[]));
 
   -- Validasi filter lokasi opsional terhadap location_ids milik token
+  IF cardinality(v_allowed_loc_ids) = 0 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Lokasi monitoring tidak tersedia');
+  END IF;
   v_target_loc_ids := v_allowed_loc_ids;
   IF v_clean_loc_param <> '' THEN
     BEGIN
@@ -239,6 +214,8 @@ BEGIN
 
     IF v_req_loc_id IS NOT NULL AND v_req_loc_id = ANY(v_allowed_loc_ids) THEN
       v_target_loc_ids := ARRAY[v_req_loc_id];
+    ELSE
+      RETURN jsonb_build_object('ok', false, 'error', 'Lokasi monitoring tidak valid');
     END IF;
   END IF;
 
@@ -274,6 +251,7 @@ BEGIN
         SELECT a.status, a.jam_masuk, a.jam_pulang, a.keterangan
         FROM public.hris_attendance a
         WHERE a.company_id = v_link.company_id
+          AND (a.location_id IS NULL OR a.location_id = ANY(v_target_loc_ids))
           AND a.employee_id = e.id
           AND a.tanggal = v_date_from
         ORDER BY a.created_at DESC NULLS LAST
@@ -438,6 +416,7 @@ BEGIN
           a.keterangan AS att_ket
         FROM public.hris_attendance a
         WHERE a.company_id = v_link.company_id
+          AND (a.location_id IS NULL OR a.location_id = ANY(v_target_loc_ids))
           AND a.employee_id = v_emp.employee_id
           AND a.tanggal BETWEEN v_date_from AND v_date_to
         ORDER BY a.tanggal DESC, a.created_at DESC NULLS LAST

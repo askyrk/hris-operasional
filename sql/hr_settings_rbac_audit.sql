@@ -239,9 +239,9 @@ BEGIN
       'menus', coalesce(v_ur.permissions->'menus', '["dashboard"]'::jsonb),
       'actions', coalesce(v_ur.permissions->'actions', '[]'::jsonb),
       'allowed_location_ids', CASE
-        WHEN v_ur.permissions ? 'allowed_location_ids' AND jsonb_typeof(v_ur.permissions->'allowed_location_ids') = 'array'
-          THEN v_ur.permissions->'allowed_location_ids'
-        ELSE NULL
+        WHEN coalesce(v_ur.permissions->'allowed_location_ids', 'null'::jsonb) = 'null'::jsonb THEN NULL
+        WHEN jsonb_typeof(v_ur.permissions->'allowed_location_ids') = 'array' THEN v_ur.permissions->'allowed_location_ids'
+        ELSE '[]'::jsonb
       END
     );
     v_is_super := v_is_active AND (coalesce(v_eff_perms->'actions', '[]'::jsonb) ? 'manage_admins');

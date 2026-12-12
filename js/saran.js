@@ -160,8 +160,8 @@
     grid.innerHTML = SERVICE_AREAS.map(function(a, idx) {
       var active = state.area === a.key;
       var spanCls = (idx === SERVICE_AREAS.length - 1 && SERVICE_AREAS.length % 2 === 1) ? ' col-span-2' : '';
-      return '<button type="button" onclick="selectPublicArea(\'' + esc(a.key) + '\')" class="area-btn' + (active ? ' active' : '') + spanCls + ' h-full flex items-center justify-center gap-1.5 text-center rounded-xl px-3 py-2.5 text-sm font-bold leading-tight whitespace-nowrap">' +
-        '<span>' + esc(a.label) + '</span>' +
+      return '<button type="button" onclick="selectPublicArea(\'' + escapeHandlerString(a.key) + '\')" class="area-btn' + (active ? ' active' : '') + spanCls + ' h-full flex items-center justify-center gap-1.5 text-center rounded-xl px-3 py-2.5 text-sm font-bold leading-tight whitespace-nowrap">' +
+        '<span>' + escapeHtml(a.label) + '</span>' +
         (active ? '<span class="text-[#1D5BD6] font-extrabold shrink-0">✓</span>' : '') +
       '</button>';
     }).join('');
@@ -436,7 +436,7 @@
 
       var logoBox = document.getElementById('sr-logo-box');
       if (comp.logo_url) {
-        logoBox.innerHTML = '<img src="' + esc(comp.logo_url) + '" alt="Logo" class="w-full h-full object-contain bg-white p-1" />';
+        logoBox.innerHTML = '<img src="' + escapeHtml(comp.logo_url) + '" alt="Logo" class="w-full h-full object-contain bg-white p-1" />';
       } else {
         logoBox.textContent = computeCompanyInitials(compName);
       }

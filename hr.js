@@ -42,7 +42,7 @@ function getInitials(name) {
 function formatIndoDate(ymd) {
   if (!ymd) return '-';
   var d = new Date(ymd + 'T00:00:00');
-  return isNaN(d.getTime()) ? ymd : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function toggleTheme() {
@@ -201,17 +201,18 @@ function setActiveCompany(comp) {
     : Promise.resolve(null);
 
   accessP.then(function(acc) {
-    if (acc && acc.is_active === false) {
+    if (activeCompany !== comp || (acc && window.HR_ACCESS !== acc)) return;
+    if (!acc || !acc.is_active || !window.hrGetFirstAllowedPage()) {
       document.getElementById('view-hr').classList.add('hidden');
       document.getElementById('view-login').classList.remove('hidden');
-      showLoginErr('Akun admin Anda telah dinonaktifkan. Hubungi Super Admin perusahaan.');
+      showLoginErr('Akses admin tidak dapat diverifikasi atau tidak ada menu yang diizinkan. Coba lagi atau hubungi Super Admin.');
       sb.auth.signOut();
       return;
     }
     applyFeatureVisibility();
     if (typeof window.hrSettingsInitCompany === 'function') window.hrSettingsInitCompany(comp);
     if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
-    var firstPage = (typeof window.hrGetFirstAllowedPage === 'function') ? window.hrGetFirstAllowedPage() : 'dash';
+    var firstPage = window.hrGetFirstAllowedPage();
     showHrPage(firstPage, document.getElementById('nav-' + firstPage));
     loadHrData();
   });
@@ -220,10 +221,11 @@ function setActiveCompany(comp) {
 function showHrPage(id, btn) {
   var reqFlag = PAGE_FEATURE_MAP[id];
   var blockedByFeature = !!(reqFlag && !hasFeature(reqFlag));
-  var blockedByRbac = (typeof window.hrCanMenu === 'function' && !window.hrCanMenu(id));
+  var blockedByRbac = !window.hrCanAccess(id);
   if (blockedByFeature || blockedByRbac) {
     showToast(blockedByRbac ? 'Anda tidak memiliki izin membuka menu ini.' : 'Modul ini belum aktif untuk perusahaan Anda.', true);
-    id = (typeof window.hrGetFirstAllowedPage === 'function') ? window.hrGetFirstAllowedPage() : 'dash';
+    id = window.hrGetFirstAllowedPage();
+    if (!id) return;
     btn = document.getElementById('nav-' + id);
   }
   ['dash', 'pres', 'req', 'bpjs', 'eval', 'emp', 'loc', 'set'].forEach(function(p) {
@@ -276,14 +278,15 @@ function loadHrData(notify) {
     sb.from('hris_bpjs').select('*, hris_employees(id, nik_karyawan, nama_lengkap, nik_ktp, no_kk, status_kerja, location_id)').eq('company_id', cid),
     sb.from('hris_requests').select('*, hris_employees(nik_karyawan, nama_lengkap, location_id)').eq('company_id', cid).order('created_at', { ascending: false })
   ]).then(function(r) {
+    if (!activeCompany || activeCompany.id !== cid) return;
     var allLocs = r[0].data || [];
     var allEmps = r[1].data || [];
     var allBpjs = r[2].data || [];
     var allReqs = r[3].data || [];
     hrCache.allLocations = allLocs;
 
-    var allowedLocs = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
-    if (allowedLocs && allowedLocs.length) {
+    var allowedLocs = window.hrGetAllowedLocationIds();
+    if (allowedLocs) {
       hrCache.locations = allLocs.filter(function(l) { return allowedLocs.indexOf(l.id) !== -1; });
       hrCache.employees = allEmps.filter(function(e) { return !!(e.location_id && allowedLocs.indexOf(e.location_id) !== -1); });
       hrCache.bpjs = allBpjs.filter(function(b) { return !!(b.hris_employees && allowedLocs.indexOf(b.hris_employees.location_id) !== -1); });
@@ -321,7 +324,7 @@ function badgeStatus(st) {
     DITOLAK: 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200/70 dark:border-rose-500/20'
   };
   var cls = map[st] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-  return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + cls + '">' + esc(String(st || '-').replace(/_/g, ' ')) + '</span>';
+  return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ' + cls + '">' + escapeHtml(String(st || '-').replace(/_/g, ' ')) + '</span>';
 }
 
 function badgeFace(st) {
@@ -390,7 +393,7 @@ function loadAttendance() {
     .order('created_at', { ascending: false })
     .then(function(res) {
       var rows = res.data || [];
-      if (typeof window.hrGetAllowedLocationIds === 'function' && window.hrGetAllowedLocationIds()) {
+      if (window.hrGetAllowedLocationIds()) {
         rows = rows.filter(function(a) {
           var lid = a.location_id || (a.hris_employees && a.hris_employees.location_id);
           return window.hrIsLocationAllowed(lid);
@@ -405,23 +408,13 @@ function loadAttendance() {
     });
 }
 
-function escJsStr(s) {
-  return String(s == null ? '' : s)
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, '\\\'')
-    .replace(/"/g, '&quot;')
-    .replace(/\r/g, '')
-    .replace(/\n/g, ' ');
-}
-
 function resolveAdminPhotoUrl(rawUrl) {
   var u = String(rawUrl || '').trim();
   if (!u) return '';
   if (typeof window.hrisResolvePhotoUrl === 'function') {
-    var r = window.hrisResolvePhotoUrl(u);
-    if (r) return r;
+    return window.hrisResolvePhotoUrl(u);
   }
-  return u;
+  return '';
 }
 
 function resetPresFilters() {
@@ -434,10 +427,22 @@ function resetPresFilters() {
   renderAttendanceTable();
 }
 
+// Drawer, modal and export handlers recheck the current scope, including cached rows.
+function canAccessRow(page, row) {
+  if (!row || !window.hrCanAccess(page)) return false;
+  if (row.company_id && row.company_id !== activeCompany.id) return false;
+  var locationId = row.location_id || (row.hris_employees && row.hris_employees.location_id);
+  return window.hrIsLocationAllowed(locationId);
+}
+
+function canAccessCachedRow(page, rows, id) {
+  return canAccessRow(page, rows.find(function(row) { return row.id === id; }));
+}
+
 function openAttendanceDrawer(attId) {
   if (!window.hrDrawer) return;
   var a = hrCache.attendance.find(function(x) { return x.id === attId; });
-  if (!a) return;
+  if (!canAccessRow('pres', a)) return;
 
   var emp = a.hris_employees || {};
   var isDinasLuar = a.status === 'DINAS_LUAR';
@@ -476,7 +481,7 @@ function openAttendanceDrawer(attId) {
     var hasCoord = lat != null && lng != null && lat !== '' && lng !== '' && !isNaN(Number(lat)) && !isNaN(Number(lng));
     if (!hasCoord) {
       return '<div class="flex items-center justify-between gap-2 py-1.5">' +
-        '<span class="text-xs text-slate-500 dark:text-slate-400">' + esc(label) + '</span>' +
+        '<span class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(label) + '</span>' +
         '<span class="text-xs text-slate-400 dark:text-slate-500">Tidak tercatat</span>' +
       '</div>';
     }
@@ -485,10 +490,10 @@ function openAttendanceDrawer(attId) {
     var gmaps = 'https://www.google.com/maps?q=' + encodeURIComponent(latStr + ',' + lngStr);
     var distFmt = formatDistanceIndo(dist);
     var distHtml = distFmt
-      ? ' <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">(' + esc(distFmt) + ')</span>'
+      ? ' <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">(' + escapeHtml(distFmt) + ')</span>'
       : '';
     return '<div class="flex flex-wrap items-center justify-between gap-2 py-1.5">' +
-      '<span class="text-xs text-slate-500 dark:text-slate-400">' + esc(label) + '</span>' +
+      '<span class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(label) + '</span>' +
       '<div class="flex items-center gap-2">' +
         '<span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + latStr + ', ' + lngStr + distHtml + '</span>' +
         '<a href="' + gmaps + '" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:underline">Maps ↗</a>' +
@@ -505,18 +510,18 @@ function openAttendanceDrawer(attId) {
     if (!url) {
       return '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800/40 p-4 flex flex-col items-center justify-center text-center min-h-[170px]">' +
         '<svg class="w-6 h-6 text-slate-300 dark:text-slate-600 mb-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>' +
-        '<p class="text-xs font-semibold text-slate-500 dark:text-slate-400">' + esc(title) + '</p>' +
+        '<p class="text-xs font-semibold text-slate-500 dark:text-slate-400">' + escapeHtml(title) + '</p>' +
         '<p class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">Tidak ada foto</p>' +
       '</div>';
     }
     return '<div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 overflow-hidden flex flex-col">' +
-      '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(url) + '\', \'' + escJsStr(caption) + '\')" class="group relative block w-full h-40 bg-slate-100 dark:bg-slate-950 overflow-hidden text-left">' +
-        '<img src="' + esc(url) + '" alt="' + esc(title) + '" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-150" />' +
+      '<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(url) + '\', \'' + escapeHandlerString(caption) + '\')" class="group relative block w-full h-40 bg-slate-100 dark:bg-slate-950 overflow-hidden text-left">' +
+        '<img src="' + escapeHtml(url) + '" alt="' + escapeHtml(title) + '" loading="lazy" class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-150" />' +
         '<span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0F2942]/85 text-white">Perbesar ↗</span>' +
       '</button>' +
       '<div class="px-3 py-2 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-700/80">' +
-        '<span class="text-xs font-bold text-[#0F2942] dark:text-slate-100">' + esc(title) + '</span>' +
-        '<span class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + esc(timeText || '—') + '</span>' +
+        '<span class="text-xs font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(title) + '</span>' +
+        '<span class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + escapeHtml(timeText || '—') + '</span>' +
       '</div>' +
     '</div>';
   }
@@ -528,7 +533,7 @@ function openAttendanceDrawer(attId) {
         '<span class="text-rose-700 dark:text-rose-300 font-extrabold text-sm leading-none mt-0.5">⚠</span>' +
         '<div class="min-w-0">' +
           '<p class="text-xs font-bold text-rose-900 dark:text-rose-200">Indikasi Perangkat Ganda (' + dupInfoDrawer.count + ' NIK di Hari Sama)</p>' +
-          '<p class="text-[11px] text-rose-800 dark:text-rose-300/90 mt-0.5">ID Perangkat <code class="font-mono font-bold">' + esc(formatCompactDeviceId(a.device_id)) + '</code> juga dipakai oleh: ' + esc(dupInfoDrawer.names.join(', ')) + '.</p>' +
+          '<p class="text-[11px] text-rose-800 dark:text-rose-300/90 mt-0.5">ID Perangkat <code class="font-mono font-bold">' + escapeHtml(formatCompactDeviceId(a.device_id)) + '</code> juga dipakai oleh: ' + escapeHtml(dupInfoDrawer.names.join(', ')) + '.</p>' +
         '</div>' +
       '</div>'
     : '';
@@ -545,10 +550,10 @@ function openAttendanceDrawer(attId) {
 
   var locPresensiHtml = isDinasLuar
     ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#0F2942] dark:bg-blue-500/15 dark:text-blue-200 border border-blue-200 dark:border-blue-500/30">Luar Radius / Dinas Luar</span>'
-    : '<span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locPresensi) + '</span>';
+    : '<span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + escapeHtml(locPresensi) + '</span>';
 
   var deviceRowHtml = a.device_id
-    ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">ID Perangkat</span><span class="font-mono tabular-nums text-[11px] font-semibold ' + (dupInfoDrawer ? 'text-rose-700 dark:text-rose-300' : 'text-[#0F2942] dark:text-slate-200') + '">' + esc(formatCompactDeviceId(a.device_id)) + (dupInfoDrawer ? ' (Ganda)' : '') + '</span></div>'
+    ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">ID Perangkat</span><span class="font-mono tabular-nums text-[11px] font-semibold ' + (dupInfoDrawer ? 'text-rose-700 dark:text-rose-300' : 'text-[#0F2942] dark:text-slate-200') + '">' + escapeHtml(formatCompactDeviceId(a.device_id)) + (dupInfoDrawer ? ' (Ganda)' : '') + '</span></div>'
     : '';
 
   var bodyHtml =
@@ -566,9 +571,9 @@ function openAttendanceDrawer(attId) {
     '</div>' +
 
     '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP / Karyawan</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(nik) + '</span></div>' +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jabatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(emp.jabatan || '-') + '</span></div>' +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Penempatan Utama</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locMain) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP / Karyawan</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(nik) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jabatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + escapeHtml(emp.jabatan || '-') + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Penempatan Utama</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + escapeHtml(locMain) + '</span></div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Presensi</span>' + locPresensiHtml + '</div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Status Keterlambatan</span><span>' + lateBadge + '</span></div>' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Verifikasi Wajah</span><div class="text-right">' + formatFaceCell(a) + '</div></div>' +
@@ -584,7 +589,7 @@ function openAttendanceDrawer(attId) {
     (a.keterangan
       ? '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4">' +
           '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Keterangan</p>' +
-          '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + esc(a.keterangan) + '</p>' +
+          '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + escapeHtml(a.keterangan) + '</p>' +
         '</div>'
       : '') +
 
@@ -598,12 +603,12 @@ function openAttendanceDrawer(attId) {
 
   var footerHtml =
     '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
-    '<button type="button" onclick="window.hrDrawer.close(); openAttModal(\'' + a.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Koreksi Presensi</button>';
+    '<button type="button" onclick="window.hrDrawer.close(); openAttModal(\'' + escapeHandlerString(a.id) + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Koreksi Presensi</button>';
 
   window.hrDrawer.open({
     title: emp.nama_lengkap || 'Detail Presensi',
     subtitle: formatIndoDate(a.tanggal) + ' • ' + locPresensi,
-    badge: badgeStatus(stDisplay),
+    badgeHtml: badgeStatus(stDisplay),
     bodyHtml: bodyHtml,
     footerHtml: footerHtml,
     widthClass: 'max-w-xl'
@@ -675,20 +680,20 @@ function renderAttendanceGallery(rows, dupDevMap) {
     else badges.push(['bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30', 'Tepat Waktu']);
     if (isNoFaceAtt(a)) badges.push(['bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/40', 'TANPA WAJAH']);
     if (a.device_id && dupDevMap && dupDevMap[a.device_id]) badges.push(['bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-500/40', 'Perangkat Ganda']);
-    var bHtml = badges.map(function(b) { return '<span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ' + b[0] + '">' + esc(b[1]) + '</span>'; }).join('');
+    var bHtml = badges.map(function(b) { return '<span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ' + b[0] + '">' + escapeHtml(b[1]) + '</span>'; }).join('');
     var img = inUrl
-      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(inUrl) + '\', \'' + escJsStr(cap) + '\')" class="block w-full h-full" aria-label="Lihat foto masuk"><img src="' + esc(inUrl) + '" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.outerHTML=&quot;<span class=&#39;flex items-center justify-center w-full h-full text-[11px] font-semibold text-slate-400&#39;>Foto tidak tersedia</span>&quot;" /></button>'
+      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(inUrl) + '\', \'' + escapeHandlerString(cap) + '\')" class="block w-full h-full" aria-label="Lihat foto masuk"><img src="' + escapeHtml(inUrl) + '" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.outerHTML=&quot;<span class=&#39;flex items-center justify-center w-full h-full text-[11px] font-semibold text-slate-400&#39;>Foto tidak tersedia</span>&quot;" /></button>'
       : '<div class="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 dark:text-slate-500">' + camOff + '<span class="text-[11px] font-semibold">Tanpa foto</span></div>';
     var outThumb = outUrl
-      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(outUrl) + '\', \'' + escJsStr(capOut) + '\')" title="Foto Pulang" class="absolute bottom-1.5 right-1.5 w-12 h-12 rounded-lg overflow-hidden border-2 border-white dark:border-slate-900 shadow bg-slate-200"><img src="' + esc(outUrl) + '" alt="" loading="lazy" class="w-full h-full object-cover" /><span class="absolute inset-x-0 bottom-0 bg-[#0F2942] text-white text-[9px] font-bold text-center leading-tight py-0.5">Pulang</span></button>'
+      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(outUrl) + '\', \'' + escapeHandlerString(capOut) + '\')" title="Foto Pulang" class="absolute bottom-1.5 right-1.5 w-12 h-12 rounded-lg overflow-hidden border-2 border-white dark:border-slate-900 shadow bg-slate-200"><img src="' + escapeHtml(outUrl) + '" alt="" loading="lazy" class="w-full h-full object-cover" /><span class="absolute inset-x-0 bottom-0 bg-[#0F2942] text-white text-[9px] font-bold text-center leading-tight py-0.5">Pulang</span></button>'
       : '';
     out += '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">' +
       '<div class="relative aspect-square bg-slate-100 dark:bg-slate-950">' + img + outThumb + '</div>' +
       '<div class="p-2.5 space-y-1.5 min-w-0">' +
-        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="block max-w-full text-left text-sm font-bold text-[#0F2942] dark:text-white hover:underline truncate">' + esc(emp.nama_lengkap || '-') + '</button>' +
-        '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + esc(loc) + '</p>' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + escapeHandlerString(a.id) + '\')" class="block max-w-full text-left text-sm font-bold text-[#0F2942] dark:text-white hover:underline truncate">' + escapeHtml(emp.nama_lengkap || '-') + '</button>' +
+        '<p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(loc) + '</p>' +
         '<div class="flex items-center justify-between gap-2"><span class="font-mono text-xs font-semibold tabular-nums text-[#0F2942] dark:text-slate-100">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : '—') + '</span>' +
-        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">Detail</button></div>' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + escapeHandlerString(a.id) + '\')" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">Detail</button></div>' +
         '<div class="flex flex-wrap gap-1">' + bHtml + '</div>' +
       '</div></div>';
   });
@@ -745,8 +750,8 @@ function renderAttendanceTable() {
       ? 'Luar Radius / Dinas Luar'
       : ((a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : locMain);
     var locCellHtml = isDinasLuar
-      ? '<div class="font-semibold text-xs text-[#0F2942] dark:text-blue-300 whitespace-nowrap">Luar Radius / Dinas Luar</div><div class="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">Utama: ' + esc(locMain) + '</div>'
-      : '<span class="text-slate-600 dark:text-slate-300 whitespace-nowrap">' + esc(locPresensi) + '</span>';
+      ? '<div class="font-semibold text-xs text-[#0F2942] dark:text-blue-300 whitespace-nowrap">Luar Radius / Dinas Luar</div><div class="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">Utama: ' + escapeHtml(locMain) + '</div>'
+      : '<span class="text-slate-600 dark:text-slate-300 whitespace-nowrap">' + escapeHtml(locPresensi) + '</span>';
 
     var st = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
     var fotoInUrl = resolveAdminPhotoUrl(a.foto_masuk_url);
@@ -756,10 +761,10 @@ function renderAttendanceTable() {
     var camSvg = '<svg class="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';
     var fotoBtns = [];
     if (fotoInUrl) {
-      fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoInUrl) + '\', \'' + escJsStr(capIn) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-[#0F2942] hover:text-white hover:border-[#0F2942] dark:hover:bg-slate-700 transition-colors">' + camSvg + '<span>' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</span></button>');
+      fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(fotoInUrl) + '\', \'' + escapeHandlerString(capIn) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-[#0F2942] hover:text-white hover:border-[#0F2942] dark:hover:bg-slate-700 transition-colors">' + camSvg + '<span>' + (isNonWorkStatus(st) ? 'Bukti' : 'Masuk') + '</span></button>');
     }
     if (fotoOutUrl) {
-      fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(fotoOutUrl) + '\', \'' + escJsStr(capOut) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/80 dark:border-teal-500/30 hover:bg-[#0D9488] hover:text-white hover:border-[#0D9488] transition-colors">' + camSvg + '<span>Pulang</span></button>');
+      fotoBtns.push('<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(fotoOutUrl) + '\', \'' + escapeHandlerString(capOut) + '\')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200/80 dark:border-teal-500/30 hover:bg-[#0D9488] hover:text-white hover:border-[#0D9488] transition-colors">' + camSvg + '<span>Pulang</span></button>');
     }
     var foto = fotoBtns.length ? ('<div class="inline-flex items-center gap-1.5">' + fotoBtns.join('') + '</div>') : '';
     var dupDevBadge = isDupDev
@@ -773,20 +778,20 @@ function renderAttendanceTable() {
 
     html += '<tr class="' + rowWarnCls + '">' +
       '<td class="py-3 px-4"><div class="flex items-center gap-3">' +
-        '<div class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700">' + getInitials(emp.nama_lengkap) + '</div>' +
-        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:underline">' + esc(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p>' + dupDevBadge + '</div>' +
+        '<div class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700">' + escapeHtml(getInitials(emp.nama_lengkap)) + '</div>' +
+        '<div class="min-w-0"><button type="button" onclick="openAttendanceDrawer(\'' + escapeHandlerString(a.id) + '\')" class="text-left font-semibold leading-snug text-[#0F2942] dark:text-white hover:underline">' + escapeHtml(emp.nama_lengkap || '-') + '</button><p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(emp.jabatan || emp.nik_ktp || emp.nik_karyawan || '-') + '</p>' + dupDevBadge + '</div>' +
       '</div></td>' +
       '<td class="py-3 px-4">' + locCellHtml + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs tabular-nums">' + (a.jam_masuk ? formatTimeWIB(a.jam_masuk) : dash) + '</td>' +
       '<td class="py-3 px-4 font-mono text-xs tabular-nums">' + formatPulangCell(a, !!emp.is_shift_24h) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(st) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + formatFaceCell(a) + '</td>' +
-      '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">' + (a.keterangan ? esc(a.keterangan) : dash) + '</td>' +
+      '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">' + (a.keterangan ? escapeHtml(a.keterangan) : dash) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + (foto || dash) + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
-        '<button type="button" onclick="openAttendanceDrawer(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors">Detail</button>' +
-        '<button type="button" onclick="openAttModal(\'' + a.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Koreksi</button>' +
-        '<button type="button" onclick="deleteAttendance(\'' + a.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
+        '<button type="button" onclick="openAttendanceDrawer(\'' + escapeHandlerString(a.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0F2942] dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors">Detail</button>' +
+        '<button type="button" onclick="openAttModal(\'' + escapeHandlerString(a.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Koreksi</button>' +
+        '<button type="button" onclick="deleteAttendance(\'' + escapeHandlerString(a.id) + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
       '</div></td></tr>';
   });
 
@@ -862,15 +867,15 @@ function renderMissingAttendance() {
     var wa = formatWaPhone(e.no_hp);
     var waMsg = 'Halo ' + (e.nama_lengkap || '-') + ', tercatat belum melakukan presensi hari ini (' + tglLabel + ') di lokasi ' + locNameOnly + '. Mohon segera melakukan presensi atau konfirmasi kendala ke HR/Korlap. Terima kasih.';
     var waBtn = wa.length >= 9
-      ? '<a href="https://wa.me/' + wa + '?text=' + encodeURIComponent(waMsg) + '" target="_blank" rel="noopener noreferrer" title="Kirim Pengingat WA ke ' + esc(e.nama_lengkap) + '" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:hover:bg-emerald-500/25 transition-colors mr-1.5">' + waIconSvg + '<span>WA</span></a>'
+      ? '<a href="https://wa.me/' + wa + '?text=' + encodeURIComponent(waMsg) + '" target="_blank" rel="noopener noreferrer" title="Kirim Pengingat WA ke ' + escapeHtml(e.nama_lengkap) + '" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:hover:bg-emerald-500/25 transition-colors mr-1.5">' + waIconSvg + '<span>WA</span></a>'
       : '<button type="button" disabled title="No. HP belum diisi" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 dark:text-slate-500 dark:bg-slate-800 dark:border-slate-700 cursor-not-allowed opacity-70 mr-1.5">' + waIconSvg + '<span>WA</span></button>';
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(e.nama_lengkap) + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(e.jabatan || '-') + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + esc(locDisplay) + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400">' + esc(e.no_hp || '-') + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(e.nama_lengkap) + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + escapeHtml(e.jabatan || '-') + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-400">' + escapeHtml(locDisplay) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(e.no_hp || '-') + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap">' + waBtn +
-        '<button type="button" onclick="openManualAttModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">+ Input Manual</button>' +
+        '<button type="button" onclick="openManualAttModal(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">+ Input Manual</button>' +
       '</td></tr>';
   });
   document.getElementById('missing-body').innerHTML = html;
@@ -908,12 +913,12 @@ function openKorlapRecapModal() {
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
       '<div>' +
         '<h3 class="text-base font-bold text-[#0F2942] dark:text-white">Rekap Harian Belum Presensi (Korlap)</h3>' +
-        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + esc(ctx.tglLabel) + ' • ' + esc(ctx.locLabel) + ' • <span class="font-mono tabular-nums font-semibold">' + ctx.items.length + ' personel</span></p>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">' + escapeHtml(ctx.tglLabel) + ' • ' + escapeHtml(ctx.locLabel) + ' • <span class="font-mono tabular-nums font-semibold">' + ctx.items.length + ' personel</span></p>' +
       '</div>' +
       '<button type="button" onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">✕</button>' +
     '</div>' +
     '<div class="space-y-4">' +
-      '<textarea id="korlap-recap-textarea" readonly rows="10" class="w-full p-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-mono text-[#0F2942] dark:text-slate-100 leading-relaxed focus:outline-none">' + esc(text) + '</textarea>' +
+      '<textarea id="korlap-recap-textarea" readonly rows="10" class="w-full p-3 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-mono text-[#0F2942] dark:text-slate-100 leading-relaxed focus:outline-none">' + escapeHtml(text) + '</textarea>' +
       '<div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Tutup</button>' +
         '<button type="button" onclick="copyKorlapRecapText()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Salin Teks Rekap</button>' +
@@ -946,16 +951,17 @@ var INP_CLS = 'w-full px-3 py-2 text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-80
 var LBL_CLS = 'block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1';
 
 function openManualAttModal(preEmpId) {
+  if (!window.hrCanAccess('pres')) return;
   var tgl = document.getElementById('filter-date').value || getTodayWIB();
-  var activeEmps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF'; });
+  var activeEmps = hrCache.employees.filter(function(e) { return canAccessRow('pres', e) && e.status_kerja === 'AKTIF'; });
   if (!activeEmps.length) { showToast('Belum ada karyawan aktif.', true); return; }
 
   var empOpts = activeEmps.map(function(e) {
     var loc = e.hris_locations ? (' — ' + e.hris_locations.nama_lokasi) : '';
-    return '<option value="' + e.id + '" ' + (preEmpId === e.id ? 'selected' : '') + '>' + esc(e.nama_lengkap) + esc(loc) + '</option>';
+    return '<option value="' + escapeHtml(e.id) + '" ' + (preEmpId === e.id ? 'selected' : '') + '>' + escapeHtml(e.nama_lengkap) + escapeHtml(loc) + '</option>';
   }).join('');
   var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + hrCache.locations.map(function(l) {
-    return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+    return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
 
   openModal(
@@ -965,8 +971,8 @@ function openManualAttModal(preEmpId) {
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div><label class="' + LBL_CLS + '">Status Kehadiran</label><select id="mn-st" onchange="onManualStChange()" class="' + INP_CLS + '"><option value="HADIR">HADIR</option><option value="DINAS_LUAR">DINAS LUAR</option><option value="IZIN">IZIN</option><option value="CUTI">CUTI</option><option value="SAKIT">SAKIT</option></select></div>' +
         '<div><label class="' + LBL_CLS + '">Lokasi Aktual</label><select id="mn-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
-        '<div><label id="mn-tgl-lbl" class="' + LBL_CLS + '">Tanggal</label><input type="date" id="mn-tgl" value="' + tgl + '" onchange="syncManualEndDate()" required class="' + INP_CLS + '" /></div>' +
-        '<div id="mn-tgl-end-wrap" class="hidden"><label class="' + LBL_CLS + '">Sampai Tanggal (Multi-Hari)</label><input type="date" id="mn-tgl-end" value="' + tgl + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label id="mn-tgl-lbl" class="' + LBL_CLS + '">Tanggal</label><input type="date" id="mn-tgl" value="' + escapeHtml(tgl) + '" onchange="syncManualEndDate()" required class="' + INP_CLS + '" /></div>' +
+        '<div id="mn-tgl-end-wrap" class="hidden"><label class="' + LBL_CLS + '">Sampai Tanggal (Multi-Hari)</label><input type="date" id="mn-tgl-end" value="' + escapeHtml(tgl) + '" class="' + INP_CLS + '" /></div>' +
       '</div>' +
       '<div id="mn-time-wrap" class="space-y-3">' +
         '<div class="grid grid-cols-2 gap-3">' +
@@ -1000,6 +1006,7 @@ function saveManualAttModal(ev) {
   var emp = hrCache.employees.find(function(x) { return x.id === empId; });
   var st = document.getElementById('mn-st').value;
   var locId = document.getElementById('mn-loc').value || (emp ? emp.location_id : null);
+  if (!canAccessRow('pres', emp) || !window.hrIsLocationAllowed(locId)) return;
   var tglStart = document.getElementById('mn-tgl').value;
   var tglEnd = isNonWorkStatus(st) ? (document.getElementById('mn-tgl-end').value || tglStart) : tglStart;
   if (tglEnd < tglStart) { showToast('Tanggal selesai tidak boleh lebih awal.', true); return; }
@@ -1032,21 +1039,21 @@ function saveManualAttModal(ev) {
 
 function openAttModal(attId) {
   var a = hrCache.attendance.find(function(x) { return x.id === attId; });
-  if (!a) return;
+  if (!canAccessRow('pres', a)) return;
   var emp = a.hris_employees || {};
   var st = (a.status === 'TERLAMBAT') ? 'HADIR' : a.status;
   var isNextDay = !!(a.jam_pulang && a.tanggal && getDateWIB(a.jam_pulang) > a.tanggal);
   var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + hrCache.locations.map(function(l) {
-    return '<option value="' + l.id + '" ' + (a.location_id === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+    return '<option value="' + escapeHtml(l.id) + '" ' + (a.location_id === l.id ? 'selected' : '') + '>' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   var stOpts = ['HADIR', 'DINAS_LUAR', 'IZIN', 'CUTI', 'SAKIT'].map(function(o) {
     return '<option value="' + o + '" ' + (st === o ? 'selected' : '') + '>' + o.replace('_', ' ') + '</option>';
   }).join('');
 
   openModal(
-    '<div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Koreksi Presensi — ' + esc(emp.nama_lengkap || '-') + '</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
-    '<p class="text-xs text-slate-500 mb-4">Tanggal: <strong class="font-mono">' + esc(a.tanggal) + '</strong></p>' +
-    '<form onsubmit="saveAttModal(event,\'' + a.id + '\',\'' + esc(a.tanggal) + '\')" class="space-y-4">' +
+    '<div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Koreksi Presensi — ' + escapeHtml(emp.nama_lengkap || '-') + '</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
+    '<p class="text-xs text-slate-500 mb-4">Tanggal: <strong class="font-mono">' + escapeHtml(a.tanggal) + '</strong></p>' +
+    '<form onsubmit="saveAttModal(event,\'' + escapeHandlerString(a.id) + '\',\'' + escapeHandlerString(a.tanggal) + '\')" class="space-y-4">' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div><label class="' + LBL_CLS + '">Status</label><select id="ma-st" class="' + INP_CLS + '">' + stOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">Lokasi Aktual</label><select id="ma-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
@@ -1054,7 +1061,7 @@ function openAttModal(attId) {
         '<div><label class="' + LBL_CLS + '">Jam Pulang (WIB)</label><input type="time" id="ma-out" value="' + getHHMMWIB(a.jam_pulang) + '" class="' + INP_CLS + ' font-mono" /></div>' +
       '</div>' +
       '<label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="ma-nextday" ' + (isNextDay ? 'checked' : '') + ' /> Jam pulang lewat tengah malam (+1 hari / shift 24 jam)</label>' +
-      '<div><label class="' + LBL_CLS + '">Keterangan</label><input id="ma-ket" value="' + esc(a.keterangan || '') + '" class="' + INP_CLS + '" /></div>' +
+      '<div><label class="' + LBL_CLS + '">Keterangan</label><input id="ma-ket" value="' + escapeHtml(a.keterangan || '') + '" class="' + INP_CLS + '" /></div>' +
       '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Koreksi</button></div>' +
     '</form>'
   );
@@ -1062,6 +1069,10 @@ function openAttModal(attId) {
 
 function saveAttModal(ev, id, tgl) {
   ev.preventDefault();
+  var current = hrCache.attendance.find(function(a) { return a.id === id; });
+  if (!canAccessRow('pres', current)) return;
+  var nextLoc = document.getElementById('ma-loc').value || (current.hris_employees && current.hris_employees.location_id);
+  if (!window.hrIsLocationAllowed(nextLoc)) return;
   var st = document.getElementById('ma-st').value;
   var jamIn = document.getElementById('ma-in').value;
   var jamOut = document.getElementById('ma-out').value;
@@ -1079,6 +1090,7 @@ function saveAttModal(ev, id, tgl) {
 }
 
 function deleteAttendance(id) {
+  if (!canAccessCachedRow('pres', hrCache.attendance, id)) return;
   var a = hrCache.attendance.find(function(x) { return x.id === id; });
   var empName = (a && a.hris_employees && a.hris_employees.nama_lengkap) ? a.hris_employees.nama_lengkap : 'karyawan ini';
   var tglStr = (a && a.tanggal) ? (' tanggal ' + a.tanggal) : '';
@@ -1103,18 +1115,18 @@ function loadMonthlyRecap() {
   var lastDay = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10), 0).getDate();
   var prevDate = addDaysStr(ym + '-01', -1);
   var endDate = ym + '-' + String(lastDay).padStart(2, '0');
-  document.getElementById('recap-body').innerHTML = '<tr><td colspan="10" class="py-6 px-4 text-slate-400">Menghitung rekap bulan ' + ym + '...</td></tr>';
+  document.getElementById('recap-body').innerHTML = '<tr><td colspan="10" class="py-6 px-4 text-slate-400">Menghitung rekap bulan ' + escapeHtml(ym) + '...</td></tr>';
   sb.from('hris_attendance')
-    .select('employee_id, tanggal, jam_masuk, jam_pulang, status, foto_masuk_url, foto_pulang_url')
+    .select('employee_id, location_id, tanggal, jam_masuk, jam_pulang, status, foto_masuk_url, foto_pulang_url')
     .eq('company_id', activeCompany.id)
     .gte('tanggal', prevDate).lte('tanggal', endDate)
     .order('jam_masuk', { ascending: true })
     .then(function(res) {
       var rows = res.data || [];
-      if (typeof window.hrGetAllowedLocationIds === 'function' && window.hrGetAllowedLocationIds()) {
+      if (window.hrGetAllowedLocationIds()) {
         var allowedEmpMap = {};
         hrCache.employees.forEach(function(e) { allowedEmpMap[e.id] = true; });
-        rows = rows.filter(function(a) { return !!allowedEmpMap[a.employee_id]; });
+        rows = rows.filter(function(a) { return !!allowedEmpMap[a.employee_id] && (!a.location_id || window.hrIsLocationAllowed(a.location_id)); });
       }
       hrCache.monthlyRaw = rows;
       hrCache.monthlyLoadedYm = ym;
@@ -1141,18 +1153,18 @@ function renderMonthlyRecap() {
     if (isLupaPulang(a, emp24Map[a.employee_id])) m.lupa++;
   });
 
-  var list = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId); });
+  var list = hrCache.employees.filter(function(e) { return canAccessRow('pres', e) && e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId); });
   hrCache.monthlySummary = [];
   var html = '';
   list.forEach(function(e) {
     var m = map[e.id] || { hadir: 0, dl: 0, izin: 0, cuti: 0, sakit: 0, lupa: 0 };
     var total = m.hadir + m.dl;
     var loc = e.hris_locations ? e.hris_locations.nama_lokasi : '-';
-    hrCache.monthlySummary.push({ nik: e.nik_ktp || e.nik_karyawan, nama: e.nama_lengkap, loc: loc, hadir: m.hadir, dl: m.dl, izin: m.izin, cuti: m.cuti, sakit: m.sakit, lupa: m.lupa, total: total });
+    hrCache.monthlySummary.push({ location_id: e.location_id, nik: e.nik_ktp || e.nik_karyawan, nama: e.nama_lengkap, loc: loc, hadir: m.hadir, dl: m.dl, izin: m.izin, cuti: m.cuti, sakit: m.sakit, lupa: m.lupa, total: total });
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
-      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(e.nama_lengkap) + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + esc(loc) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + escapeHtml(e.nik_ktp || e.nik_karyawan) + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(e.nama_lengkap) + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + escapeHtml(loc) + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.hadir + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.dl + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs text-right">' + m.izin + '</td>' +
@@ -1212,7 +1224,7 @@ function buildMonthlyMatrixModel() {
   var todayWIB = getTodayWIB();
 
   var emps = hrCache.employees.filter(function(e) {
-    return e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId);
+    return canAccessRow('pres', e) && e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId);
   }).slice().sort(function(a, b) {
     var la = (a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : '';
     var lb = (b.hris_locations && b.hris_locations.nama_lokasi) ? b.hris_locations.nama_lokasi : '';
@@ -1519,7 +1531,7 @@ function buildMonthlyExcelWorkbook(model) {
 }
 
 function exportMonthlyMatrixXLSX() {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
+  if (!window.hrCanAccess('pres', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   if (typeof XLSX === 'undefined') { showToast('Library Excel belum termuat.', true); return; }
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
   if (hrCache.monthlyLoadedYm !== ym) {
@@ -1542,7 +1554,7 @@ function openPrintMatrixModal() {
   var locId = document.getElementById('filter-recap-loc').value;
   var locObj = hrCache.locations.find(function(l) { return l.id === locId; });
   var locLabel = locObj ? (locObj.nama_lokasi + (locObj.kota ? ' (' + locObj.kota + ')' : '')) : 'Semua Lokasi Penempatan';
-  var emps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId); });
+  var emps = hrCache.employees.filter(function(e) { return canAccessRow('pres', e) && e.status_kerja === 'AKTIF' && (!locId || e.location_id === locId); });
   if (!emps.length) { showToast('Tidak ada karyawan aktif untuk dicetak pada filter ini.', true); return; }
 
   openModal(
@@ -1552,8 +1564,8 @@ function openPrintMatrixModal() {
     '</div>' +
     '<div class="space-y-4">' +
       '<div class="rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 text-xs space-y-1">' +
-        '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Bulan</span><strong class="text-[#0F2942] dark:text-white">' + esc(formatIndoMonthYear(ym)) + '</strong></div>' +
-        '<div class="flex justify-between gap-2"><span class="text-slate-500">Cakupan Lokasi</span><strong class="text-[#0F2942] dark:text-white text-right">' + esc(locLabel) + '</strong></div>' +
+        '<div class="flex justify-between gap-2"><span class="text-slate-500">Periode Bulan</span><strong class="text-[#0F2942] dark:text-white">' + escapeHtml(formatIndoMonthYear(ym)) + '</strong></div>' +
+        '<div class="flex justify-between gap-2"><span class="text-slate-500">Cakupan Lokasi</span><strong class="text-[#0F2942] dark:text-white text-right">' + escapeHtml(locLabel) + '</strong></div>' +
         '<div class="flex justify-between gap-2"><span class="text-slate-500">Jumlah Personel</span><strong class="text-[#0F2942] dark:text-white">' + emps.length + ' orang aktif</strong></div>' +
       '</div>' +
       '<div>' +
@@ -1625,20 +1637,20 @@ function buildMatrixKopAndSig(model) {
   var compName = String(b.company_name || 'PERUSAHAAN').trim();
   var subLine = cleanKopSubtitle(b);
   var addrLine = String(b.office_address || '').trim();
-  var subHtml = (subLine ? ('<div class="kop-sub">' + esc(subLine) + '</div>') : '') +
-    (addrLine ? ('<div class="kop-sub">' + esc(addrLine) + '</div>') : '');
+  var subHtml = (subLine ? ('<div class="kop-sub">' + escapeHtml(subLine) + '</div>') : '') +
+    (addrLine ? ('<div class="kop-sub">' + escapeHtml(addrLine) + '</div>') : '');
 
   var kopHtml = b.logo_url
-    ? '<div class="kop kop-with-logo"><div class="kop-logo"><img src="' + esc(b.logo_url) + '" alt="Logo" /></div><div><div class="kop-company">' + esc(compName.toUpperCase()) + '</div>' + subHtml + '</div></div>'
-    : '<div class="kop kop-center"><div class="kop-company">' + esc(compName.toUpperCase()) + '</div>' + subHtml + '</div>';
+    ? '<div class="kop kop-with-logo"><div class="kop-logo"><img src="' + escapeHtml(b.logo_url) + '" alt="Logo" /></div><div><div class="kop-company">' + escapeHtml(compName.toUpperCase()) + '</div>' + subHtml + '</div></div>'
+    : '<div class="kop kop-center"><div class="kop-company">' + escapeHtml(compName.toUpperCase()) + '</div>' + subHtml + '</div>';
 
   var hrSigTitle = String(b.hr_signatory_title || '').trim() || 'HRD / Operasional';
   var hrSigName = String(b.hr_signatory_name || '').trim();
   var hrSigNameHtml = hrSigName
-    ? '<div class="sig-name">' + esc(hrSigName) + '</div>'
+    ? '<div class="sig-name">' + escapeHtml(hrSigName) + '</div>'
     : '<div class="sig-blank">( ............................ )</div>';
   var printCity = (model.locObj && model.locObj.kota) ? model.locObj.kota : '';
-  var dateLine = printCity ? (esc(printCity) + ', ' + formatIndoDate(model.todayWIB)) : ('Dicetak tanggal: ' + formatIndoDate(model.todayWIB));
+  var dateLine = printCity ? (escapeHtml(printCity) + ', ' + formatIndoDate(model.todayWIB)) : ('Dicetak tanggal: ' + formatIndoDate(model.todayWIB));
   var leftRole = model.locObj ? 'Pejabat / Penanggung Jawab Lokasi' : 'Pimpinan Operasional';
 
   var sigHtml =
@@ -1646,13 +1658,13 @@ function buildMatrixKopAndSig(model) {
       '<div class="sig-grid">' +
         '<div class="sig-cell">' +
           '<div class="sig-date">&nbsp;</div>' +
-          '<div class="sig-role">Mengetahui,<br>' + esc(leftRole) + '</div>' +
+          '<div class="sig-role">Mengetahui,<br>' + escapeHtml(leftRole) + '</div>' +
           '<div class="sig-space"></div>' +
           '<div class="sig-blank">( ............................ )</div>' +
         '</div>' +
         '<div class="sig-cell">' +
           '<div class="sig-date">' + dateLine + '</div>' +
-          '<div class="sig-role">Dibuat oleh,<br>' + esc(hrSigTitle) + '</div>' +
+          '<div class="sig-role">Dibuat oleh,<br>' + escapeHtml(hrSigTitle) + '</div>' +
           '<div class="sig-space"></div>' +
           hrSigNameHtml +
         '</div>' +
@@ -1691,12 +1703,12 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
 
     var bodyRows = model.rows.map(function(r) {
       var cells = r.days.map(function(c) {
-        return '<td class="dc' + (c.sumCls ? (' ' + c.sumCls) : '') + '">' + esc(c.sumCode) + '</td>';
+        return '<td class="dc' + (c.sumCls ? (' ' + c.sumCls) : '') + '">' + escapeHtml(c.sumCode) + '</td>';
       }).join('');
       return '<tr>' +
         '<td class="num tc">' + r.no + '</td>' +
-        '<td class="nm">' + esc(r.nama) + '</td>' +
-        '<td class="jb">' + esc(r.jabLoc) + '</td>' +
+        '<td class="nm">' + escapeHtml(r.nama) + '</td>' +
+        '<td class="jb">' + escapeHtml(r.jabLoc) + '</td>' +
         cells +
         '<td class="num sc">' + r.cnt.H + '</td>' +
         '<td class="num sc">' + r.cnt.T + '</td>' +
@@ -1720,7 +1732,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
         chrome.kopHtml +
         '<div class="doc-head">' +
           '<div class="doc-title">Matriks Rekapitulasi Presensi Bulanan</div>' +
-          '<div class="doc-sub">Periode: <b>' + esc(model.periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + esc(model.locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + model.rows.length + ' Orang</b></div>' +
+          '<div class="doc-sub">Periode: <b>' + escapeHtml(model.periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + escapeHtml(model.locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + model.rows.length + ' Orang</b></div>' +
         '</div>' +
         '<table class="mx mx-sum">' +
           colgroup +
@@ -1729,7 +1741,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
               '<th rowspan="2">No</th>' +
               '<th rowspan="2" class="tl">Nama Karyawan</th>' +
               '<th rowspan="2" class="tl">' + (model.locId ? 'Jabatan' : 'Jabatan / Lokasi') + '</th>' +
-              '<th colspan="' + model.lastDay + '">Tanggal (' + esc(model.periodLabel) + ')</th>' +
+              '<th colspan="' + model.lastDay + '">Tanggal (' + escapeHtml(model.periodLabel) + ')</th>' +
               '<th colspan="5">Ringkasan</th>' +
             '</tr>' +
             '<tr>' + dayHeadCells + '<th>H</th><th>T</th><th>I</th><th>S</th><th>A</th></tr>' +
@@ -1764,8 +1776,8 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
         for (var d = startDay; d <= endDay; d++) {
           var c = r.days[d - 1];
           var inner = c.detBot
-            ? ('<div class="t-in">' + esc(c.detTop) + '</div><div class="t-out">' + esc(c.detBot) + '</div>')
-            : ('<div class="t-lbl">' + esc(c.detTop) + '</div>');
+            ? ('<div class="t-in">' + escapeHtml(c.detTop) + '</div><div class="t-out">' + escapeHtml(c.detBot) + '</div>')
+            : ('<div class="t-lbl">' + escapeHtml(c.detTop) + '</div>');
           cells += '<td class="dc ' + (c.detCls || '') + '">' + inner + '</td>';
         }
         var sumCells = includeSummary
@@ -1773,8 +1785,8 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
           : '';
         return '<tr>' +
           '<td class="num tc">' + r.no + '</td>' +
-          '<td class="nm">' + esc(r.nama) + '</td>' +
-          '<td class="jb">' + esc(r.jabLoc) + '</td>' +
+          '<td class="nm">' + escapeHtml(r.nama) + '</td>' +
+          '<td class="jb">' + escapeHtml(r.jabLoc) + '</td>' +
           cells + sumCells +
         '</tr>';
       }).join('');
@@ -1797,7 +1809,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
             '<th rowspan="2">No</th>' +
             '<th rowspan="2" class="tl">Nama Karyawan</th>' +
             '<th rowspan="2" class="tl">' + (model.locId ? 'Jabatan' : 'Jabatan / Lokasi') + '</th>' +
-            '<th colspan="' + count + '">Tanggal ' + startDay + ' – ' + endDay + ' ' + esc(model.periodLabel) + ' (Baris Atas: Masuk / Baris Bawah: Pulang)</th>' +
+            '<th colspan="' + count + '">Tanggal ' + startDay + ' – ' + endDay + ' ' + escapeHtml(model.periodLabel) + ' (Baris Atas: Masuk / Baris Bawah: Pulang)</th>' +
             (includeSummary ? '<th colspan="5">Ringkasan</th>' : '') +
           '</tr>' +
           '<tr>' + headDays + (includeSummary ? '<th>H</th><th>T</th><th>I</th><th>S</th><th>A</th>' : '') + '</tr>' +
@@ -1812,7 +1824,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
         chrome.kopHtml +
         '<div class="doc-head">' +
           '<div class="doc-title">Lampiran Detail Presensi Bulanan (Bagian 1: Tanggal 1 – ' + part1End + ')</div>' +
-          '<div class="doc-sub">Periode: <b>' + esc(model.periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + esc(model.locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + model.rows.length + ' Orang</b></div>' +
+          '<div class="doc-sub">Periode: <b>' + escapeHtml(model.periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + escapeHtml(model.locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + model.rows.length + ' Orang</b></div>' +
         '</div>' +
         buildDetailPartTable(1, part1End, false) +
         '<div class="legend"><b>Panduan Baca:</b> Baris atas = Jam Masuk (WIB), Baris bawah = Jam Pulang (WIB). Penanda <b>+1</b> berarti pulang di hari berikutnya (shift malam / 24 jam). Lanjutan tanggal 16–' + model.lastDay + ' &amp; Ringkasan ada pada halaman berikutnya.</div>' +
@@ -1821,7 +1833,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
         chrome.kopHtml +
         '<div class="doc-head">' +
           '<div class="doc-title">Lampiran Detail Presensi Bulanan (Bagian 2: Tanggal 16 – ' + model.lastDay + ')</div>' +
-          '<div class="doc-sub">Periode: <b>' + esc(model.periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + esc(model.locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + model.rows.length + ' Orang</b></div>' +
+          '<div class="doc-sub">Periode: <b>' + escapeHtml(model.periodLabel) + '</b> &nbsp;|&nbsp; Lokasi: <b>' + escapeHtml(model.locLabel) + '</b> &nbsp;|&nbsp; Total Personel: <b>' + model.rows.length + ' Orang</b></div>' +
         '</div>' +
         buildDetailPartTable(16, model.lastDay, true) +
         '<div class="legend"><b>Keterangan:</b> Baris atas = Masuk, Baris bawah = Pulang (<b>+1</b> = pulang besoknya) &nbsp;•&nbsp; <b>DL</b> = Dinas Luar &nbsp;•&nbsp; <b>SAKIT / IZIN / CUTI</b> = Pengajuan Disetujui &nbsp;•&nbsp; <b>OFF / -</b> = Libur / Di Luar Jadwal &nbsp;•&nbsp; <b>ALPA</b> = Tanpa Keterangan.</div>' +
@@ -1831,7 +1843,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
 
   var sumFont = isF4 ? '8pt' : '7.5pt';
   var detFont = isF4 ? '8pt' : '7.4pt';
-  var html = '<!DOCTYPE html><html lang="id"><head><meta name="robots" content="noindex, nofollow" /><meta charset="UTF-8" /><title>' + esc(title) + '</title>' +
+  var html = '<!DOCTYPE html><html lang="id"><head><meta name="robots" content="noindex, nofollow" /><meta charset="UTF-8" /><title>' + escapeHtml(title) + '</title>' +
     '<style>' +
       '@page{size:' + pageSizeCss + ';margin:10mm;}' +
       '*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;}' +
@@ -1890,7 +1902,7 @@ function buildMonthlyMatrixPrintHtml(paperSize, printMode) {
       '.sig-blank{color:#334155;letter-spacing:0.04em;}' +
       '@media print{body{background:#FFFFFF !important;color:#0F172A !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}.toolbar{display:none !important;}.sheet{width:auto;min-height:auto;margin:0;padding:0;border:none;}}' +
     '</style></head><body>' +
-    '<div class="toolbar"><span>Pratinjau Cetak — ' + esc(modeLabel) + ' • ' + esc(paperLabel) + '</span><button onclick="window.print()">🖨 Cetak / Simpan PDF</button></div>' +
+    '<div class="toolbar"><span>Pratinjau Cetak — ' + escapeHtml(modeLabel) + ' • ' + escapeHtml(paperLabel) + '</span><button onclick="window.print()">🖨 Cetak / Simpan PDF</button></div>' +
     sheetsHtml +
     '</body></html>';
 
@@ -1911,7 +1923,7 @@ function printMonthlyMatrix(paperSize, printMode) {
 function openRequestDrawer(reqId) {
   if (!window.hrDrawer) return;
   var r = hrCache.requests.find(function(x) { return x.id === reqId; });
-  if (!r) return;
+  if (!canAccessRow('req', r)) return;
 
   var emp = r.hris_employees || {};
   var empFull = hrCache.employees.find(function(e) { return e.id === r.employee_id; }) || emp;
@@ -1920,30 +1932,28 @@ function openRequestDrawer(reqId) {
   var buktiUrl = resolveAdminPhotoUrl(r.foto_bukti_url);
   var capBukti = 'Bukti ' + (r.jenis || 'Pengajuan') + ' — ' + (emp.nama_lengkap || '-') + ' (' + formatDateRange(r.tanggal, r.tanggal_selesai) + ')';
 
-  var canApprove = r.status === 'PENDING' &&
-    (typeof window.hrCanMenu !== 'function' || window.hrCanMenu('req')) &&
-    (typeof window.hrIsLocationAllowed !== 'function' || window.hrIsLocationAllowed(emp.location_id || empFull.location_id));
+  var canApprove = r.status === 'PENDING';
 
   var bodyHtml =
     '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
       '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jenis Pengajuan</span><span>' + badgeStatus(r.jenis) + '</span></div>' +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Rentang Tanggal</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + formatDateRange(r.tanggal, r.tanggal_selesai) + '</span></div>' +
-      (r.jam_koreksi ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jam Koreksi</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(r.jam_koreksi.slice(0, 5)) + ' WIB</span></div>' : '') +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK Karyawan</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + esc(nik) + '</span></div>' +
-      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Penempatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(locName) + '</span></div>' +
-      (r.created_at ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Diajukan Pada</span><span class="font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300">' + esc((typeof getDateWIB === 'function' && typeof formatTimeWIB === 'function') ? (getDateWIB(r.created_at) + ' ' + formatTimeWIB(r.created_at)) : String(r.created_at).slice(0, 16).replace('T', ' ')) + '</span></div>' : '') +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Rentang Tanggal</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(formatDateRange(r.tanggal, r.tanggal_selesai)) + '</span></div>' +
+      (r.jam_koreksi ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Jam Koreksi</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(r.jam_koreksi.slice(0, 5)) + ' WIB</span></div>' : '') +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK Karyawan</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + escapeHtml(nik) + '</span></div>' +
+      '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Lokasi Penempatan</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + escapeHtml(locName) + '</span></div>' +
+      (r.created_at ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Diajukan Pada</span><span class="font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300">' + escapeHtml((typeof getDateWIB === 'function' && typeof formatTimeWIB === 'function') ? (getDateWIB(r.created_at) + ' ' + formatTimeWIB(r.created_at)) : String(r.created_at).slice(0, 16).replace('T', ' ')) + '</span></div>' : '') +
     '</div>' +
 
     '<div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4">' +
       '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Keterangan / Alasan Lengkap</p>' +
-      '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + (r.alasan ? esc(r.alasan) : '<span class="italic text-slate-400">(Tidak ada keterangan tambahan)</span>') + '</p>' +
+      '<p class="text-sm text-[#0F2942] dark:text-slate-200 whitespace-pre-line leading-relaxed">' + (r.alasan ? escapeHtml(r.alasan) : '<span class="italic text-slate-400">(Tidak ada keterangan tambahan)</span>') + '</p>' +
     '</div>' +
 
     '<div>' +
       '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Lampiran Bukti Foto</p>' +
       (buktiUrl
-        ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(buktiUrl) + '\', \'' + escJsStr(capBukti) + '\')" class="group relative block w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-left">' +
-            '<img src="' + esc(buktiUrl) + '" alt="Bukti pengajuan" loading="lazy" class="w-full max-h-64 object-cover group-hover:scale-[1.01] transition-transform duration-150" />' +
+        ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(buktiUrl) + '\', \'' + escapeHandlerString(capBukti) + '\')" class="group relative block w-full rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 text-left">' +
+            '<img src="' + escapeHtml(buktiUrl) + '" alt="Bukti pengajuan" loading="lazy" class="w-full max-h-64 object-cover group-hover:scale-[1.01] transition-transform duration-150" />' +
             '<span class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942]/85 text-white">Klik untuk Zoom ↗</span>' +
           '</button>'
         : '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-[#F7F9FC] dark:bg-slate-800/40 p-5 text-center text-xs text-slate-500 dark:text-slate-400">Tidak ada lampiran bukti foto pada pengajuan ini.</div>') +
@@ -1952,14 +1962,14 @@ function openRequestDrawer(reqId) {
   var footerHtml = '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>';
   if (canApprove) {
     footerHtml +=
-      '<button type="button" onclick="decideReq(\'' + r.id + '\',\'DITOLAK\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-sm">✕ Tolak</button>' +
-      '<button type="button" onclick="decideReq(\'' + r.id + '\',\'DISETUJUI\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-sm">✓ Setujui</button>';
+      '<button type="button" onclick="decideReq(\'' + escapeHandlerString(r.id) + '\',\'DITOLAK\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-sm">✕ Tolak</button>' +
+      '<button type="button" onclick="decideReq(\'' + escapeHandlerString(r.id) + '\',\'DISETUJUI\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-sm">✓ Setujui</button>';
   }
 
   window.hrDrawer.open({
     title: emp.nama_lengkap || 'Detail Pengajuan',
     subtitle: (r.jenis || 'PENGAJUAN') + ' • ' + formatDateRange(r.tanggal, r.tanggal_selesai),
-    badge: badgeStatus(r.status),
+    badgeHtml: badgeStatus(r.status),
     bodyHtml: bodyHtml,
     footerHtml: footerHtml,
     widthClass: 'max-w-xl'
@@ -1979,24 +1989,24 @@ function renderRequests() {
   list.forEach(function(r) {
     var emp = r.hris_employees || {};
     var aksi = r.status === 'PENDING'
-      ? '<button type="button" onclick="decideReq(\'' + r.id + '\',\'DISETUJUI\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">✓ Setujui</button><button type="button" onclick="decideReq(\'' + r.id + '\',\'DITOLAK\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">✕ Tolak</button>'
+      ? '<button type="button" onclick="decideReq(\'' + escapeHandlerString(r.id) + '\',\'DISETUJUI\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">✓ Setujui</button><button type="button" onclick="decideReq(\'' + escapeHandlerString(r.id) + '\',\'DITOLAK\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700">✕ Tolak</button>'
       : badgeStatus(r.status);
     var buktiUrl = resolveAdminPhotoUrl(r.foto_bukti_url);
     var capBukti = 'Bukti ' + (r.jenis || 'Pengajuan') + ' — ' + (emp.nama_lengkap || '-');
     var bukti = buktiUrl
-      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escJsStr(buktiUrl) + '\', \'' + escJsStr(capBukti) + '\')" class="text-xs font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline">Lihat Foto</button>'
+      ? '<button type="button" onclick="window.hrPreviewPhoto(\'' + escapeHandlerString(buktiUrl) + '\', \'' + escapeHandlerString(capBukti) + '\')" class="text-xs font-semibold text-[#1D5BD6] dark:text-blue-400 hover:underline">Lihat Foto</button>'
       : '<span class="text-slate-300 dark:text-slate-600">—</span>';
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-      '<td class="py-3 px-4"><button type="button" onclick="openRequestDrawer(\'' + r.id + '\')" class="text-left font-semibold text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(emp.nama_lengkap || '-') + '</button></td>' +
+      '<td class="py-3 px-4"><button type="button" onclick="openRequestDrawer(\'' + escapeHandlerString(r.id) + '\')" class="text-left font-semibold text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + escapeHtml(emp.nama_lengkap || '-') + '</button></td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(r.jenis) + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs whitespace-nowrap">' + formatDateRange(r.tanggal, r.tanggal_selesai) + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + (r.jam_koreksi ? r.jam_koreksi.slice(0, 5) : '—') + '</td>' +
-      '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 max-w-xs truncate">' + esc(r.alasan || '—') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs whitespace-nowrap">' + escapeHtml(formatDateRange(r.tanggal, r.tanggal_selesai)) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(r.jam_koreksi ? r.jam_koreksi.slice(0, 5) : '—') + '</td>' +
+      '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 max-w-xs truncate">' + escapeHtml(r.alasan || '—') + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + bukti + '</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap"><div class="inline-flex items-center gap-1.5">' +
-        '<button type="button" onclick="openRequestDrawer(\'' + r.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>' +
+        '<button type="button" onclick="openRequestDrawer(\'' + escapeHandlerString(r.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#1D5BD6] dark:bg-blue-500/15 dark:text-blue-300 border border-blue-200/80 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors">Detail</button>' +
         aksi +
-        '<button type="button" onclick="deleteRequest(\'' + r.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
+        '<button type="button" onclick="deleteRequest(\'' + escapeHandlerString(r.id) + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button>' +
       '</div></td></tr>';
   });
   var emptyReqHtml = (typeof window.hrEmptyStateHtml === 'function')
@@ -2012,6 +2022,7 @@ function renderRequests() {
 }
 
 function decideReq(id, decision) {
+  if (!canAccessCachedRow('req', hrCache.requests, id)) return;
   var isReject = decision === 'DITOLAK';
   hrConfirmAction({
     title: isReject ? 'Tolak Pengajuan' : 'Setujui Pengajuan',
@@ -2020,6 +2031,7 @@ function decideReq(id, decision) {
     danger: isReject
   }, function() {
     var reqObj = hrCache.requests.find(function(x) { return x.id === id; });
+    if (!canAccessRow('req', reqObj) || reqObj.status !== 'PENDING') return;
     var reqTarget = reqObj
       ? (((reqObj.hris_employees && reqObj.hris_employees.nama_lengkap) || 'Karyawan') + ' (' + (reqObj.jenis || 'PENGAJUAN') + ')')
       : id;
@@ -2042,6 +2054,7 @@ function decideReq(id, decision) {
 }
 
 function deleteRequest(id) {
+  if (!canAccessCachedRow('req', hrCache.requests, id)) return;
   hrConfirmAction({
     title: 'Hapus Pengajuan',
     message: 'Hapus permanen data pengajuan ini?',
@@ -2077,7 +2090,7 @@ function renderBpjs() {
     var isAlert = (b.status_jkn === 'BELUM_DAFTAR' || b.status_jkn === 'PERLU_NONAKTIF' || b.status_kpj === 'BELUM_DAFTAR' || b.status_kpj === 'PERLU_NONAKTIF');
     if (isAlert) {
       alertCount++;
-      dashHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors"><td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold">' + esc(emp.nik_ktp || emp.nik_karyawan || '-') + '</td><td class="py-3 px-4 font-medium">' + esc(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + esc(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
+      dashHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors"><td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold">' + escapeHtml(emp.nik_ktp || emp.nik_karyawan || '-') + '</td><td class="py-3 px-4 font-medium">' + escapeHtml(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + escapeHtml(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
     }
     if (locId && emp.location_id !== locId) return;
     if (mode === 'ALERT' && !isAlert) return;
@@ -2091,13 +2104,13 @@ function renderBpjs() {
     }
 
     bodyHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(emp.nama_lengkap || '-') + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + esc(emp.nik_ktp || '-') + '<div class="text-[11px] text-slate-400">KK: ' + esc(emp.no_kk || '-') + '</div></td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(emp.nama_lengkap || '-') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(emp.nik_ktp || '-') + '<div class="text-[11px] text-slate-400">KK: ' + escapeHtml(emp.no_kk || '-') + '</div></td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(emp.status_kerja || '-') + '</td>' +
-      '<td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + esc(b.no_jkn || '-') + (b.faskes_tk1 ? ' • ' + esc(b.faskes_tk1) : '') + '</div></td>' +
-      '<td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + esc(b.no_kpj || '-') + '</div></td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + (b.jumlah_tanggungan || 0) + ' org</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openBpjsModal(\'' + b.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Update</button></td></tr>';
+      '<td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + escapeHtml(b.no_jkn || '-') + (b.faskes_tk1 ? ' • ' + escapeHtml(b.faskes_tk1) : '') + '</div></td>' +
+      '<td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + escapeHtml(b.no_kpj || '-') + '</div></td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(b.jumlah_tanggungan || 0) + ' org</td>' +
+      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openBpjsModal(\'' + escapeHandlerString(b.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Update</button></td></tr>';
   });
   var kBpjsEl = document.getElementById('k-bpjs');
   if (kBpjsEl) kBpjsEl.textContent = alertCount;
@@ -2118,23 +2131,23 @@ function renderBpjs() {
 
 function openBpjsModal(bpjsId) {
   var b = hrCache.bpjs.find(function(x) { return x.id === bpjsId; });
-  if (!b) return;
+  if (!canAccessRow('bpjs', b)) return;
   var emp = b.hris_employees || {};
   var opts = ['BELUM_DAFTAR', 'PROSES_DAFTAR', 'AKTIF', 'PERLU_NONAKTIF', 'NONAKTIF'];
   function mkOpt(cur) { return opts.map(function(o) { return '<option value="' + o + '" ' + (cur === o ? 'selected' : '') + '>' + o + '</option>'; }).join(''); }
   openModal(
-    '<div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Kontrol BPJS — ' + esc(emp.nama_lengkap || '') + '</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
-    '<p class="text-xs text-slate-500 mb-4 font-mono">NIK: <b>' + esc(emp.nik_ktp || '-') + '</b> | KK: <b>' + esc(emp.no_kk || '-') + '</b></p>' +
-    '<form onsubmit="saveBpjsModal(event,\'' + b.id + '\')" class="space-y-4">' +
+    '<div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Kontrol BPJS — ' + escapeHtml(emp.nama_lengkap || '') + '</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
+    '<p class="text-xs text-slate-500 mb-4 font-mono">NIK: <b>' + escapeHtml(emp.nik_ktp || '-') + '</b> | KK: <b>' + escapeHtml(emp.no_kk || '-') + '</b></p>' +
+    '<form onsubmit="saveBpjsModal(event,\'' + escapeHandlerString(b.id) + '\')" class="space-y-4">' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div><label class="' + LBL_CLS + '">Status JKN (Kesehatan)</label><select id="mb-jkn-st" class="' + INP_CLS + '">' + mkOpt(b.status_jkn) + '</select></div>' +
-        '<div><label class="' + LBL_CLS + '">Nomor JKN</label><input id="mb-jkn-no" value="' + esc(b.no_jkn || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Faskes Tk. 1</label><input id="mb-faskes" value="' + esc(b.faskes_tk1 || '') + '" class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Jumlah Tanggungan</label><input type="number" id="mb-tangg" value="' + (b.jumlah_tanggungan || 0) + '" min="0" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nomor JKN</label><input id="mb-jkn-no" value="' + escapeHtml(b.no_jkn || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Faskes Tk. 1</label><input id="mb-faskes" value="' + escapeHtml(b.faskes_tk1 || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Jumlah Tanggungan</label><input type="number" id="mb-tangg" value="' + escapeHtml(b.jumlah_tanggungan || 0) + '" min="0" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Status KPJ (Ketenagakerjaan)</label><select id="mb-kpj-st" class="' + INP_CLS + '">' + mkOpt(b.status_kpj) + '</select></div>' +
-        '<div><label class="' + LBL_CLS + '">Nomor KPJ</label><input id="mb-kpj-no" value="' + esc(b.no_kpj || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nomor KPJ</label><input id="mb-kpj-no" value="' + escapeHtml(b.no_kpj || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
       '</div>' +
-      '<div><label class="' + LBL_CLS + '">Catatan HR</label><input id="mb-cat" value="' + esc(b.catatan_hr || '') + '" class="' + INP_CLS + '" /></div>' +
+      '<div><label class="' + LBL_CLS + '">Catatan HR</label><input id="mb-cat" value="' + escapeHtml(b.catatan_hr || '') + '" class="' + INP_CLS + '" /></div>' +
       '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan BPJS</button></div>' +
     '</form>'
   );
@@ -2142,6 +2155,7 @@ function openBpjsModal(bpjsId) {
 
 function saveBpjsModal(ev, id) {
   ev.preventDefault();
+  if (!canAccessCachedRow('bpjs', hrCache.bpjs, id)) return;
   sb.from('hris_bpjs').update({
     status_jkn: document.getElementById('mb-jkn-st').value,
     no_jkn: document.getElementById('mb-jkn-no').value.trim(),
@@ -2184,11 +2198,11 @@ function buildBankFieldHtml(prefix, currentVal) {
   var selVal = matched || (isOther ? '__LAINNYA__' : '');
   var opts = '<option value="">-- Pilih Bank --</option>' +
     STANDARD_BANKS.map(function(b) {
-      return '<option value="' + esc(b) + '" ' + (selVal === b ? 'selected' : '') + '>' + esc(b) + '</option>';
+      return '<option value="' + escapeHtml(b) + '" ' + (selVal === b ? 'selected' : '') + '>' + escapeHtml(b) + '</option>';
     }).join('') +
     '<option value="__LAINNYA__" ' + (selVal === '__LAINNYA__' ? 'selected' : '') + '>Lainnya</option>';
   return '<select id="' + prefix + '-bank" onchange="onBankSelectChange(\'' + prefix + '\')" class="' + INP_CLS + '">' + opts + '</select>' +
-    '<input id="' + prefix + '-bank-other" value="' + esc(isOther ? raw : '') + '" placeholder="Tulis nama bank..." class="' + INP_CLS + ' mt-1.5 ' + (isOther ? '' : 'hidden') + '" />';
+    '<input id="' + prefix + '-bank-other" value="' + escapeHtml(isOther ? raw : '') + '" placeholder="Tulis nama bank..." class="' + INP_CLS + ' mt-1.5 ' + (isOther ? '' : 'hidden') + '" />';
 }
 
 function onBankSelectChange(prefix) {
@@ -2306,7 +2320,7 @@ function emp360Section(title, inner) {
 }
 
 function emp360Empty(msg) {
-  return '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-xs text-slate-500 dark:text-slate-400">' + esc(msg) + '</div>';
+  return '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-4 text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(msg) + '</div>';
 }
 
 function emp360Load(e) {
@@ -2317,30 +2331,36 @@ function emp360Load(e) {
   var startD = new Date(startY, startM, 1);
   var startStr = startD.getFullYear() + '-' + String(startD.getMonth() + 1).padStart(2, '0') + '-01';
 
-  var pAtt = sb.from('hris_attendance')
+  var pAtt = !window.hrCanAccess('pres') ? null : sb.from('hris_attendance')
     .select('tanggal, status, location_id, hris_locations(nama_lokasi)')
     .eq('company_id', cid).eq('employee_id', e.id).gte('tanggal', startStr).order('tanggal', { ascending: true }).limit(1000)
     .then(function(r) { return r; }, function(err) { return { error: err }; });
-  var pEval = sb.from('os_evaluations')
+  var pEval = !window.hrCanAccess('eval') ? null : sb.from('os_evaluations')
     .select('avg_score, evaluator_type, submitted_at, os_eval_periods(nama_periode)')
     .eq('company_id', cid).eq('employee_id', e.id).order('submitted_at', { ascending: false }).limit(60)
     .then(function(r) { return r; }, function(err) { return { error: err }; });
-  var pInc = sb.from('os_incidents')
-    .select('id, incident_date, category, severity, title')
+  var pInc = !window.hrCanAccess('eval') ? null : sb.from('os_incidents')
+    .select('id, location_id, incident_date, category, severity, title')
     .eq('company_id', cid).eq('employee_id', e.id).order('incident_date', { ascending: false }).limit(8)
     .then(function(r) { return r; }, function(err) { return { error: err }; });
-  var pAud = sb.from('hris_audit_logs')
+  var pAud = !window.hrCanAccess('pres') ? null : sb.from('hris_audit_logs')
     .select('created_at, action, target_label, details')
     .eq('company_id', cid).eq('module', 'KARYAWAN').ilike('target_label', '%' + String(e.nama_lengkap || '').replace(/[%,]/g, '') + '%')
     .order('created_at', { ascending: false }).limit(40)
     .then(function(r) { return r; }, function(err) { return { error: err }; });
 
   Promise.all([pAtt, pEval, pInc, pAud]).then(function(res) {
-    if (emp360State.empId !== e.id) return;
+    if (emp360State.empId !== e.id || cid !== activeCompany.id || !canAccessRow('emp', e)) return;
     var set = function(id, html) { var el = document.getElementById('emp360-pane-' + id); if (el) el.innerHTML = html; };
-    set('hadir', emp360RenderAttendance(res[0]));
-    set('eval', emp360RenderEval(res[1], res[2]));
-    set('jejak', emp360RenderTrail(res[0], res[3], e));
+    if (res[0] && window.hrCanAccess('pres')) {
+      res[0].data = (res[0].data || []).filter(function(a) { return window.hrIsLocationAllowed(a.location_id || e.location_id); });
+      set('hadir', emp360RenderAttendance(res[0]));
+      set('jejak', emp360RenderTrail(res[0], res[3], e));
+    }
+    if (res[2] && window.hrCanAccess('eval')) {
+      res[2].data = (res[2].data || []).filter(function(inc) { return canAccessRow('eval', inc); });
+      set('eval', emp360RenderEval(res[1], res[2]));
+    }
   });
 }
 
@@ -2369,7 +2389,7 @@ function emp360RenderAttendance(r) {
     var h = Math.round((m.hadir / max) * 100);
     return '<div class="flex-1 flex flex-col items-center justify-end gap-1 min-w-0"><span class="text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-300">' + m.hadir + '</span>' +
       '<div class="w-full max-w-[34px] rounded-t-md bg-[#0F2942] dark:bg-[#4A7DB8]" style="height:' + Math.max(h, m.hadir ? 4 : 1) + '%"></div>' +
-      '<span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">' + esc(m.label) + '</span></div>';
+      '<span class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">' + escapeHtml(m.label) + '</span></div>';
   }).join('');
   return emp360Section('Tren Kehadiran 6 Bulan Terakhir',
     '<div class="grid grid-cols-2 gap-2.5 mb-3">' + kpi + '</div>' +
@@ -2406,7 +2426,7 @@ function emp360RenderEval(rEval, rInc) {
       var pos = x.severity === 'POSITIF' || x.category === 'APRESIASI';
       var cls = pos ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
         : (x.severity === 'TINGGI' ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30' : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30');
-      return '<div class="px-3.5 py-2.5"><div class="flex items-center justify-between gap-2"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ' + cls + '">' + esc(String(x.category || '').replace(/_/g, ' ')) + '</span><span class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + esc(x.incident_date ? formatIndoDate(x.incident_date) : '-') + '</span></div><p class="text-xs font-semibold text-[#0F2942] dark:text-slate-100 mt-1">' + esc(x.title || '-') + '</p></div>';
+      return '<div class="px-3.5 py-2.5"><div class="flex items-center justify-between gap-2"><span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ' + cls + '">' + escapeHtml(String(x.category || '').replace(/_/g, ' ')) + '</span><span class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + escapeHtml(x.incident_date ? formatIndoDate(x.incident_date) : '-') + '</span></div><p class="text-xs font-semibold text-[#0F2942] dark:text-slate-100 mt-1">' + escapeHtml(x.title || '-') + '</p></div>';
     }).join('') + '</div>';
   }
   html += '<div class="mt-5">' + emp360Section('Log Insiden Terbaru', inc) + '</div>';
@@ -2440,11 +2460,11 @@ function emp360RenderTrail(rAtt, rAud, e) {
   var body;
   if (!items.length || (attLocs.length <= 1 && items.length === attLocs.length)) {
     body = emp360Empty('Belum ada riwayat mutasi lokasi. Karyawan tercatat konsisten di penempatan saat ini.');
-    if (attLocs.length === 1) body += '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2">Lokasi presensi 6 bulan terakhir: ' + esc(attLocs[0].text.replace('Presensi di ', '')) + '</p>';
+    if (attLocs.length === 1) body += '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-2">Lokasi presensi 6 bulan terakhir: ' + escapeHtml(attLocs[0].text.replace('Presensi di ', '')) + '</p>';
   } else {
     body = '<ol class="relative border-l-2 border-slate-200 dark:border-slate-700 ml-2 space-y-3">' + items.map(function(i) {
       return '<li class="pl-4 relative"><span class="absolute -left-[7px] top-1 w-3 h-3 rounded-full ' + (i.kind === 'AUD' ? 'bg-amber-500' : 'bg-[#0F2942] dark:bg-[#4A7DB8]') + ' border-2 border-white dark:border-slate-900"></span>' +
-        '<p class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + esc(i.date ? formatIndoDate(i.date) : '-') + '</p><p class="text-xs font-semibold text-[#0F2942] dark:text-slate-100">' + esc(i.text) + '</p></li>';
+        '<p class="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">' + escapeHtml(i.date ? formatIndoDate(i.date) : '-') + '</p><p class="text-xs font-semibold text-[#0F2942] dark:text-slate-100">' + escapeHtml(i.text) + '</p></li>';
     }).join('') + '</ol>';
   }
   return emp360Section('Jejak Lokasi / Mutasi', body);
@@ -2453,10 +2473,10 @@ function emp360RenderTrail(rAtt, rAud, e) {
 function openEmployeeDrawer(empId) {
   if (!window.hrDrawer) return;
   var e = hrCache.employees.find(function(x) { return x.id === empId; });
-  if (!e) return;
+  if (!canAccessRow('emp', e)) return;
 
   var locMain = e.hris_locations ? (e.hris_locations.nama_lokasi + (e.hris_locations.kota ? (' (' + e.hris_locations.kota + ')') : '')) : '-';
-  var bpjs = hrCache.bpjs.find(function(b) { return b.employee_id === e.id; }) || null;
+  var bpjs = hrCache.bpjs.find(function(b) { return b.employee_id === e.id && canAccessRow('bpjs', b); });
   var korlapObj = e.korlap_id ? hrCache.employees.find(function(x) { return x.id === e.korlap_id; }) : null;
   var nik = e.nik_ktp || e.nik_karyawan || '-';
   var empPattern = e.work_pattern || '5_HARI';
@@ -2467,7 +2487,7 @@ function openEmployeeDrawer(empId) {
 
   var waNum = formatWaNumber(e.no_hp);
   var phoneHtml = e.no_hp
-    ? '<div class="flex items-center gap-2"><span class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.no_hp) + '</span>' +
+    ? '<div class="flex items-center gap-2"><span class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + escapeHtml(e.no_hp) + '</span>' +
         (waNum.length >= 9 ? '<a href="https://wa.me/' + waNum + '" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:underline">WA ↗</a>' : '') +
       '</div>'
     : '<span class="text-xs text-slate-400">—</span>';
@@ -2476,13 +2496,13 @@ function openEmployeeDrawer(empId) {
     ? '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div class="rounded-xl p-3 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
           '<div class="flex items-center justify-between gap-2 mb-1"><span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">BPJS Kesehatan (JKN)</span>' + badgeStatus(bpjs.status_jkn) + '</div>' +
-          '<p class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(bpjs.no_jkn || 'Belum ada nomor') + '</p>' +
-          (bpjs.faskes_tk1 ? '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Faskes: ' + esc(bpjs.faskes_tk1) + '</p>' : '') +
+          '<p class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + escapeHtml(bpjs.no_jkn || 'Belum ada nomor') + '</p>' +
+          (bpjs.faskes_tk1 ? '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Faskes: ' + escapeHtml(bpjs.faskes_tk1) + '</p>' : '') +
         '</div>' +
         '<div class="rounded-xl p-3 bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
           '<div class="flex items-center justify-between gap-2 mb-1"><span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">BPJS Ketenagakerjaan</span>' + badgeStatus(bpjs.status_kpj) + '</div>' +
-          '<p class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(bpjs.no_kpj || 'Belum ada nomor') + '</p>' +
-          '<p class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">Tanggungan: ' + (bpjs.jumlah_tanggungan || 0) + ' org</p>' +
+          '<p class="font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + escapeHtml(bpjs.no_kpj || 'Belum ada nomor') + '</p>' +
+          '<p class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-0.5">Tanggungan: ' + escapeHtml(bpjs.jumlah_tanggungan || 0) + ' org</p>' +
         '</div>' +
       '</div>'
     : '<div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-3.5 text-xs text-slate-500 dark:text-slate-400">Data kepesertaan BPJS belum tercatat.</div>';
@@ -2495,44 +2515,47 @@ function openEmployeeDrawer(empId) {
 
   var bodyHtml =
     '<div class="flex items-center gap-3.5 p-4 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">' +
-      '<div class="w-12 h-12 rounded-xl bg-[#0F2942] dark:bg-[#1D5BD6] text-white font-extrabold text-base flex items-center justify-center shrink-0">' + getInitials(e.nama_lengkap) + '</div>' +
+      '<div class="w-12 h-12 rounded-xl bg-[#0F2942] dark:bg-[#1D5BD6] text-white font-extrabold text-base flex items-center justify-center shrink-0">' + escapeHtml(getInitials(e.nama_lengkap)) + '</div>' +
       '<div class="min-w-0 flex-1">' +
         '<div class="flex items-center gap-2 flex-wrap">' +
-          '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-200">' + esc(e.kategori || 'OS') + '</span>' +
+          '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-200">' + escapeHtml(e.kategori || 'OS') + '</span>' +
           (e.is_korlap ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-teal-50 text-[#0D9488] dark:bg-teal-500/15 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">KORLAP</span>' : '') +
         '</div>' +
-        '<p class="text-sm font-bold text-[#0F2942] dark:text-white mt-1 truncate">' + esc(e.jabatan || 'Karyawan') + '</p>' +
-        '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + esc(locMain) + multiLocBadge + '</p>' +
+        '<p class="text-sm font-bold text-[#0F2942] dark:text-white mt-1 truncate">' + escapeHtml(e.jabatan || 'Karyawan') + '</p>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(locMain) + multiLocBadge + '</p>' +
       '</div>' +
     '</div>' +
 
     '<div>' +
       '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Identitas &amp; Penempatan</p>' +
       '<div class="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">' +
-        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(nik) + '</span></div>' +
-        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">No. KK</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + esc(e.no_kk || '—') + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">NIK KTP</span><span class="font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(nik) + '</span></div>' +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">No. KK</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + escapeHtml(e.no_kk || '—') + '</span></div>' +
         '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Tanggal Lahir</span><span class="font-mono tabular-nums text-xs text-[#0F2942] dark:text-slate-200">' + (e.tanggal_lahir ? formatIndoDate(e.tanggal_lahir) : '—') + '</span></div>' +
         '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">No. HP / WA</span>' + phoneHtml + '</div>' +
-        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Pola Kerja</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + esc(patternText) + '</span></div>' +
-        (korlapObj ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Korlap Penilai</span><span class="text-xs font-semibold text-[#0D9488] dark:text-teal-300 text-right">' + esc(korlapObj.nama_lengkap) + '</span></div>' : '') +
-        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Bank / Rekening</span><span class="text-xs text-right text-[#0F2942] dark:text-slate-200">' + ((e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + ' • <span class="font-mono tabular-nums">' + esc(e.no_rekening || '-') + '</span>') : '—') + '</span></div>' +
-        (e.alamat ? '<div class="px-4 py-2.5"><span class="block text-xs text-slate-500 dark:text-slate-400 mb-0.5">Alamat</span><span class="text-xs text-[#0F2942] dark:text-slate-200 leading-relaxed">' + esc(e.alamat) + '</span></div>' : '') +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Pola Kerja</span><span class="text-xs font-semibold text-[#0F2942] dark:text-slate-200 text-right">' + escapeHtml(patternText) + '</span></div>' +
+        (korlapObj ? '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Korlap Penilai</span><span class="text-xs font-semibold text-[#0D9488] dark:text-teal-300 text-right">' + escapeHtml(korlapObj.nama_lengkap) + '</span></div>' : '') +
+        '<div class="px-4 py-2.5 flex items-center justify-between gap-3"><span class="text-xs text-slate-500 dark:text-slate-400">Bank / Rekening</span><span class="text-xs text-right text-[#0F2942] dark:text-slate-200">' + ((e.nama_bank || e.no_rekening) ? (escapeHtml(e.nama_bank || '-') + ' • <span class="font-mono tabular-nums">' + escapeHtml(e.no_rekening || '-') + '</span>') : '—') + '</span></div>' +
+        (e.alamat ? '<div class="px-4 py-2.5"><span class="block text-xs text-slate-500 dark:text-slate-400 mb-0.5">Alamat</span><span class="text-xs text-[#0F2942] dark:text-slate-200 leading-relaxed">' + escapeHtml(e.alamat) + '</span></div>' : '') +
       '</div>' +
     '</div>' +
 
-    '<div>' +
+    (window.hrCanAccess('bpjs') ? '<div>' +
       '<p class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Status BPJS Singkat</p>' +
       bpjsHtml +
-    '</div>';
+    '</div>' : '');
 
   var footerHtml =
     '<button type="button" onclick="window.hrDrawer.close()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors">Tutup</button>' +
-    (bpjs && (typeof window.hrCanMenu !== 'function' || window.hrCanMenu('bpjs'))
-      ? '<button type="button" onclick="window.hrDrawer.close(); openBpjsModal(\'' + bpjs.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0D9488] dark:text-teal-300 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors">Update BPJS</button>'
+    (bpjs
+      ? '<button type="button" onclick="window.hrDrawer.close(); openBpjsModal(\'' + escapeHandlerString(bpjs.id) + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-[#0D9488] dark:text-teal-300 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors">Update BPJS</button>'
       : '') +
-    '<button type="button" onclick="window.hrDrawer.close(); openEmpModal(\'' + e.id + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Edit Data</button>';
+    '<button type="button" onclick="window.hrDrawer.close(); openEmpModal(\'' + escapeHandlerString(e.id) + '\')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">Edit Data</button>';
 
   var tabDefs = [['ringkasan', 'Ringkasan'], ['hadir', 'Kehadiran 6 Bln'], ['eval', 'Evaluasi & Insiden'], ['jejak', 'Jejak Lokasi']];
+  tabDefs = tabDefs.filter(function(t) {
+    return t[0] === 'ringkasan' || window.hrCanAccess(t[0] === 'eval' ? 'eval' : 'pres');
+  });
   var tabBar = '<div id="emp360-tabs" class="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60">' +
     tabDefs.map(function(t, i) {
       return '<button type="button" data-emp360-tab="' + t[0] + '" onclick="emp360SwitchTab(\'' + t[0] + '\')" class="px-3 py-1.5 rounded-lg text-xs ' + (i === 0 ? 'font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-white shadow-sm' : 'font-semibold text-slate-600 dark:text-slate-300') + '">' + t[1] + '</button>';
@@ -2547,7 +2570,7 @@ function openEmployeeDrawer(empId) {
   window.hrDrawer.open({
     title: e.nama_lengkap || 'Profil Karyawan',
     subtitle: 'NIK ' + nik,
-    badge: badgeStatus(e.status_kerja),
+    badgeHtml: badgeStatus(e.status_kerja),
     bodyHtml: bodyHtml,
     footerHtml: footerHtml,
     widthClass: 'max-w-xl'
@@ -2585,7 +2608,7 @@ function renderEmployees() {
 
     empVisibleIds.push(e.id);
     var isSel = empSelectedIds.has(e.id);
-    var loc = e.hris_locations ? (esc(e.hris_locations.nama_lokasi) + ' (' + esc(e.hris_locations.kota) + ')') : '-';
+    var loc = e.hris_locations ? (escapeHtml(e.hris_locations.nama_lokasi) + ' (' + escapeHtml(e.hris_locations.kota) + ')') : '-';
     if (hasFeature('people_multi_lokasi')) {
       if (e.allow_all_locations) loc += ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">SEMUA</span>';
       else if (e.extra_location_ids && e.extra_location_ids.length) loc += ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">+' + e.extra_location_ids.length + '</span>';
@@ -2595,22 +2618,22 @@ function renderEmployees() {
     var faceTag = (hasFeature('people_face_rec') && e.face_rec_enabled === false) ? ' <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500 dark:bg-slate-800 whitespace-nowrap">Face OFF</span>' : '';
     var korlapTag = (typeof window.getEmpKorlapBadgeHtml === 'function') ? window.getEmpKorlapBadgeHtml(e) : '';
     var korlapActionBtn = (isAktif && e.is_korlap && typeof window.openKorlapMembersModal === 'function')
-      ? '<button type="button" onclick="window.openKorlapMembersModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30 hover:opacity-90 mr-1.5">Anggota</button>'
+      ? '<button type="button" onclick="window.openKorlapMembersModal(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 text-[#0D9488] dark:bg-teal-500/20 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30 hover:opacity-90 mr-1.5">Anggota</button>'
       : '';
-    var canDeact = (typeof window.hrCanAction !== 'function') || window.hrCanAction('deactivate_emp');
+    var canDeact = window.hrCanAccess('emp', 'deactivate_emp');
     var statusToggleBtn = !canDeact ? '' : (isAktif
-      ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', false)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90 ml-1.5">Nonaktifkan</button>'
-      : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', true)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:opacity-90 ml-1.5">Aktifkan Kembali</button>');
-    var bankInfo = (e.nama_bank || e.no_rekening) ? (esc(e.nama_bank || '-') + '<div class="text-[11px] font-mono tabular-nums text-slate-400">' + esc(e.no_rekening || '-') + '</div>') : '—';
+      ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + escapeHandlerString(e.id) + '\', false)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90 ml-1.5">Nonaktifkan</button>'
+      : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + escapeHandlerString(e.id) + '\', true)" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:opacity-90 ml-1.5">Aktifkan Kembali</button>');
+    var bankInfo = (e.nama_bank || e.no_rekening) ? (escapeHtml(e.nama_bank || '-') + '<div class="text-[11px] font-mono tabular-nums text-slate-400">' + escapeHtml(e.no_rekening || '-') + '</div>') : '—';
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors' + (isSel ? ' bg-blue-50/50 dark:bg-blue-950/20' : '') + '">' +
-      '<td class="py-3 pl-4 pr-2 w-10"><input type="checkbox" class="emp-row-chk rounded border-slate-300 cursor-pointer" value="' + e.id + '" ' + (isSel ? 'checked' : '') + ' onchange="toggleEmpSelect(\'' + e.id + '\', this.checked)" /></td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + esc(e.nik_ktp || e.nik_karyawan) + '</td>' +
-      '<td class="py-3 px-4"><div class="font-semibold"><button type="button" onclick="openEmployeeDrawer(\'' + e.id + '\')" class="text-left text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + esc(e.nama_lengkap) + '</button>' + korlapTag + wpTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500 dark:text-slate-400">' + esc(e.kategori) + (e.jabatan ? ' • ' + esc(e.jabatan) : '') + '</div></td>' +
+      '<td class="py-3 pl-4 pr-2 w-10"><input type="checkbox" class="emp-row-chk rounded border-slate-300 cursor-pointer" value="' + escapeHtml(e.id) + '" ' + (isSel ? 'checked' : '') + ' onchange="toggleEmpSelect(\'' + escapeHandlerString(e.id) + '\', this.checked)" /></td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold text-[#0F2942] dark:text-slate-200">' + escapeHtml(e.nik_ktp || e.nik_karyawan) + '</td>' +
+      '<td class="py-3 px-4"><div class="font-semibold"><button type="button" onclick="openEmployeeDrawer(\'' + escapeHandlerString(e.id) + '\')" class="text-left text-[#0F2942] dark:text-white hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + escapeHtml(e.nama_lengkap) + '</button>' + korlapTag + wpTag + shiftTag + faceTag + '</div><div class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(e.kategori) + (e.jabatan ? ' • ' + escapeHtml(e.jabatan) : '') + '</div></td>' +
       '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + loc + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-400">' + esc(e.no_hp || '—') + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 dark:text-slate-400">' + escapeHtml(e.no_hp || '—') + '</td>' +
       '<td class="py-3 px-4 text-xs">' + bankInfo + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(e.status_kerja) + '</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap">' + korlapActionBtn + '<button type="button" onclick="openEmpModal(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button>' + statusToggleBtn + '</td></tr>';
+      '<td class="py-3 px-4 text-right whitespace-nowrap">' + korlapActionBtn + '<button type="button" onclick="openEmpModal(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Detail / Edit</button>' + statusToggleBtn + '</td></tr>';
   });
   var kEmpEl = document.getElementById('k-emp');
   if (kEmpEl) kEmpEl.textContent = aktif;
@@ -2637,13 +2660,14 @@ function autoPinFromKtp() {
 }
 
 function openAddEmpModal() {
+  if (!window.hrCanAccess('emp')) return;
   var locOpts = '<option value="">-- Pilih Lokasi --</option>' + hrCache.locations.map(function(l) {
-    return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+    return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   var korlaps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && !!e.is_korlap; });
   var korlapOpts = '<option value="">-- Belum Ada / Opsional --</option>' + korlaps.map(function(k) {
     var ln = (k.hris_locations && k.hris_locations.nama_lokasi) ? k.hris_locations.nama_lokasi : '-';
-    return '<option value="' + k.id + '">' + esc(k.nama_lengkap) + ' (' + esc(ln) + ')</option>';
+    return '<option value="' + escapeHtml(k.id) + '">' + escapeHtml(k.nama_lengkap) + ' (' + escapeHtml(ln) + ')</option>';
   }).join('');
 
   openModal(
@@ -2714,6 +2738,7 @@ function openImportCsvModal() {
 
 function addEmployee(e) {
   e.preventDefault();
+  if (!window.hrCanAccess('emp') || !window.hrIsLocationAllowed(document.getElementById('f-loc').value)) return;
   var ktp = document.getElementById('f-ktp').value.replace(/\D/g, '');
   var pin = document.getElementById('f-pin').value.trim() || (ktp.length >= 6 ? ktp.slice(-6) : '123456');
   var wpEl = document.getElementById('f-work-pattern');
@@ -2746,16 +2771,16 @@ function addEmployee(e) {
 
 function openEmpModal(empId) {
   var e = hrCache.employees.find(function(x) { return x.id === empId; });
-  if (!e) return;
+  if (!canAccessRow('emp', e)) return;
   var curPattern = e.work_pattern || '5_HARI';
   var isAktif = e.status_kerja === 'AKTIF';
   var extraArr = e.extra_location_ids || [];
   var locOpts = '<option value="">-- Belum Diatur --</option>' + hrCache.locations.map(function(l) {
-    return '<option value="' + l.id + '" ' + (e.location_id === l.id ? 'selected' : '') + '>' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+    return '<option value="' + escapeHtml(l.id) + '" ' + (e.location_id === l.id ? 'selected' : '') + '>' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   var extraChks = hrCache.locations.map(function(l) {
     var checked = extraArr.indexOf(l.id) !== -1 ? 'checked' : '';
-    return '<label class="flex items-center gap-2 text-xs py-0.5 cursor-pointer"><input type="checkbox" class="me-extra-loc" value="' + l.id + '" ' + checked + ' /> ' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</label>';
+    return '<label class="flex items-center gap-2 text-xs py-0.5 cursor-pointer"><input type="checkbox" class="me-extra-loc" value="' + escapeHtml(l.id) + '" ' + checked + ' /> ' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</label>';
   }).join('');
   var fd = e.face_descriptor;
   if (typeof fd === 'string') { try { fd = JSON.parse(fd); } catch (err) { fd = null; } }
@@ -2765,10 +2790,10 @@ function openEmpModal(empId) {
     '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 space-y-2">' +
       '<label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="me-face-on" ' + (e.face_rec_enabled !== false ? 'checked' : '') + ' /> Aktifkan verifikasi wajah (Matikan jika HP jadul/lemot)</label>' +
       '<div class="flex items-center justify-between text-xs text-slate-500"><span>Data Wajah: <b>' + (faceReady ? 'Sudah terekam' : 'Belum terekam') + '</b></span>' +
-      (faceReady ? '<button type="button" onclick="resetEmpFace(\'' + e.id + '\')" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-medium">↻ Reset Wajah</button>' : '') + '</div></div>'
+      (faceReady ? '<button type="button" onclick="resetEmpFace(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-medium">↻ Reset Wajah</button>' : '') + '</div></div>'
   ) : '';
 
-  var multiLocHtml = hasFeature('people_multi_lokasi') ? (
+  var multiLocHtml = !window.hrGetAllowedLocationIds() && hasFeature('people_multi_lokasi') ? (
     '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 space-y-2">' +
       '<label class="flex items-center gap-2 text-xs font-semibold text-blue-600 dark:text-blue-400 cursor-pointer"><input type="checkbox" id="me-all-loc" ' + (e.allow_all_locations ? 'checked' : '') + ' /> Boleh presensi di SEMUA lokasi (Rolling)</label>' +
       '<div class="max-h-28 overflow-y-auto pt-1">' + (extraChks || '<span class="text-xs text-slate-400">Belum ada lokasi.</span>') + '</div></div>'
@@ -2776,46 +2801,46 @@ function openEmpModal(empId) {
 
   var korlapHtml = (typeof window.getEmpModalKorlapHtml === 'function') ? window.getEmpModalKorlapHtml(e) : '';
 
-  var canDeactModal = (typeof window.hrCanAction !== 'function') || window.hrCanAction('deactivate_emp');
+  var canDeactModal = window.hrCanAccess('emp', 'deactivate_emp');
   var toggleStatusBtn = !canDeactModal ? '' : (isAktif
-    ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', false)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90">Nonaktifkan</button>'
-    : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + e.id + '\', true)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">Aktifkan Kembali</button>');
+    ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + escapeHandlerString(e.id) + '\', false)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90">Nonaktifkan</button>'
+    : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + escapeHandlerString(e.id) + '\', true)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">Aktifkan Kembali</button>');
   var deleteBtnHtml = canDeactModal
-    ? '<button type="button" onclick="deleteEmployee(\'' + e.id + '\')" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hapus baris permanen beserta seluruh riwayat">Hapus Permanen</button>'
+    ? '<button type="button" onclick="deleteEmployee(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hapus baris permanen beserta seluruh riwayat">Hapus Permanen</button>'
     : '';
 
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Biodata &amp; Pengaturan Karyawan</h3><button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
-    '<form onsubmit="saveEmpModal(event,\'' + e.id + '\')" class="space-y-4">' +
+    '<form onsubmit="saveEmpModal(event,\'' + escapeHandlerString(e.id) + '\')" class="space-y-4">' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div>' +
           '<label class="' + LBL_CLS + '">NIK KTP (Login)</label>' +
-          '<input id="me-ktp" value="' + esc(e.nik_ktp || '') + '" oninput="checkNikLengthWarning(\'me-ktp\',\'me-ktp-warn\')" required class="' + INP_CLS + ' font-mono" />' +
+          '<input id="me-ktp" value="' + escapeHtml(e.nik_ktp || '') + '" oninput="checkNikLengthWarning(\'me-ktp\',\'me-ktp-warn\')" required class="' + INP_CLS + ' font-mono" />' +
           '<div id="me-ktp-warn" class="hidden mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300"></div>' +
         '</div>' +
-        '<div><label class="' + LBL_CLS + '">No. KK</label><input id="me-kk" value="' + esc(e.no_kk || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Nama Lengkap</label><input id="me-nama" value="' + esc(e.nama_lengkap || '') + '" required class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">No. HP / WA</label><input id="me-hp" value="' + esc(e.no_hp || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">No. KK</label><input id="me-kk" value="' + escapeHtml(e.no_kk || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nama Lengkap</label><input id="me-nama" value="' + escapeHtml(e.nama_lengkap || '') + '" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">No. HP / WA</label><input id="me-hp" value="' + escapeHtml(e.no_hp || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div><label class="' + LBL_CLS + '">Kategori</label><select id="me-kat" class="' + INP_CLS + '"><option value="OS" ' + (e.kategori === 'OS' ? 'selected' : '') + '>OS</option><option value="INTERNAL" ' + (e.kategori === 'INTERNAL' ? 'selected' : '') + '>INTERNAL</option></select></div>' +
-        '<div><label class="' + LBL_CLS + '">Jabatan</label><input id="me-jab" list="dl-jabatan" value="' + esc(e.jabatan || '') + '" placeholder="Pilih atau ketik jabatan..." class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Jabatan</label><input id="me-jab" list="dl-jabatan" value="' + escapeHtml(e.jabatan || '') + '" placeholder="Pilih atau ketik jabatan..." class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Penempatan Utama</label><select id="me-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">Pola Kerja</label><select id="me-work-pattern" onchange="onEditWorkPatternChange()" class="' + INP_CLS + '"><option value="5_HARI" ' + (curPattern === '5_HARI' ? 'selected' : '') + '>5 Hari Kerja (Senin–Jumat)</option><option value="6_HARI" ' + (curPattern === '6_HARI' ? 'selected' : '') + '>6 Hari Kerja (Senin–Sabtu)</option><option value="SHIFT" ' + (curPattern === 'SHIFT' ? 'selected' : '') + '>Shift / Security (Jadwal Dinamis / 24 Jam)</option></select></div>' +
         '<div id="me-target-shift-wrap" class="' + (curPattern === 'SHIFT' ? '' : 'hidden') + ' sm:col-span-2 p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/40">' +
           '<label class="' + LBL_CLS + '">Target Shift / Bulan (Opsional — khusus Pola Shift)</label>' +
-          '<input type="number" id="me-target-shift" min="1" max="31" value="' + esc(e.target_shift_days || '') + '" placeholder="Kosong = fleksibel (skor mulai 5.00 dikurangi lupa pulang)" class="' + INP_CLS + ' font-mono" />' +
+          '<input type="number" id="me-target-shift" min="1" max="31" value="' + escapeHtml(e.target_shift_days || '') + '" placeholder="Kosong = fleksibel (skor mulai 5.00 dikurangi lupa pulang)" class="' + INP_CLS + ' font-mono" />' +
         '</div>' +
-        '<div><label class="' + LBL_CLS + '">Tanggal Masuk</label><input type="date" id="me-masuk" value="' + esc(e.tanggal_masuk || '') + '" class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Status Kerja</label><select id="me-st" class="' + INP_CLS + '"><option value="AKTIF" ' + (e.status_kerja === 'AKTIF' ? 'selected' : '') + '>AKTIF</option><option value="NONAKTIF" ' + (e.status_kerja === 'NONAKTIF' ? 'selected' : '') + '>NONAKTIF</option><option value="RESIGN" ' + (e.status_kerja === 'RESIGN' ? 'selected' : '') + '>RESIGN</option><option value="HABIS_KONTRAK" ' + (e.status_kerja === 'HABIS_KONTRAK' ? 'selected' : '') + '>HABIS_KONTRAK</option></select></div>' +
+        '<div><label class="' + LBL_CLS + '">Tanggal Masuk</label><input type="date" id="me-masuk" value="' + escapeHtml(e.tanggal_masuk || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Status Kerja</label><select id="me-st" ' + (canDeactModal ? '' : 'disabled') + ' class="' + INP_CLS + '"><option value="AKTIF" ' + (e.status_kerja === 'AKTIF' ? 'selected' : '') + '>AKTIF</option><option value="NONAKTIF" ' + (e.status_kerja === 'NONAKTIF' ? 'selected' : '') + '>NONAKTIF</option><option value="RESIGN" ' + (e.status_kerja === 'RESIGN' ? 'selected' : '') + '>RESIGN</option><option value="HABIS_KONTRAK" ' + (e.status_kerja === 'HABIS_KONTRAK' ? 'selected' : '') + '>HABIS_KONTRAK</option></select></div>' +
         '<div><label class="' + LBL_CLS + '">Nama Bank</label>' + buildBankFieldHtml('me', e.nama_bank || '') + '</div>' +
-        '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="me-rek" value="' + esc(e.no_rekening || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Tanggal Lahir</label><input type="date" id="me-lahir" value="' + esc(e.tanggal_lahir || '') + '" class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="me-alamat" value="' + esc(e.alamat || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="me-rek" value="' + escapeHtml(e.no_rekening || '') + '" class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Tanggal Lahir</label><input type="date" id="me-lahir" value="' + escapeHtml(e.tanggal_lahir || '') + '" class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="me-alamat" value="' + escapeHtml(e.alamat || '') + '" class="' + INP_CLS + '" /></div>' +
       '</div>' +
       '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700"><label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="me-24h" ' + (e.is_shift_24h ? 'checked' : '') + ' /> Shift 24 Jam (Jaga / Security — batas shift aktif 28 jam)</label></div>' +
       korlapHtml + faceHtml + multiLocHtml +
       '<div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<div class="flex flex-wrap items-center gap-2">' +
-          '<button type="button" onclick="resetEmpPin(\'' + e.id + '\',\'' + esc(e.nik_ktp || e.nik_karyawan) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Reset PIN</button>' +
+          '<button type="button" onclick="resetEmpPin(\'' + escapeHandlerString(e.id) + '\',\'' + escapeHandlerString(e.nik_ktp || e.nik_karyawan) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Reset PIN</button>' +
           toggleStatusBtn +
           deleteBtnHtml +
         '</div>' +
@@ -2833,6 +2858,8 @@ function saveEmpModal(ev, id) {
   var isKorlapEl = document.getElementById('me-is-korlap');
   var stBaru = document.getElementById('me-st').value;
   var mainLoc = document.getElementById('me-loc').value || null;
+  if (!canAccessRow('emp', prevEmp) || !window.hrIsLocationAllowed(mainLoc)) return;
+  if (stBaru !== prevEmp.status_kerja && !window.hrCanAction('deactivate_emp')) return;
   var wpEl = document.getElementById('me-work-pattern');
   var wpVal = (wpEl && wpEl.value) ? wpEl.value : '5_HARI';
   var tsEl = document.getElementById('me-target-shift');
@@ -2859,7 +2886,7 @@ function saveEmpModal(ev, id) {
   };
   if (isKorlapEl) payload.is_korlap = isKorlapEl.checked;
   if (hasFeature('people_face_rec')) payload.face_rec_enabled = document.getElementById('me-face-on').checked;
-  if (hasFeature('people_multi_lokasi')) {
+  if (hasFeature('people_multi_lokasi') && !window.hrGetAllowedLocationIds()) {
     var extraIds = [];
     document.querySelectorAll('.me-extra-loc:checked').forEach(function(cb) { if (cb.value && cb.value !== mainLoc) extraIds.push(cb.value); });
     payload.allow_all_locations = document.getElementById('me-all-loc').checked;
@@ -2884,7 +2911,8 @@ function saveEmpModal(ev, id) {
 }
 
 function toggleEmployeeActiveStatus(id, activate) {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('deactivate_emp')) { showToast('Anda tidak memiliki izin mengubah status aktif/nonaktif karyawan.', true); return; }
+  if (!canAccessCachedRow('emp', hrCache.employees, id)) return;
+  if (!window.hrCanAccess('emp', 'deactivate_emp')) { showToast('Anda tidak memiliki izin mengubah status aktif/nonaktif karyawan.', true); return; }
   var e = hrCache.employees.find(function(x) { return x.id === id; });
   var nm = e ? e.nama_lengkap : 'karyawan ini';
   var msg = activate
@@ -2928,11 +2956,11 @@ function openBulkKorlapModal() {
   var korlaps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && !!e.is_korlap; });
   var opts1 = '<option value="">-- Kosongkan / Hapus Semua Korlap --</option>' + korlaps.map(function(k) {
     var ln = (k.hris_locations && k.hris_locations.nama_lokasi) ? k.hris_locations.nama_lokasi : '-';
-    return '<option value="' + k.id + '">' + esc(k.nama_lengkap) + ' (' + esc(ln) + ')</option>';
+    return '<option value="' + escapeHtml(k.id) + '">' + escapeHtml(k.nama_lengkap) + ' (' + escapeHtml(ln) + ')</option>';
   }).join('');
   var opts2 = '<option value="">-- Tidak Ada --</option>' + korlaps.map(function(k) {
     var ln = (k.hris_locations && k.hris_locations.nama_lokasi) ? k.hris_locations.nama_lokasi : '-';
-    return '<option value="' + k.id + '">' + esc(k.nama_lengkap) + ' (' + esc(ln) + ')</option>';
+    return '<option value="' + escapeHtml(k.id) + '">' + escapeHtml(k.nama_lengkap) + ' (' + escapeHtml(ln) + ')</option>';
   }).join('');
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
@@ -3043,7 +3071,7 @@ function openBulkLocationModal() {
   var ids = Array.from(empSelectedIds);
   if (!ids.length) return;
   var opts = '<option value="">-- Pilih Lokasi Tujuan --</option>' + hrCache.locations.map(function(l) {
-    return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>';
+    return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
@@ -3081,9 +3109,9 @@ function applyBulkLocation(ev) {
 }
 
 function bulkDeactivateEmployees() {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('deactivate_emp')) { showToast('Anda tidak memiliki izin menonaktifkan karyawan.', true); return; }
+  if (!window.hrCanAccess('emp', 'deactivate_emp')) { showToast('Anda tidak memiliki izin menonaktifkan karyawan.', true); return; }
   var ids = Array.from(empSelectedIds);
-  if (!ids.length) return;
+  if (!ids.length || !ids.every(function(id) { return canAccessCachedRow('emp', hrCache.employees, id); })) return;
   hrConfirmAction({
     title: 'Nonaktifkan Massal Karyawan',
     message: 'Nonaktifkan ' + ids.length + ' karyawan terpilih?\nData presensi & riwayat evaluasi mereka tetap tersimpan aman (tidak dihapus permanen).',
@@ -3111,6 +3139,7 @@ function bulkDeactivateEmployees() {
 }
 
 function resetEmpFace(id) {
+  if (!canAccessCachedRow('emp', hrCache.employees, id)) return;
   hrConfirmAction({
     title: 'Reset Data Wajah',
     message: 'Hapus data wajah tersimpan agar terekam ulang saat selfie berikutnya?',
@@ -3125,6 +3154,7 @@ function resetEmpFace(id) {
 }
 
 function resetEmpPin(id, nik) {
+  if (!canAccessCachedRow('emp', hrCache.employees, id)) return;
   var clean = String(nik || '').replace(/\D/g, '');
   var newPin = clean.length >= 6 ? clean.slice(-6) : '123456';
   hrConfirmAction({
@@ -3141,7 +3171,8 @@ function resetEmpPin(id, nik) {
 }
 
 function deleteEmployee(id) {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('deactivate_emp')) { showToast('Anda tidak memiliki izin menghapus karyawan.', true); return; }
+  if (!canAccessCachedRow('emp', hrCache.employees, id)) return;
+  if (!window.hrCanAccess('emp', 'deactivate_emp')) { showToast('Anda tidak memiliki izin menghapus karyawan.', true); return; }
   var e = hrCache.employees.find(function(x) { return x.id === id; });
   var nm = e ? e.nama_lengkap : 'karyawan ini';
   hrConfirmAction({
@@ -3207,7 +3238,7 @@ var csvImportState = { rows: [], onlyBad: false, uid: 0, importing: false };
 
 function csvAllowedLocations() {
   return (hrCache.locations || []).filter(function(l) {
-    return typeof window.hrIsLocationAllowed !== 'function' || window.hrIsLocationAllowed(l.id);
+    return window.hrIsLocationAllowed(l.id);
   });
 }
 
@@ -3245,8 +3276,8 @@ function csvValidateAll() {
 
 function csvCellBadges(r, f) {
   var out = '';
-  (r.errs[f] || []).forEach(function(m) { out += '<span class="block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40">' + esc(m) + '</span>'; });
-  if (!(r.errs[f] || []).length) (r.warns[f] || []).forEach(function(m) { out += '<span class="block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200 border border-amber-200 dark:border-amber-500/30">' + esc(m) + '</span>'; });
+  (r.errs[f] || []).forEach(function(m) { out += '<span class="block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200 border border-rose-300 dark:border-rose-500/40">' + escapeHtml(m) + '</span>'; });
+  if (!(r.errs[f] || []).length) (r.warns[f] || []).forEach(function(m) { out += '<span class="block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200 border border-amber-200 dark:border-amber-500/30">' + escapeHtml(m) + '</span>'; });
   return out;
 }
 
@@ -3263,13 +3294,13 @@ function csvSummaryHtml() {
 function csvRowHtml(r) {
   var inp = 'w-full min-w-[110px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]';
   var locOpts = '<option value="">-- Pilih lokasi --</option>' + csvAllowedLocations().map(function(l) {
-    return '<option value="' + l.id + '"' + (r.locId === l.id ? ' selected' : '') + '>' + esc(l.nama_lokasi) + (l.kode_lokasi ? ' (' + esc(l.kode_lokasi) + ')' : '') + '</option>';
+    return '<option value="' + escapeHtml(l.id) + '"' + (r.locId === l.id ? ' selected' : '') + '>' + escapeHtml(l.nama_lokasi) + (l.kode_lokasi ? ' (' + escapeHtml(l.kode_lokasi) + ')' : '') + '</option>';
   }).join('');
-  var u = r.uid;
-  return '<td class="py-2 px-2 align-top font-mono tabular-nums text-[11px] text-slate-500">' + r.line + '</td>' +
-    '<td class="py-2 px-2 align-top"><input value="' + esc(r.nama) + '" oninput="csvEdit(' + u + ',\'nama\',this.value)" class="' + inp + '" /><div data-csv-b="nama">' + csvCellBadges(r, 'nama') + '</div></td>' +
-    '<td class="py-2 px-2 align-top"><input value="' + esc(r.nik) + '" inputmode="numeric" oninput="csvEdit(' + u + ',\'nik\',this.value)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="nik">' + csvCellBadges(r, 'nik') + '</div></td>' +
-    '<td class="py-2 px-2 align-top"><input value="' + esc(r.hp) + '" inputmode="tel" oninput="csvEdit(' + u + ',\'hp\',this.value)" onchange="csvEditCommit(' + u + ',\'hp\',this)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="hp">' + csvCellBadges(r, 'hp') + '</div></td>' +
+  var u = Number(r.uid);
+  return '<td class="py-2 px-2 align-top font-mono tabular-nums text-[11px] text-slate-500">' + escapeHtml(r.line) + '</td>' +
+    '<td class="py-2 px-2 align-top"><input value="' + escapeHtml(r.nama) + '" oninput="csvEdit(' + u + ',\'nama\',this.value)" class="' + inp + '" /><div data-csv-b="nama">' + csvCellBadges(r, 'nama') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><input value="' + escapeHtml(r.nik) + '" inputmode="numeric" oninput="csvEdit(' + u + ',\'nik\',this.value)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="nik">' + csvCellBadges(r, 'nik') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><input value="' + escapeHtml(r.hp) + '" inputmode="tel" oninput="csvEdit(' + u + ',\'hp\',this.value)" onchange="csvEditCommit(' + u + ',\'hp\',this)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="hp">' + csvCellBadges(r, 'hp') + '</div></td>' +
     '<td class="py-2 px-2 align-top"><select onchange="csvEdit(' + u + ',\'locId\',this.value)" class="' + inp + '">' + locOpts + '</select><div data-csv-b="loc">' + csvCellBadges(r, 'loc') + '</div></td>' +
     '<td class="py-2 px-2 align-top text-right"><button type="button" onclick="csvDelRow(' + u + ')" title="Hapus baris" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>';
 }
@@ -3285,7 +3316,7 @@ function csvRenderPreview() {
   if (!rows.length) { box.innerHTML = ''; return; }
   csvValidateAll();
   var shown = rows.filter(function(r) { return !csvImportState.onlyBad || !r.valid; });
-  var body = shown.map(function(r) { return '<tr id="csv-row-' + r.uid + '" class="' + csvRowClass(r) + '">' + csvRowHtml(r) + '</tr>'; }).join('');
+  var body = shown.map(function(r) { return '<tr id="csv-row-' + escapeHtml(r.uid) + '" class="' + csvRowClass(r) + '">' + csvRowHtml(r) + '</tr>'; }).join('');
   if (!shown.length) body = '<tr><td colspan="6" class="py-6 text-center text-xs text-slate-500">Tidak ada baris bermasalah. 🎉</td></tr>';
   var ok = rows.filter(function(r) { return r.valid; }).length;
   box.innerHTML =
@@ -3481,7 +3512,7 @@ function csvCommit() {
 
 // ===== 06 / LOKASI PENEMPATAN =====
 function renderLocations() {
-  var opts = hrCache.locations.map(function(l) { return '<option value="' + l.id + '">' + esc(l.nama_lokasi) + ' (' + esc(l.kota) + ')</option>'; }).join('');
+  var opts = hrCache.locations.map(function(l) { return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>'; }).join('');
   var fLoc = document.getElementById('f-loc');
   if (fLoc) fLoc.innerHTML = '<option value="">-- Pilih Lokasi --</option>' + opts;
   ['filter-pres-loc', 'filter-recap-loc', 'filter-bpjs-loc', 'filter-emp-loc'].forEach(function(id) {
@@ -3495,15 +3526,15 @@ function renderLocations() {
   hrCache.locations.forEach(function(l) {
     var hasCoord = l.latitude != null && l.longitude != null;
     var coordHtml = hasCoord
-      ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(l.latitude + ',' + l.longitude) + '" target="_blank" rel="noopener noreferrer" class="font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300 hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + l.latitude + ', ' + l.longitude + ' ↗</a>'
+      ? '<a href="https://www.google.com/maps?q=' + encodeURIComponent(l.latitude + ',' + l.longitude) + '" target="_blank" rel="noopener noreferrer" class="font-mono tabular-nums text-xs text-slate-600 dark:text-slate-300 hover:text-[#1D5BD6] dark:hover:text-blue-400 hover:underline">' + escapeHtml(l.latitude) + ', ' + escapeHtml(l.longitude) + ' ↗</a>'
       : '<span class="text-slate-400">—</span>';
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + esc(l.kode_lokasi) + '</td>' +
-      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + esc(l.nama_lokasi) + '</td>' +
-      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + esc(l.kota) + '</td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(l.kode_lokasi) + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(l.nama_lokasi) + '</td>' +
+      '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + escapeHtml(l.kota) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + coordHtml + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + l.radius_meter + ' m</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openLocModal(\'' + l.id + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button><button type="button" onclick="deleteLocation(\'' + l.id + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td></tr>';
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(l.radius_meter) + ' m</td>' +
+      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openLocModal(\'' + escapeHandlerString(l.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button><button type="button" onclick="deleteLocation(\'' + escapeHandlerString(l.id) + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td></tr>';
   });
   var emptyLocHtml = (typeof window.hrEmptyStateHtml === 'function')
     ? window.hrEmptyStateHtml({
@@ -3516,6 +3547,7 @@ function renderLocations() {
 }
 
 function openAddLocModal() {
+  if (!window.hrCanAccess('loc') || window.hrGetAllowedLocationIds()) return;
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
       '<div>' +
@@ -3543,6 +3575,7 @@ function openAddLocModal() {
 
 function addLocation(e) {
   e.preventDefault();
+  if (!window.hrCanAccess('loc') || window.hrGetAllowedLocationIds()) return;
   sb.from('hris_locations').insert([{
     company_id: activeCompany.id,
     kode_lokasi: document.getElementById('l-kode').value.trim().toUpperCase(),
@@ -3562,14 +3595,14 @@ function openLocModal(locId) {
   if (!l) return;
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800"><h3 class="text-base font-bold">Edit Lokasi Penempatan</h3><button onclick="closeModal()" class="p-1 text-slate-400">✕</button></div>' +
-    '<form onsubmit="saveLocModal(event,\'' + l.id + '\')" class="space-y-4">' +
+    '<form onsubmit="saveLocModal(event,\'' + escapeHandlerString(l.id) + '\')" class="space-y-4">' +
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-        '<div><label class="' + LBL_CLS + '">Kode Lokasi</label><input id="ml-kode" value="' + esc(l.kode_lokasi || '') + '" required class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Nama Lokasi</label><input id="ml-nama" value="' + esc(l.nama_lokasi || '') + '" required class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Kota</label><input id="ml-kota" value="' + esc(l.kota || '') + '" required class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="ml-rad" type="number" value="' + (l.radius_meter || 100) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="ml-lat" type="number" step="any" value="' + l.latitude + '" required class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="ml-lng" type="number" step="any" value="' + l.longitude + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Kode Lokasi</label><input id="ml-kode" value="' + escapeHtml(l.kode_lokasi || '') + '" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Nama Lokasi</label><input id="ml-nama" value="' + escapeHtml(l.nama_lokasi || '') + '" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Kota</label><input id="ml-kota" value="' + escapeHtml(l.kota || '') + '" required class="' + INP_CLS + '" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="ml-rad" type="number" value="' + escapeHtml(l.radius_meter || 100) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="ml-lat" type="number" step="any" value="' + escapeHtml(l.latitude) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="ml-lng" type="number" step="any" value="' + escapeHtml(l.longitude) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
       '</div>' +
       '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Lokasi</button></div>' +
     '</form>'
@@ -3640,10 +3673,10 @@ function saveSettings(e) {
 }
 
 function exportAttendanceCSV() {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
+  if (!window.hrCanAccess('pres', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var tgl = document.getElementById('filter-date').value, locId = document.getElementById('filter-pres-loc').value;
   var rows = [['Tanggal', 'NIK', 'Nama', 'Lokasi Aktual', 'Masuk', 'Pulang', 'Status', 'Wajah Masuk', 'Wajah Pulang', 'Keterangan', 'Foto Masuk', 'Foto Pulang']];
-  hrCache.attendance.filter(function(a) { var al = a.location_id || (a.hris_employees && a.hris_employees.location_id); return !locId || al === locId; }).forEach(function(a) {
+  hrCache.attendance.filter(function(a) { var al = a.location_id || (a.hris_employees && a.hris_employees.location_id); return canAccessRow('pres', a) && (!locId || al === locId); }).forEach(function(a) {
     var e = a.hris_employees || {}, l = (a.hris_locations && a.hris_locations.nama_lokasi) ? a.hris_locations.nama_lokasi : (e.hris_locations ? e.hris_locations.nama_lokasi : '-');
     rows.push([tgl, e.nik_karyawan, e.nama_lengkap, l, formatTimeWIB(a.jam_masuk), formatTimeWIB(a.jam_pulang), a.status === 'TERLAMBAT' ? 'HADIR' : a.status, a.face_status_masuk || a.face_status || '-', a.face_status_pulang || '-', a.keterangan || '', a.foto_masuk_url, a.foto_pulang_url]);
   });
@@ -3653,28 +3686,28 @@ function exportAttendanceCSV() {
 }
 
 function exportMonthlyCSV() {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
+  if (!window.hrCanAccess('pres', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var ym = document.getElementById('filter-month').value;
   var rows = [['Bulan', 'NIK KTP', 'Nama Karyawan', 'Lokasi Utama', 'Hadir', 'Dinas Luar', 'Izin', 'Cuti', 'Sakit', 'Lupa Pulang', 'Total Masuk']];
-  hrCache.monthlySummary.forEach(function(r) { rows.push([ym, r.nik, r.nama, r.loc, r.hadir, r.dl, r.izin, r.cuti, r.sakit, r.lupa, r.total]); });
+  hrCache.monthlySummary.filter(function(row) { return canAccessRow('pres', row); }).forEach(function(r) { rows.push([ym, r.nik, r.nama, r.loc, r.hadir, r.dl, r.izin, r.cuti, r.sakit, r.lupa, r.total]); });
   downloadCSV('rekap_presensi_' + ym + '.csv', rows);
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('PRESENSI', 'EXPORT_MONTHLY_CSV', 'Periode ' + ym, { rows: rows.length - 1 });
   showToast('Ringkasan CSV diunduh');
 }
 
 function exportBpjsCSV() {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
+  if (!window.hrCanAccess('bpjs', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var rows = [['NIK KTP', 'No KK', 'Nama', 'Status Kerja', 'No JKN', 'Faskes Tk1', 'Status JKN', 'No KPJ', 'Status KPJ', 'Tanggungan', 'Catatan HR']];
-  hrCache.bpjs.forEach(function(b) { var e = b.hris_employees || {}; rows.push([e.nik_ktp, e.no_kk, e.nama_lengkap, e.status_kerja, b.no_jkn, b.faskes_tk1, b.status_jkn, b.no_kpj, b.status_kpj, b.jumlah_tanggungan, b.catatan_hr]); });
+  hrCache.bpjs.filter(function(row) { return canAccessRow('bpjs', row); }).forEach(function(b) { var e = b.hris_employees || {}; rows.push([e.nik_ktp, e.no_kk, e.nama_lengkap, e.status_kerja, b.no_jkn, b.faskes_tk1, b.status_jkn, b.no_kpj, b.status_kpj, b.jumlah_tanggungan, b.catatan_hr]); });
   downloadCSV('kontrol_bpjs_' + getTodayWIB() + '.csv', rows);
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'EXPORT_BPJS_CSV', 'Data BPJS', { rows: rows.length - 1 });
   showToast('CSV BPJS diunduh');
 }
 
 function exportMasterEmpCSV() {
-  if (typeof window.hrCanAction === 'function' && !window.hrCanAction('export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
+  if (!window.hrCanAccess('emp', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var rows = [['NIK KTP', 'No KK', 'Nama Lengkap', 'Tgl Lahir', 'Kategori', 'Jabatan', 'Penempatan Utama', 'Shift 24 Jam', 'No HP', 'Alamat', 'Nama Bank', 'No Rekening', 'Tgl Masuk', 'Status Kerja']];
-  hrCache.employees.forEach(function(e) { var l = e.hris_locations ? e.hris_locations.nama_lokasi : '-'; rows.push([e.nik_ktp, e.no_kk, e.nama_lengkap, e.tanggal_lahir || '', e.kategori, e.jabatan, l, e.is_shift_24h ? 'YA' : 'TIDAK', e.no_hp, e.alamat, e.nama_bank, e.no_rekening, e.tanggal_masuk, e.status_kerja]); });
+  hrCache.employees.filter(function(row) { return canAccessRow('emp', row); }).forEach(function(e) { var l = e.hris_locations ? e.hris_locations.nama_lokasi : '-'; rows.push([e.nik_ktp, e.no_kk, e.nama_lengkap, e.tanggal_lahir || '', e.kategori, e.jabatan, l, e.is_shift_24h ? 'YA' : 'TIDAK', e.no_hp, e.alamat, e.nama_bank, e.no_rekening, e.tanggal_masuk, e.status_kerja]); });
   downloadCSV('master_karyawan_' + getTodayWIB() + '.csv', rows);
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'EXPORT_MASTER_CSV', 'Master Biodata Karyawan', { rows: rows.length - 1 });
   showToast('Biodata CSV diunduh');
@@ -3685,16 +3718,6 @@ function exportMasterEmpCSV() {
 // =============================================================================
 var _monLinksCache = [];
 var _monEditingId = null;
-
-function generateSecureMonitorToken() {
-  var bytes = new Uint8Array(20); // 40 hex chars (dalam rentang 32-48 hex chars)
-  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
-    window.crypto.getRandomValues(bytes);
-  } else {
-    for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return Array.from(bytes).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
-}
 
 function getMonitorBaseUrl() {
   var host = (window.location.hostname || '').toLowerCase();
@@ -3708,23 +3731,26 @@ function buildMonitorPublicUrl(token) {
   return getMonitorBaseUrl() + '/monitor?token=' + encodeURIComponent(token || '');
 }
 
+function canManageMonitoring() {
+  return window.hrCanAccess('pres', 'export_sensitive');
+}
+
 function getScopedMonitorLocations() {
-  var all = Array.isArray(hrCache.allLocations) && hrCache.allLocations.length
-    ? hrCache.allLocations
-    : (hrCache.locations || []);
-  var allowed = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
-  if (allowed && allowed.length) {
-    return all.filter(function(l) { return allowed.indexOf(l.id) !== -1; });
-  }
-  return all;
+  if (!canManageMonitoring()) return [];
+  return hrCache.locations.filter(function(loc) {
+    return loc.company_id === activeCompany.id && window.hrIsLocationAllowed(loc.id);
+  });
 }
 
 function canManageMonitorLink(link) {
-  var allowed = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
-  if (!allowed || !allowed.length) return true;
-  var ids = Array.isArray(link && link.location_ids) ? link.location_ids : [];
-  if (!ids.length) return true;
-  return ids.some(function(id) { return allowed.indexOf(id) !== -1; });
+  if (!canManageMonitoring() || !link || link.company_id !== activeCompany.id) return false;
+  var ids = link.location_ids;
+  var allowed = new Set(getScopedMonitorLocations().map(function(loc) { return loc.id; }));
+  return Array.isArray(ids) && ids.length > 0 && ids.every(function(id) { return allowed.has(id); });
+}
+
+function monitorLinkById(id) {
+  return _monLinksCache.find(function(link) { return link.id === id && canManageMonitorLink(link); });
 }
 
 function notifyMonitorError(msg) {
@@ -3738,10 +3764,11 @@ function notifyMonitorError(msg) {
 
 function openMonitoringLinksModal() {
   try {
-    if (window.HR_ACCESS && window.HR_ACCESS.is_active === false) {
-      notifyMonitorError('Akun Anda tidak aktif.');
+    if (!canManageMonitoring()) {
+      notifyMonitorError('Anda tidak memiliki izin membagikan data presensi.');
       return;
     }
+    _monLinksCache = [];
     _monEditingId = null;
     // Buka modal segera dengan state loading sebelum memanggil query Supabase
     renderMonitoringLinksModalShell();
@@ -3750,7 +3777,7 @@ function openMonitoringLinksModal() {
       var errMsg = 'Perusahaan aktif belum dimuat. Mohon tunggu sebentar atau muat ulang halaman.';
       var el = document.getElementById('mon-link-list');
       if (el) {
-        el.innerHTML = '<div class="p-4 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-xs font-semibold text-amber-800 dark:text-amber-200">' + esc(errMsg) + '</div>';
+        el.innerHTML = '<div class="p-4 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-xs font-semibold text-amber-800 dark:text-amber-200">' + escapeHtml(errMsg) + '</div>';
       }
       notifyMonitorError(errMsg);
       return;
@@ -3794,7 +3821,7 @@ function renderMonitoringLinksModalShell() {
 }
 
 function loadMonitoringLinksList() {
-  if (!activeCompany || !activeCompany.id) return;
+  if (!canManageMonitoring()) return;
   try {
     sb.from('os_monitoring_links')
       .select('*')
@@ -3806,7 +3833,7 @@ function loadMonitoringLinksList() {
           var elErr = document.getElementById('mon-link-list');
           if (elErr) {
             elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
-              'Gagal memuat data: ' + esc(errMsg) +
+              'Gagal memuat data: ' + escapeHtml(errMsg) +
               '<div class="mt-1 font-normal opacity-85">Pastikan migrasi <code>sql/standalone_monitoring_links.sql</code> sudah dijalankan di Supabase.</div>' +
             '</div>';
           }
@@ -3822,7 +3849,7 @@ function loadMonitoringLinksList() {
         var elErr = document.getElementById('mon-link-list');
         if (elErr) {
           elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
-            'Gagal memuat data: ' + esc(errMsg) +
+            'Gagal memuat data: ' + escapeHtml(errMsg) +
           '</div>';
         }
         notifyMonitorError('Gagal memuat Link Monitoring: ' + errMsg);
@@ -3832,7 +3859,7 @@ function loadMonitoringLinksList() {
     var elErr = document.getElementById('mon-link-list');
     if (elErr) {
       elErr.innerHTML = '<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300">' +
-        'Gagal memuat data: ' + esc(errMsg) +
+        'Gagal memuat data: ' + escapeHtml(errMsg) +
       '</div>';
     }
     notifyMonitorError('Gagal memuat Link Monitoring: ' + errMsg);
@@ -3840,6 +3867,7 @@ function loadMonitoringLinksList() {
 }
 
 function renderMonitoringLinksList() {
+  if (!canManageMonitoring()) return;
   var wrap = document.getElementById('mon-link-list');
   if (!wrap) return;
 
@@ -3852,12 +3880,12 @@ function renderMonitoringLinksList() {
     return;
   }
 
-  var allLocs = hrCache.allLocations && hrCache.allLocations.length ? hrCache.allLocations : (hrCache.locations || []);
+  var allLocs = getScopedMonitorLocations();
   var locMap = {};
   allLocs.forEach(function(l) { locMap[l.id] = l.nama_lokasi + (l.kota ? (' (' + l.kota + ')') : ''); });
 
   var nowMs = Date.now();
-  wrap.innerHTML = _monLinksCache.map(function(item) {
+  wrap.innerHTML = _monLinksCache.filter(canManageMonitorLink).map(function(item) {
     var roleLabel = item.role_type === 'pejabat' ? 'Pejabat Lokasi' : 'Korlap';
     var roleCls = item.role_type === 'pejabat'
       ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
@@ -3866,7 +3894,7 @@ function renderMonitoringLinksList() {
     var locIds = Array.isArray(item.location_ids) ? item.location_ids : [];
     var locBadges = locIds.length
       ? locIds.map(function(id) {
-          return '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F7F9FC] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">' + esc(locMap[id] || 'Lokasi') + '</span>';
+          return '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F7F9FC] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">' + escapeHtml(locMap[id] || 'Lokasi') + '</span>';
         }).join('')
       : '<span class="text-[11px] text-rose-600 dark:text-rose-400">Belum ada lokasi dipilih</span>';
 
@@ -3882,14 +3910,14 @@ function renderMonitoringLinksList() {
       '<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">' +
         '<div class="min-w-0">' +
           '<div class="flex items-center gap-2 flex-wrap">' +
-            '<span class="font-bold text-sm text-[#0F2942] dark:text-white">' + esc(item.label) + '</span>' +
-            '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ' + roleCls + '">' + esc(roleLabel) + '</span>' +
+            '<span class="font-bold text-sm text-[#0F2942] dark:text-white">' + escapeHtml(item.label) + '</span>' +
+            '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ' + roleCls + '">' + escapeHtml(roleLabel) + '</span>' +
             (isExpired ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">Kedaluwarsa</span>' : '') +
           '</div>' +
-          '<p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">' + esc(expText) + '</p>' +
+          '<p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">' + escapeHtml(expText) + '</p>' +
         '</div>' +
         '<div class="flex items-center gap-2 shrink-0">' +
-          '<button type="button" onclick="toggleMonitorLinkActive(\'' + esc(item.id) + '\', ' + (!isActive) + ')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ' +
+          '<button type="button" onclick="toggleMonitorLinkActive(\'' + escapeHandlerString(item.id) + '\', ' + (!isActive) + ')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ' +
             (isActive
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
               : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700') + '">' +
@@ -3900,11 +3928,11 @@ function renderMonitoringLinksList() {
       '</div>' +
       '<div class="flex flex-wrap gap-1.5">' + locBadges + '</div>' +
       '<div class="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">' +
-        '<span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[260px] sm:max-w-[320px]" title="' + esc(url) + '">' + esc(url) + '</span>' +
+        '<span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[260px] sm:max-w-[320px]" title="' + escapeHtml(url) + '">' + escapeHtml(url) + '</span>' +
         '<div class="inline-flex items-center gap-1.5 shrink-0">' +
-          '<button type="button" onclick="copyMonitorLinkUrl(\'' + esc(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Salin Link</button>' +
-          '<button type="button" onclick="openMonitorLinkForm(\'' + esc(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Edit</button>' +
-          '<button type="button" onclick="deleteMonitorLink(\'' + esc(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10">Hapus</button>' +
+          '<button type="button" onclick="copyMonitorLinkUrl(\'' + escapeHandlerString(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Salin Link</button>' +
+          '<button type="button" onclick="openMonitorLinkForm(\'' + escapeHandlerString(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Edit</button>' +
+          '<button type="button" onclick="deleteMonitorLink(\'' + escapeHandlerString(item.id) + '\')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10">Hapus</button>' +
         '</div>' +
       '</div>' +
     '</div>';
@@ -3912,13 +3940,13 @@ function renderMonitoringLinksList() {
 }
 
 function openMonitorLinkForm(editId) {
+  if (!canManageMonitoring()) return;
   var wrap = document.getElementById('mon-link-form-wrap');
   if (!wrap) return;
 
+  var existing = editId ? monitorLinkById(editId) : null;
+  if (editId && !existing) return;
   _monEditingId = editId || null;
-  var existing = _monEditingId
-    ? _monLinksCache.find(function(x) { return x.id === _monEditingId; }) || null
-    : null;
 
   var locs = getScopedMonitorLocations();
   var selectedSet = {};
@@ -3933,8 +3961,8 @@ function openMonitorLinkForm(editId) {
     ? locs.map(function(l) {
         var checked = selectedSet[l.id] ? ' checked' : '';
         return '<label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#0F2942] dark:hover:border-slate-500 cursor-pointer text-xs">' +
-          '<input type="checkbox" name="mon-loc-cb" value="' + esc(l.id) + '"' + checked + ' class="w-4 h-4 rounded accent-[#0F2942]" />' +
-          '<span class="font-semibold text-[#0F2942] dark:text-slate-200 truncate">' + esc(l.nama_lokasi) + (l.kota ? (' <span class="font-normal text-slate-500">(' + esc(l.kota) + ')</span>') : '') + '</span>' +
+          '<input type="checkbox" name="mon-loc-cb" value="' + escapeHtml(l.id) + '"' + checked + ' class="w-4 h-4 rounded accent-[#0F2942]" />' +
+          '<span class="font-semibold text-[#0F2942] dark:text-slate-200 truncate">' + escapeHtml(l.nama_lokasi) + (l.kota ? (' <span class="font-normal text-slate-500">(' + escapeHtml(l.kota) + ')</span>') : '') + '</span>' +
         '</label>';
       }).join('')
     : '<p class="text-xs text-rose-600 dark:text-rose-400">Tidak ada lokasi penempatan yang tersedia dalam hak akses Anda.</p>';
@@ -3948,7 +3976,7 @@ function openMonitorLinkForm(editId) {
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div>' +
           '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200 mb-1">Label Link <span class="text-rose-600">*</span></label>' +
-          '<input id="mon-f-label" type="text" required value="' + esc(existing ? existing.label : '') + '" placeholder="Misal: Korlap Wilayah Blitar–Tulungagung" class="w-full h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]" />' +
+          '<input id="mon-f-label" type="text" required value="' + escapeHtml(existing ? existing.label : '') + '" placeholder="Misal: Korlap Wilayah Blitar–Tulungagung" class="w-full h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]" />' +
         '</div>' +
         '<div>' +
           '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200 mb-1">Peran Penerima</label>' +
@@ -3968,7 +3996,7 @@ function openMonitorLinkForm(editId) {
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">' +
         '<div>' +
           '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200 mb-1">Tanggal Kedaluwarsa (Opsional)</label>' +
-          '<input id="mon-f-exp" type="date" value="' + esc(expVal) + '" class="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]" />' +
+          '<input id="mon-f-exp" type="date" value="' + escapeHtml(expVal) + '" class="w-full h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-white focus:outline-none focus:border-[#0F2942]" />' +
           '<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Kosongkan agar link aktif terus.</p>' +
         '</div>' +
         '<div class="flex items-center justify-end gap-2">' +
@@ -3995,7 +4023,7 @@ function toggleAllMonitorLocCheckboxes() {
 
 function saveMonitorLink(ev) {
   ev.preventDefault();
-  if (!activeCompany || !activeCompany.id) return;
+  if (!canManageMonitoring()) return;
 
   var label = String((document.getElementById('mon-f-label') || {}).value || '').trim();
   var roleType = String((document.getElementById('mon-f-role') || {}).value || 'korlap');
@@ -4015,14 +4043,10 @@ function saveMonitorLink(ev) {
     return;
   }
 
-  // Pastikan hanya lokasi yang diizinkan RBAC yang disimpan
-  var allowed = (typeof window.hrGetAllowedLocationIds === 'function') ? window.hrGetAllowedLocationIds() : null;
-  if (allowed && allowed.length) {
-    locIds = locIds.filter(function(id) { return allowed.indexOf(id) !== -1; });
-    if (!locIds.length) {
-      showToast('Lokasi yang dipilih berada di luar hak akses Anda.', true);
-      return;
-    }
+  if ((_monEditingId && !monitorLinkById(_monEditingId)) ||
+      !canManageMonitorLink({ company_id: activeCompany.id, location_ids: locIds })) {
+    notifyMonitorError('Lokasi yang dipilih berada di luar hak akses Anda.');
+    return;
   }
 
   var expiresAt = expDate ? (expDate + 'T23:59:59+07:00') : null;
@@ -4054,24 +4078,23 @@ function saveMonitorLink(ev) {
         notifyMonitorError('Gagal memperbarui link: ' + (err && err.message ? err.message : String(err)));
       });
   } else {
-    var newToken = generateSecureMonitorToken();
+    // PostgreSQL generates the token with gen_random_bytes.
     sb.from('os_monitoring_links')
       .insert([{
         company_id: activeCompany.id,
         label: label,
         role_type: roleType,
         location_ids: locIds,
-        token: newToken,
         is_active: true,
         expires_at: expiresAt
-      }])
+      }]).select('token').single()
       .then(function(res) {
         if (res.error) {
           if (btn) { btn.disabled = false; btn.textContent = 'Buat & Salin Link'; }
           notifyMonitorError('Gagal membuat link: ' + res.error.message);
           return;
         }
-        var url = buildMonitorPublicUrl(newToken);
+        var url = buildMonitorPublicUrl(res.data.token);
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(url).catch(function() {});
         }
@@ -4087,7 +4110,7 @@ function saveMonitorLink(ev) {
 }
 
 function toggleMonitorLinkActive(id, nextActive) {
-  if (!activeCompany || !activeCompany.id || !id) return;
+  if (!monitorLinkById(id)) return;
   try {
     sb.from('os_monitoring_links')
       .update({ is_active: !!nextActive })
@@ -4110,7 +4133,7 @@ function toggleMonitorLinkActive(id, nextActive) {
 }
 
 function copyMonitorLinkUrl(id) {
-  var item = _monLinksCache.find(function(x) { return x.id === id; });
+  var item = monitorLinkById(id);
   if (!item) return;
   var url = buildMonitorPublicUrl(item.token);
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -4125,7 +4148,7 @@ function copyMonitorLinkUrl(id) {
 }
 
 function deleteMonitorLink(id) {
-  var item = _monLinksCache.find(function(x) { return x.id === id; });
+  var item = monitorLinkById(id);
   if (!item || !activeCompany || !activeCompany.id) return;
   hrConfirmAction({
     title: 'Hapus Link Monitoring?',
@@ -4133,6 +4156,7 @@ function deleteMonitorLink(id) {
     confirmText: 'Ya, Hapus',
     danger: true
   }, function() {
+    if (!monitorLinkById(id)) return;
     try {
       sb.from('os_monitoring_links')
         .delete()
