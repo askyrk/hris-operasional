@@ -26,6 +26,7 @@
     loadedCompanyId: null,
     periods: [],
     selectedPeriodId: '',
+    loadedPeriodId: '',
     activeSubTab: 'ringkasan', // ringkasan | korlap | pejabat | insiden | saran | indikator
     activeCriteriaRole: 'korlap_to_os',
     criteria: [],
@@ -90,12 +91,6 @@
     }).join(' • ');
   }
 
-  function normalizeWorkPattern(emp) {
-    var wp = (emp && emp.work_pattern) ? String(emp.work_pattern).toUpperCase() : '5_HARI';
-    if (wp === '5_HARI' || wp === '6_HARI' || wp === 'SHIFT') return wp;
-    return '5_HARI';
-  }
-
   function getPeriodHolidays(period) {
     if (!period || !Array.isArray(period.holidays)) return [];
     return period.holidays.filter(function(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }).slice().sort();
@@ -126,16 +121,11 @@
     (Array.isArray(holidaysArr) ? holidaysArr : []).forEach(function(h) {
       if (h) holMap[String(h).slice(0, 10)] = true;
     });
-    var is5Hari = pattern === '5_HARI';
     var count = 0;
     var cur = startYmd;
     var guard = 0;
     while (cur <= endYmd && guard < 400) {
-      var p = cur.split('-');
-      var dt = new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)));
-      var dow = dt.getUTCDay();
-      var isWorkDay = is5Hari ? (dow >= 1 && dow <= 5) : (dow >= 1 && dow <= 6);
-      if (isWorkDay && !holMap[cur]) count++;
+      if (isWorkday(cur, pattern, holMap)) count++;
       cur = addDaysStr(cur, 1);
       guard++;
     }
@@ -351,14 +341,16 @@
     var empTargetShiftMap = {};
     (hrCache.employees || []).forEach(function(e) {
       emp24[e.id] = !!e.is_shift_24h;
-      empPatternMap[e.id] = normalizeWorkPattern(e);
+      empPatternMap[e.id] = getEmployeeWorkPattern(e);
       var ts = (e.target_shift_days !== null && e.target_shift_days !== undefined && Number(e.target_shift_days) > 0)
         ? Math.round(Number(e.target_shift_days))
         : null;
       empTargetShiftMap[e.id] = ts;
     });
 
-    var holidays = getPeriodHolidays(period);
+    var holidays = getPeriodHolidays(period).concat(
+      window.hrGetCompanyNationalHolidays?.(period.start_date, period.end_date) || []
+    );
     var holMap = {};
     holidays.forEach(function(h) { holMap[h] = true; });
 
@@ -405,12 +397,7 @@
       var st = String(a.status || '').toUpperCase();
 
       // Cek apakah absen jatuh di akhir pekan / tanggal merah (piket / lembur)
-      var isOffDay = false;
-      if (wp !== 'SHIFT' && a.tanggal && /^\d{4}-\d{2}-\d{2}$/.test(a.tanggal)) {
-        var dp = a.tanggal.split('-');
-        var dow = new Date(Date.UTC(parseInt(dp[0], 10), parseInt(dp[1], 10) - 1, parseInt(dp[2], 10))).getUTCDay();
-        isOffDay = (dow === 0) || (wp === '5_HARI' && dow === 6) || !!holMap[a.tanggal];
-      }
+      var isOffDay = wp !== 'SHIFT' && !isWorkday(a.tanggal, wp, holMap);
 
       if (st === 'DINAS_LUAR') {
         m.dl++;
@@ -422,12 +409,12 @@
       } else if (st === 'SAKIT') {
         m.sakit++;
       } else if (st === 'ALPHA' || st === 'ALPA') {
-        if (wp !== 'SHIFT') m.alpaExplicit++;
-      } else {
+        if (!isOffDay && wp !== 'SHIFT') m.alpaExplicit++;
+      } else if (st === 'HADIR' || st === 'TERLAMBAT') {
         m.hadir++;
         if (isOffDay) m.piketLembur++;
         // Pola SHIFT (Security / jadwal dinamis) tidak dihitung keterlambatannya
-        if (st === 'TERLAMBAT' && wp !== 'SHIFT') m.terlambat++;
+        if (st === 'TERLAMBAT' && !isOffDay && wp !== 'SHIFT') m.terlambat++;
       }
       if (isLupaPulang(a, emp24[a.employee_id])) m.lupa++;
     });
@@ -856,7 +843,7 @@
       }
 
       var isKorlap = !!emp.is_korlap;
-      var wp = normalizeWorkPattern(emp);
+      var wp = getEmployeeWorkPattern(emp);
       var isShiftPattern = (wp === 'SHIFT');
       var empTargetShift = (emp.target_shift_days !== null && emp.target_shift_days !== undefined && Number(emp.target_shift_days) > 0)
         ? Math.round(Number(emp.target_shift_days))
@@ -965,10 +952,12 @@
   }
 
   // ===== LOAD DATA DARI SUPABASE =====
+  var evalVersion = 0, detailVersion = 0;
+
   function loadEvalData(silent) {
     if (!activeCompany) return Promise.resolve();
     var cid = activeCompany.id;
-    evalCache.loadedCompanyId = cid;
+    const version = ++evalVersion;
 
     return Promise.all([
       sb.from('os_eval_periods').select('*').eq('company_id', cid).order('start_date', { ascending: false }),
@@ -978,12 +967,14 @@
       sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
       sb.from('os_public_feedback').select('*, hris_locations(nama_lokasi, kode_lokasi, kota)').eq('company_id', cid).order('created_at', { ascending: false })
     ]).then(function(res) {
-      evalCache.periods = (res[0] && res[0].data) || [];
-      evalCache.korlapMembers = (res[1] && res[1].data) || [];
-      var rawInc = (res[2] && res[2].data) || [];
-      evalCache.snapshots = (res[3] && res[3].data) || [];
-      evalCache.criteria = (res[4] && res[4].data) || [];
-      var rawFb = (res[5] && res[5].data) || [];
+      if (version !== evalVersion || activeCompany?.id !== cid) return false;
+      res.forEach(checkedRows);
+      evalCache.periods = res[0].data;
+      evalCache.korlapMembers = res[1].data;
+      var rawInc = res[2].data;
+      evalCache.snapshots = res[3].data;
+      evalCache.criteria = res[4].data;
+      var rawFb = res[5].data;
       if (typeof window.hrGetAllowedLocationIds === 'function' && window.hrGetAllowedLocationIds()) {
         evalCache.incidents = rawInc.filter(function(x) { return window.hrIsLocationAllowed(x.location_id); });
         evalCache.publicFeedback = rawFb.filter(function(x) { return window.hrIsLocationAllowed(x.location_id); });
@@ -994,10 +985,11 @@
 
       var ensureP = Promise.resolve();
       if (evalCache.criteria.length === 0) {
-        ensureP = sb.rpc('os_hr_ensure_default_criteria', { p_company_id: cid }).then(function() {
+        ensureP = sb.rpc('os_hr_ensure_default_criteria', { p_company_id: cid }).then(function(result) {
+          if (result.error) throw result.error;
           return sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true });
         }).then(function(cRes) {
-          evalCache.criteria = (cRes && cRes.data) || [];
+          if (version === evalVersion && activeCompany?.id === cid) evalCache.criteria = checkedRows(cRes);
         });
       }
 
@@ -1009,11 +1001,18 @@
       renderEmpFormKorlapDropdown();
       if (typeof renderEmployees === 'function') renderEmployees();
 
-      return ensureP.then(function() { return loadSelectedPeriodDetails(silent); });
+      return ensureP.then(function() {
+        if (version !== evalVersion || activeCompany?.id !== cid) return false;
+        return loadSelectedPeriodDetails(silent);
+      });
+    }).catch(function() {
+      if (version === evalVersion) showToast('Gagal memuat data evaluasi.', true);
+      return false;
     });
   }
 
   function loadSelectedPeriodDetails(silent) {
+    const version = ++detailVersion;
     if (!activeCompany) return Promise.resolve();
     var period = getSelectedPeriod();
     if (!period) {
@@ -1021,6 +1020,8 @@
       evalCache.adjustments = [];
       evalCache.tokens = [];
       evalCache.periodAttendance = [];
+      evalCache.loadedPeriodId = '';
+      evalCache.loadedCompanyId = activeCompany.id;
       renderEvalPage();
       return Promise.resolve();
     }
@@ -1029,19 +1030,26 @@
     return Promise.all([
       sb.from('os_evaluations').select('*').eq('company_id', cid).eq('period_id', period.id),
       sb.from('os_eval_tokens').select('*').eq('company_id', cid).eq('period_id', period.id).order('created_at', { ascending: false }),
-      sb.from('hris_attendance')
-        .select('employee_id, tanggal, jam_masuk, jam_pulang, status')
-        .eq('company_id', cid)
-        .gte('tanggal', period.start_date)
-        .lte('tanggal', period.end_date),
+      fetchAttendancePages('employee_id, tanggal, jam_masuk, jam_pulang, status',
+        q => q.eq('company_id', cid).gte('tanggal', period.start_date).lte('tanggal', period.end_date)),
       sb.from('os_eval_adjustments').select('*').eq('company_id', cid).eq('period_id', period.id)
     ]).then(function(res) {
-      evalCache.evaluations = (res[0] && res[0].data) || [];
-      evalCache.tokens = (res[1] && res[1].data) || [];
-      evalCache.periodAttendance = (res[2] && res[2].data) || [];
-      evalCache.adjustments = (res[3] && res[3].data) || [];
+      if (version !== detailVersion || activeCompany?.id !== cid || evalCache.selectedPeriodId !== period.id) return false;
+      const [evaluations, tokens, adjustments] = [res[0], res[1], res[3]].map(checkedRows);
+      Object.assign(evalCache, {
+        evaluations, tokens, adjustments, periodAttendance: res[2],
+        loadedCompanyId: cid, loadedPeriodId: period.id
+      });
       renderEvalPage();
       if (!silent) showToast('Data evaluasi diperbarui');
+      return true;
+    }).catch(function() {
+      if (version !== detailVersion || activeCompany?.id !== cid) return false;
+      evalCache.selectedPeriodId = evalCache.loadedPeriodId || '';
+      const select = document.getElementById('eval-period-select');
+      if (select) select.value = evalCache.selectedPeriodId;
+      showToast('Rincian periode gagal dimuat. Silakan muat ulang.', true);
+      return false;
     });
   }
 
@@ -1244,7 +1252,7 @@
         ? ' <span class="inline-block whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-semibold ' + ((r.incSummary.komplain + r.incSummary.sp + r.incSummary.teguran) > 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300') + '">' + r.incSummary.total + ' insiden</span>'
         : '';
 
-      var wp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : normalizeWorkPattern(e);
+      var wp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : getEmployeeWorkPattern(e);
       var hadirDl = (Number(r.attMeta && r.attMeta.hadir) || 0) + (Number(r.attMeta && r.attMeta.dl) || 0);
       var lupaCnt = Number(r.attMeta && r.attMeta.lupa) || 0;
       var piketCnt = Number(r.attMeta && r.attMeta.piketLembur) || 0;
@@ -3405,7 +3413,7 @@
 
     // Metrik kehadiran inti operasional OS (objektif untuk Shift vs 5/6 Hari Kerja)
     var att = r.attMeta || {};
-    var wp = att.workPattern || normalizeWorkPattern(e);
+    var wp = att.workPattern || getEmployeeWorkPattern(e);
     var isShiftPrint = (wp === 'SHIFT');
     var hadirDlCnt = (Number(att.hadir) || 0) + (Number(att.dl) || 0);
     var terlambatCnt = Number(att.terlambat) || 0;
@@ -3620,7 +3628,7 @@
     var trHtml = rows.map(function(r, i) {
       var pred = scorePredicate(r.finalScore);
       var followUp = followUpActionLabel(r.recommendation, r.isPartialOpen, r.finalScore);
-      var rWp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : normalizeWorkPattern(r.emp);
+      var rWp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : getEmployeeWorkPattern(r.emp);
       var rHadir = (Number(r.attMeta && r.attMeta.hadir) || 0) + (Number(r.attMeta && r.attMeta.dl) || 0);
       var rAttLbl = rWp === 'SHIFT' ? ('Shift (' + rHadir + ' hr)') : (rHadir + ' hr');
       return '<tr>' +

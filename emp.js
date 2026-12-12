@@ -518,7 +518,7 @@ function updateEmpButtons() {
   document.getElementById('btn-dl-pulang').classList.toggle('hidden', !active);
 
   var noGps = !currentGPS;
-  ['btn-masuk', 'btn-pulang', 'btn-dl-masuk', 'btn-dl-pulang'].forEach(function(id) { document.getElementById(id).disabled = noGps; });
+  ['btn-masuk', 'btn-pulang', 'btn-dl-masuk', 'btn-dl-pulang'].forEach(function(id) { document.getElementById(id).disabled = noGps || attendanceSubmitting; });
   document.getElementById('sub-masuk').textContent = noGps ? 'Aktifkan GPS di atas terlebih dahulu' : 'Tekan untuk foto selfie & mulai kerja';
   document.getElementById('sub-pulang').textContent = noGps ? 'Aktifkan GPS di atas terlebih dahulu' : 'Tekan untuk foto selfie & selesai kerja';
 }
@@ -690,9 +690,13 @@ function submitEmpRequest(e) {
         sendRpc('');
       });
     } else if (hasGas) {
-      fileToCanvas(fileInp.files[0], function(canvas) {
+      fileToCanvas(fileInp.files[0]).then(function(canvas) {
         var base64 = canvas.toDataURL('image/jpeg', 0.65);
         uploadDrive(webhook, { secret: secret, lokasi: 'IZIN_SAKIT', tipe: 'MASUK', namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis, imageBase64: base64 }, 1, function(err, url) { sendRpc(err ? '' : url); });
+      }).catch(function() {
+        btn.disabled = false;
+        btn.textContent = 'KIRIM PENGAJUAN';
+        showEmpMsg('Foto tidak dapat dibaca. Pilih foto lain.', false);
       });
     } else {
       sendRpc('');
@@ -705,8 +709,8 @@ function startClock() {
   clockStarted = true;
   function tick() {
     var n = new Date();
-    document.getElementById('emp-clock').textContent = n.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    document.getElementById('emp-date').textContent = n.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    document.getElementById('emp-clock').textContent = n.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    document.getElementById('emp-date').textContent = n.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }
   tick(); setInterval(tick, 1000);
 }
@@ -803,48 +807,50 @@ function startPresensi(tipe, isDinasLuar) {
   var inp = document.getElementById('camera-input'); inp.value = ''; inp.click();
 }
 
-function fileToCanvas(file, cb) {
-  var MAX_W = 640, MAX_H = 860;
-  function renderImgToCanvas(img) {
-    var w = img.width || MAX_W;
-    var h = img.height || MAX_H;
-    var scale = Math.min(1, MAX_W / w, MAX_H / h);
-    var c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * scale));
-    c.height = Math.max(1, Math.round(h * scale));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    cb(c);
+async function withEmpTimeout(task, ms) {
+  let timer;
+  try {
+    return await Promise.race([task, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Waktu tunggu habis.')), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
   }
-  function loadViaFileReader() {
-    var r = new FileReader();
-    r.onload = function(e) {
-      var img = new Image();
-      img.onload = function() { renderImgToCanvas(img); };
-      img.src = e.target.result;
-    };
-    r.readAsDataURL(file);
+}
+
+async function fileToCanvas(file) {
+  function decode(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Format foto tidak didukung.'));
+      img.src = src;
+    });
   }
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    var objUrl = null;
-    try {
-      objUrl = URL.createObjectURL(file);
-    } catch (e) {
-      loadViaFileReader();
-      return;
-    }
-    var img = new Image();
-    img.onload = function() {
-      try { URL.revokeObjectURL(objUrl); } catch (e) {}
-      renderImgToCanvas(img);
-    };
-    img.onerror = function() {
-      try { URL.revokeObjectURL(objUrl); } catch (e) {}
-      loadViaFileReader();
-    };
-    img.src = objUrl;
-  } else {
-    loadViaFileReader();
+
+  let url, img;
+  try {
+    url = URL.createObjectURL(file);
+    img = await withEmpTimeout(decode(url), 15000);
+  } catch (err) {
+    // Fallback untuk perangkat yang tidak dapat membuka object URL.
+    const data = await withEmpTimeout(new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reader.onabort = () => reject(new Error('Foto tidak dapat dibaca.'));
+      reader.readAsDataURL(file);
+    }), 15000);
+    img = await withEmpTimeout(decode(data), 15000);
+  } finally {
+    if (url) URL.revokeObjectURL(url);
   }
+
+  const scale = Math.min(1, 640 / img.width, 860 / img.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 function uploadDrive(url, payload, attempt, done) {
@@ -903,125 +909,122 @@ function getVeropsaDeviceId() {
   return devId;
 }
 
-function onPhotoCaptured(e) {
-  var file = e.target.files[0]; if (!file) return;
-  var tipeNow = pendingType;
-  var isDlNow = pendingIsDL;
-  var faceOn = hasFeature('people_face_rec') && empSession.data.employee && empSession.data.employee.face_rec_enabled !== false;
+var attendanceSubmitting = false;
 
-  showOverlay('loading', 'JANGAN TUTUP HALAMAN INI', faceOn ? 'Memverifikasi wajah & mencatat jam presensi...' : 'Mencatat jam presensi Anda...');
-  ['btn-masuk', 'btn-pulang', 'btn-dl-masuk', 'btn-dl-pulang'].forEach(function(id) { document.getElementById(id).disabled = true; });
-
-  fileToCanvas(file, function(canvas) {
-    verifyFaceOnCanvas(canvas).then(function(faceRes) {
-      var actualLoc = currentGPS.matchedLoc || empSession.data.location;
-      var locName = isDlNow ? 'DINAS_LUAR' : (actualLoc ? actualLoc.nama_lokasi : 'Tanpa_Lokasi');
-      var dlText = document.getElementById('dl-ket').value.trim();
-      var wmLoc = isDlNow ? ('DINAS LUAR: ' + dlText) : (actualLoc ? (actualLoc.nama_lokasi + ' (' + actualLoc.kota + ')') : 'GPS Terverifikasi');
-      var ket = isDlNow ? ('[DINAS LUAR] ' + dlText) : '';
-      var deviceId = getVeropsaDeviceId();
-
-      sb.rpc('hris_emp_submit_attendance', {
-        p_nik: empSession.nik, p_pin: empSession.pin, p_tipe: tipeNow,
-        p_lat: currentGPS.lat, p_lng: currentGPS.lng, p_jarak: currentGPS.jarak,
-        p_foto_url: '', p_keterangan: ket,
-        p_location_id: (!isDlNow && currentGPS.matchedLoc) ? currentGPS.matchedLoc.id : null,
-        p_face_status: faceRes.status,
-        p_face_distance: faceRes.distance,
-        p_new_descriptor: faceRes.newDescriptor || null,
-        p_company_slug: tenantContext.slug,
-        p_domain: tenantContext.domain
-      }).then(function(res) {
-        var d = res.data;
-        if (res.error || !d || !d.ok) {
-          hideOverlay();
-          showEmpMsg(d && d.message ? d.message : 'Gagal simpan presensi', false);
-          updateEmpButtons();
-          return;
-        }
-
-        if (faceRes.newDescriptor) empSession.data.employee.face_descriptor = faceRes.newDescriptor;
-        document.getElementById('dl-ket').value = '';
-        var attId = d.attendance_id;
-        // Rekam device_id secara senyap & backward-compatible (tidak memblokir presensi bila migrasi SQL belum dijalankan)
-        if (attId && deviceId) {
-          try {
-            sb.rpc('hris_emp_attach_device', {
-              p_nik: empSession.nik, p_pin: empSession.pin,
-              p_att_id: attId, p_device_id: deviceId,
-              p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
-            }).then(function() {}, function() {});
-          } catch (devErr) {}
-        }
-        var webhook = empSession.data.settings ? empSession.data.settings.drive_webhook_url : '';
-        var secret = empSession.data.settings ? empSession.data.settings.drive_secret : '';
-        var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
-        var provider = (typeof window.hrisGetActiveStorageProvider === 'function')
-          ? window.hrisGetActiveStorageProvider(activeFeatures, empSession.data.settings)
-          : 'google_apps_script';
-        var labelSukses = (isDlNow ? 'Dinas Luar ' : 'Presensi ') + tipeNow;
-
-        function finishFlow(noteSub) {
-          showOverlay('success', 'PRESENSI BERHASIL!', noteSub);
-          showEmpMsg('BERHASIL! ' + labelSukses + ' tercatat.', true);
-          if (tipeNow === 'KELUAR' && typeof window.onKorlapClockOutSuccess === 'function') {
-            window.onKorlapClockOutSuccess();
-          }
-          callEmpLogin(empSession.nik, empSession.pin, true);
-        }
-
-        function attachPhotoUrl(url) {
-          sb.rpc('hris_emp_attach_photo', {
-            p_nik: empSession.nik, p_pin: empSession.pin,
-            p_att_id: attId, p_tipe: tipeNow, p_foto_url: url,
-            p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
-          }).then(function() {
-            finishFlow(labelSukses + ' dan foto bukti sudah tersimpan.');
-          });
-        }
-
-        if (attId && (provider === 'cloudflare_r2' || hasGas)) {
-          showOverlay('loading', 'JANGAN TUTUP HALAMAN INI', 'Jam sudah tercatat! Mengirim foto bukti...');
-          if (hasFeature('people_watermark_foto')) {
-            drawWatermarkOnCanvas(canvas, empSession.data.employee.nama_lengkap, wmLoc, tipeNow);
-          }
-          if (typeof window.hrisUploadPhoto === 'function') {
-            window.hrisUploadPhoto({
-              canvas: canvas,
-              category: 'presensi',
-              companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(tenantContext.slug) : tenantContext.slug,
-              provider: provider,
-              fallbackGas: hasGas ? {
-                webhook: webhook,
-                secret: secret,
-                lokasi: locName,
-                tipe: tipeNow,
-                namaKaryawan: empSession.data.employee.nama_lengkap
-              } : null
-            }).then(function(upRes) {
-              if (upRes && upRes.url) attachPhotoUrl(upRes.url);
-              else finishFlow(labelSukses + ' sudah tersimpan (foto tertunda karena sinyal).');
-            }).catch(function() {
-              finishFlow(labelSukses + ' sudah tersimpan (foto tertunda karena sinyal).');
-            });
-          } else if (hasGas) {
-            var base64 = canvas.toDataURL('image/jpeg', 0.65);
-            uploadDrive(webhook, {
-              secret: secret, lokasi: locName, tipe: tipeNow,
-              namaKaryawan: empSession.data.employee.nama_lengkap, imageBase64: base64
-            }, 1, function(err, url) {
-              if (!err && url) attachPhotoUrl(url);
-              else finishFlow(labelSukses + ' sudah tersimpan (foto tertunda karena sinyal).');
-            });
-          } else {
-            finishFlow(labelSukses + ' sudah tersimpan di sistem.');
-          }
-        } else {
-          finishFlow(labelSukses + ' sudah tersimpan di sistem.');
-        }
-      });
+async function uploadAttendancePhoto(canvas, tipe, location, watermark, provider, webhook) {
+  const namaKaryawan = empSession.data.employee.nama_lengkap;
+  if (hasFeature('people_watermark_foto')) {
+    drawWatermarkOnCanvas(canvas, namaKaryawan, watermark, tipe);
+  }
+  const gas = webhook ? {
+    webhook, secret: empSession.data.settings.drive_secret, lokasi: location, tipe, namaKaryawan
+  } : null;
+  if (typeof window.hrisUploadPhoto === 'function') {
+    const result = await window.hrisUploadPhoto({
+      canvas, category: 'presensi', provider, fallbackGas: gas,
+      companySlug: window.hrisResolveCompanySlug?.(tenantContext.slug) || tenantContext.slug
     });
+    return result?.url;
+  }
+  if (!gas) throw new Error('Pengunggah foto belum tersedia.');
+  return new Promise((resolve, reject) => {
+    uploadDrive(webhook, {
+      secret: gas.secret, lokasi: location, tipe, namaKaryawan, imageBase64: canvas.toDataURL('image/jpeg', 0.65)
+    }, 1, (err, url) => err ? reject(err) : resolve(url));
   });
+}
+
+async function onPhotoCaptured(e) {
+  const file = e.target.files[0];
+  if (!file || attendanceSubmitting) return;
+  const tipe = pendingType, isDL = pendingIsDL;
+  const label = (isDL ? 'Dinas Luar ' : 'Presensi ') + tipe;
+  let saved = false, photoLinked = false, note = '';
+  let failure = 'Foto tidak dapat diproses. Silakan ambil foto kembali.';
+  attendanceSubmitting = true;
+  try {
+    updateEmpButtons();
+    const faceOn = hasFeature('people_face_rec') && empSession.data.employee?.face_rec_enabled !== false;
+    showOverlay('loading', 'JANGAN TUTUP HALAMAN INI', faceOn ? 'Memverifikasi wajah & mencatat jam presensi...' : 'Mencatat jam presensi Anda...');
+    const canvas = await fileToCanvas(file);
+    const face = await verifyFaceOnCanvas(canvas);
+    const gps = currentGPS;
+    if (!gps || (!isDL && !gps.inRadius)) {
+      failure = 'Periksa kembali GPS dan lokasi tugas Anda.';
+      return;
+    }
+    const loc = gps.matchedLoc || empSession.data.location;
+    const dlText = document.getElementById('dl-ket').value.trim();
+    const deviceId = getVeropsaDeviceId();
+    const common = {
+      p_nik: empSession.nik, p_pin: empSession.pin,
+      p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
+    };
+    failure = 'Status presensi belum terkonfirmasi. Periksa riwayat sebelum mencoba lagi.';
+    const res = await withEmpTimeout(sb.rpc('hris_emp_submit_attendance', {
+      ...common, p_tipe: tipe, p_lat: gps.lat, p_lng: gps.lng, p_jarak: gps.jarak,
+      p_foto_url: '', p_keterangan: isDL ? '[DINAS LUAR] ' + dlText : '',
+      p_location_id: !isDL && gps.matchedLoc ? gps.matchedLoc.id : null,
+      p_face_status: face.status, p_face_distance: face.distance, p_new_descriptor: face.newDescriptor || null
+    }), 30000);
+    if (res.error || !res.data?.ok) {
+      failure = res.data?.message || failure;
+      return;
+    }
+
+    saved = true;
+    failure = 'Foto bukti belum berhasil diunggah.';
+    if (face.newDescriptor) empSession.data.employee.face_descriptor = face.newDescriptor;
+    document.getElementById('dl-ket').value = '';
+    const attId = res.data.attendance_id;
+    if (attId && deviceId) {
+      // Pencatatan perangkat bersifat opsional pada skema lama.
+      Promise.resolve().then(() => sb.rpc('hris_emp_attach_device', {
+        ...common, p_att_id: attId, p_device_id: deviceId
+      })).catch(() => {});
+    }
+
+    const settings = empSession.data.settings || {};
+    const provider = window.hrisGetActiveStorageProvider?.(activeFeatures, settings) || 'google_apps_script';
+    const webhook = settings.drive_webhook_url?.includes('script.google.com') ? settings.drive_webhook_url : '';
+    if (provider !== 'cloudflare_r2' && !webhook) return;
+    if (!attId) {
+      note = 'Foto belum ditautkan karena ID presensi tidak tersedia.';
+      return;
+    }
+
+    showOverlay('loading', 'JANGAN TUTUP HALAMAN INI', 'Jam sudah tercatat! Mengirim foto bukti...');
+    const location = isDL ? 'DINAS_LUAR' : (loc?.nama_lokasi || 'Tanpa_Lokasi');
+    const watermark = isDL ? 'DINAS LUAR: ' + dlText : (loc ? loc.nama_lokasi + ' (' + loc.kota + ')' : 'GPS Terverifikasi');
+    const url = await withEmpTimeout(uploadAttendancePhoto(canvas, tipe, location, watermark, provider, webhook), 100000);
+    if (!url) {
+      note = failure;
+      return;
+    }
+    failure = 'Foto sudah diunggah, tetapi belum berhasil ditautkan ke presensi.';
+    const link = await withEmpTimeout(sb.rpc('hris_emp_attach_photo', {
+      ...common, p_att_id: attId, p_tipe: tipe, p_foto_url: url
+    }), 30000);
+    photoLinked = !!link && !link.error && link.data?.ok !== false && link.data !== false;
+    note = photoLinked ? 'Foto bukti sudah tersimpan.' : failure;
+  } catch (err) {
+    if (saved) note = failure;
+  } finally {
+    attendanceSubmitting = false;
+    if (saved) {
+      const message = label + ' tercatat.' + (note ? ' ' + note : '');
+      showOverlay('success', 'PRESENSI TERCATAT', message);
+      showEmpMsg(message, !note || photoLinked);
+    } else {
+      hideOverlay();
+      showEmpMsg(failure, false);
+    }
+    updateEmpButtons();
+    if (saved) {
+      if (tipe === 'KELUAR') window.onKorlapClockOutSuccess?.();
+      callEmpLogin(empSession.nik, empSession.pin, true);
+    }
+  }
 }
 
 function logoutEmp() {

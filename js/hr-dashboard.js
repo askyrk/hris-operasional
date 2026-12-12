@@ -11,7 +11,6 @@
   var LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
   var LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
   var OSM_TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  var STATUS_PRIORITY = { DINAS_LUAR: 6, HADIR: 5, TERLAMBAT: 4, SAKIT: 3, IZIN: 2, CUTI: 2, ALPA: 1, ALPHA: 1 };
 
   var chartJsPromise = null;
   var leafletPromise = null;
@@ -22,9 +21,9 @@
     companyId: null,
     scopeSig: '',
     loadedAt: 0,
-    loading: false,
+    loading: null,
     pendingForceReload: false,
-    pendingRender: false,
+    loadedDate: null,
     trendDays: 7,       // 7 | 14 | 30
     locChartMode: 'attendance', // attendance | eval
     locShowAll: false,
@@ -71,16 +70,10 @@
 
   function getHolidaySet() {
     var set = {};
-    if (typeof window.hrGetNationalHolidays === 'function') {
-      (window.hrGetNationalHolidays() || []).forEach(function(d) { if (d) set[d] = true; });
-    }
+    (window.hrGetCompanyNationalHolidays?.() || []).forEach(function(d) {
+      if (d) set[d] = true;
+    });
     return set;
-  }
-
-  function getDayOfWeekUTC(ymd) {
-    var p = String(ymd || '').split('-');
-    if (p.length !== 3) return 1;
-    return new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10))).getUTCDay();
   }
 
   function formatShortDate(ymd) {
@@ -126,6 +119,7 @@
       s.setAttribute('data-hr-chartjs', '1');
       s.onload = function() { resolve(window.Chart); };
       s.onerror = function() {
+        s.remove();
         chartJsPromise = null;
         reject(new Error('Gagal memuat Chart.js'));
       };
@@ -143,6 +137,7 @@
         lk.rel = 'stylesheet';
         lk.href = LEAFLET_CSS;
         lk.setAttribute('data-hr-leaflet-css', '1');
+        lk.onerror = function() { lk.remove(); };
         document.head.appendChild(lk);
       }
       var existing = document.querySelector('script[data-hr-leaflet-js="1"]');
@@ -157,6 +152,7 @@
       s.setAttribute('data-hr-leaflet-js', '1');
       s.onload = function() { resolve(window.L); };
       s.onerror = function() {
+        s.remove();
         leafletPromise = null;
         reject(new Error('Gagal memuat Leaflet.js'));
       };
@@ -176,26 +172,21 @@
     }
   }
 
-  function loadDashboardData(force, notify) {
+  function loadDashboardData(force, notify, refreshCore) {
     if (typeof activeCompany === 'undefined' || !activeCompany) return Promise.resolve();
     if (!canMenu('dash')) return Promise.resolve();
 
     var cid = activeCompany.id;
     var sig = getScopeSignature();
-    var cacheValid = !force && dashState.companyId === cid && dashState.scopeSig === sig && dashState.loadedAt > 0;
-    if (cacheValid) {
-      renderAllDashboard();
-      return Promise.resolve();
-    }
-
     if (dashState.loading) {
       if (force) dashState.pendingForceReload = true;
-      else dashState.pendingRender = true;
-      return Promise.resolve();
+      return dashState.loading;
     }
-    dashState.loading = true;
-    dashState.pendingForceReload = false;
-    dashState.pendingRender = false;
+    if (!force && dashState.companyId === cid && dashState.scopeSig === sig &&
+        dashState.loadedAt && dashState.loadedDate === getTodayWIB()) {
+      renderAllDashboard();
+      return Promise.resolve(true);
+    }
     setLoadingVisual(true);
 
     var today = getTodayWIB();
@@ -206,23 +197,16 @@
     var allowPres = hasFeat('people_presensi') && canMenu('pres');
     var allowEval = canMenu('eval');
 
-    var pAtt = allowPres
-      ? sb.from('hris_attendance')
-          .select('employee_id, location_id, tanggal, status, jam_masuk, face_status, face_status_masuk, face_status_pulang, device_id')
-          .eq('company_id', cid)
-          .gte('tanggal', startDate)
-          .lte('tanggal', today)
-          .then(function(r) {
-            if (r && r.error) {
-              return sb.from('hris_attendance')
-                .select('employee_id, location_id, tanggal, status, jam_masuk, face_status, face_status_masuk, face_status_pulang')
-                .eq('company_id', cid)
-                .gte('tanggal', startDate)
-                .lte('tanggal', today);
-            }
-            return r;
-          })
-      : Promise.resolve({ data: [] });
+    const pCore = refreshCore ? loadHrData(false, true) : Promise.resolve(true);
+    const columns = 'employee_id, location_id, tanggal, status, jam_masuk, face_status, face_status_masuk, face_status_pulang';
+    const filter = q => q.eq('company_id', cid).gte('tanggal', startDate).lte('tanggal', today);
+    const pAtt = allowPres
+      ? fetchAttendancePages(columns + ', device_id', filter).catch(function(err) {
+          // Hanya skema lama tanpa device_id yang membutuhkan kueri pengganti.
+          if (err.code !== '42703' || !String(err.message).includes('device_id')) throw err;
+          return fetchAttendancePages(columns, filter);
+        })
+      : Promise.resolve([]);
 
     var pFb = allowEval
       ? sb.from('os_public_feedback')
@@ -247,25 +231,19 @@
           .eq('company_id', cid)
       : Promise.resolve({ data: [] });
 
-    return Promise.all([pAtt, pFb, pPeriods, pKorlap]).then(function(res) {
-      var rawAtt = (res[0] && res[0].data) || [];
-      var rawFb = (res[1] && res[1].data) || [];
-      var periods = (res[2] && res[2].data) || [];
-      var korlapMembers = (res[3] && res[3].data) || [];
-
-      dashState.attendanceRows = rawAtt;
-      dashState.publicFeedback = rawFb.filter(function(fb) {
-        return isLocAllowed(fb.location_id);
-      });
-      dashState.periods = periods;
-      dashState.korlapMembers = korlapMembers;
-
-      var openP = periods.find(function(p) { return p.status === 'open'; });
-      var activePeriod = openP || periods[0] || null;
-      dashState.activePeriod = activePeriod;
+    dashState.loading = Promise.all([pAtt, pFb, pPeriods, pKorlap, pCore]).then(async function(res) {
+      if (res[4] === false) return false;
+      const periods = checkedRows(res[2]);
+      const activePeriod = periods.find(p => p.status === 'open') || periods[0] || null;
+      const next = {
+        attendanceRows: res[0],
+        publicFeedback: checkedRows(res[1]).filter(fb => isLocAllowed(fb.location_id)),
+        periods, activePeriod, korlapMembers: checkedRows(res[3]),
+        periodEvals: [], periodTokens: [], periodSnapshots: []
+      };
 
       if (allowEval && activePeriod) {
-        return Promise.all([
+        const evRes = await Promise.all([
           sb.from('os_evaluations')
             .select('employee_id, evaluator_employee_id, evaluator_type, avg_score, is_late')
             .eq('company_id', cid)
@@ -278,44 +256,29 @@
             .select('employee_id, location_id, final_score')
             .eq('company_id', cid)
             .eq('period_id', activePeriod.id)
-        ]).then(function(evRes) {
-          dashState.periodEvals = (evRes[0] && evRes[0].data) || [];
-          dashState.periodTokens = (evRes[1] && evRes[1].data) || [];
-          dashState.periodSnapshots = (evRes[2] && evRes[2].data) || [];
-        });
-      } else {
-        dashState.periodEvals = [];
-        dashState.periodTokens = [];
-        dashState.periodSnapshots = [];
+        ]);
+        next.periodEvals = checkedRows(evRes[0]);
+        next.periodTokens = checkedRows(evRes[1]);
+        next.periodSnapshots = checkedRows(evRes[2]);
       }
-    }).then(function() {
-      dashState.companyId = cid;
-      dashState.scopeSig = sig;
-      dashState.loadedAt = Date.now();
-      dashState.loading = false;
-      setLoadingVisual(false);
+      if (activeCompany?.id !== cid || getScopeSignature() !== sig || dashState.pendingForceReload) return false;
+      Object.assign(dashState, next, { companyId: cid, scopeSig: sig, loadedAt: Date.now(), loadedDate: today });
       renderAllDashboard();
-      if (notify && typeof window.hrToast === 'function') {
-        window.hrToast('Data Dashboard Command Center diperbarui', 'success');
-      }
+      if (notify) window.hrToast?.('Data Dashboard Command Center diperbarui', 'success');
+      return true;
+    }).catch(function(err) {
+      console.error('[hr-dashboard] gagal memuat data:', err);
+      window.hrToast?.('Dashboard gagal diperbarui. Silakan coba lagi.', 'warning');
+      return false;
+    }).finally(function() {
+      dashState.loading = null;
+      setLoadingVisual(false);
       if (dashState.pendingForceReload) {
         dashState.pendingForceReload = false;
-        dashState.pendingRender = false;
-        return loadDashboardData(true, false);
+        return loadDashboardData(true, false, true);
       }
-      if (dashState.pendingRender) {
-        dashState.pendingRender = false;
-        renderAllDashboard();
-      }
-    }).catch(function(err) {
-      dashState.loading = false;
-      setLoadingVisual(false);
-      console.error('[hr-dashboard] gagal memuat data:', err);
-      if (typeof window.hrToast === 'function') {
-        window.hrToast('Sebagian data dashboard gagal dimuat.', 'warning');
-      }
-      renderAllDashboard();
     });
+    return dashState.loading;
   }
 
   // ===========================================================================
@@ -323,10 +286,11 @@
   // ===========================================================================
   function classifyAttendanceStatus(rawStatus, workPattern) {
     var st = String(rawStatus || '').toUpperCase();
+    if (st === 'DINAS_LUAR') return 'DL';
     if (isNonWorkStatus(st)) return 'LEAVE';
     if (st === 'ALPA' || st === 'ALPHA') return 'ALPA';
     if (st === 'TERLAMBAT' && workPattern !== 'SHIFT') return 'LATE';
-    return 'ON_TIME'; // HADIR, DINAS_LUAR, atau TERLAMBAT pada SHIFT
+    return st === 'HADIR' || st === 'TERLAMBAT' ? 'ON_TIME' : 'ALPA';
   }
 
   function computeDashboardMetrics() {
@@ -356,8 +320,8 @@
       if (!d) return;
       if (!byDateEmp[d]) byDateEmp[d] = {};
       var cur = byDateEmp[d][a.employee_id];
-      var prioNew = STATUS_PRIORITY[a.status] || 0;
-      var prioCur = cur ? (STATUS_PRIORITY[cur.status] || 0) : -1;
+      var prioNew = attendancePriority[a.status] || 0;
+      var prioCur = cur ? (attendancePriority[cur.status] || 0) : -1;
       if (!cur || prioNew >= prioCur) {
         byDateEmp[d][a.employee_id] = a;
       }
@@ -365,7 +329,7 @@
 
     function summarizeDate(ymd) {
       var map = byDateEmp[ymd] || {};
-      var onTime = 0, late = 0, leave = 0, alpa = 0;
+      var onTime = 0, late = 0, dl = 0, leave = 0;
       Object.keys(map).forEach(function(eid) {
         var row = map[eid];
         var emp = activeEmpMap[eid];
@@ -373,34 +337,23 @@
         if (cls === 'ON_TIME') onTime++;
         else if (cls === 'LATE') late++;
         else if (cls === 'LEAVE') leave++;
-        else alpa++;
+        else if (cls === 'DL') dl++;
       });
-      var present = onTime + late;
+      var present = onTime + late + dl;
       var accounted = present + leave;
       var missing = Math.max(0, totalActiveEmps - accounted);
       var pct = totalActiveEmps > 0 ? (present / totalActiveEmps) * 100 : 0;
-      return { ymd: ymd, onTime: onTime, late: late, present: present, leave: leave, missing: missing, pct: pct };
+      return { ymd: ymd, onTime: onTime, late: late, dl: dl, present: present, leave: leave, missing: missing, pct: pct };
     }
 
     var todaySum = summarizeDate(today);
 
-    // Cari hari kerja sebelumnya (lewati Minggu & libur nasional; jika Sabtu 0 hadir & Jumat > 0, gunakan Jumat)
+    // Untuk perbandingan lintas lokasi gunakan hari kerja terakhir pola reguler yang aktif.
+    const comparisonPattern = activeEmps.some(e => e.work_pattern === '6_HARI') ? '6_HARI' : '5_HARI';
     var prevWorkDate = addDaysStr(today, -1);
-    for (var step = 1; step <= 7; step++) {
-      var cand = addDaysStr(today, -step);
-      var dow = getDayOfWeekUTC(cand);
-      if (dow === 0 || holidays[cand]) continue;
-      if (dow === 6) {
-        var satSum = summarizeDate(cand);
-        var friDate = addDaysStr(cand, -1);
-        var friSum = summarizeDate(friDate);
-        if (satSum.present === 0 && friSum.present > 0 && !holidays[friDate]) {
-          prevWorkDate = friDate;
-          break;
-        }
-      }
-      prevWorkDate = cand;
-      break;
+    const firstDay = addDaysStr(today, -29);
+    while (prevWorkDate > firstDay && !isWorkday(prevWorkDate, comparisonPattern, holidays)) {
+      prevWorkDate = addDaysStr(prevWorkDate, -1);
     }
     var prevSum = summarizeDate(prevWorkDate);
 
@@ -413,15 +366,10 @@
 
     // Build Month-to-Date Attendance per Location
     var monthStart = today.slice(0, 7) + '-01';
-    var elapsedWorkdays = [];
-    var cursor = monthStart;
-    while (cursor <= today) {
-      var dw = getDayOfWeekUTC(cursor);
-      if (dw !== 0 && !holidays[cursor]) elapsedWorkdays.push(cursor);
-      cursor = addDaysStr(cursor, 1);
-    }
-    var workdaysCount = Math.max(1, elapsedWorkdays.length);
-
+    // Satu penyebut per lokasi, dijumlahkan dari kalender masing-masing karyawan.
+    const daysByPattern = {};
+    const locTargetDays = {};
+    const locPresentDays = {};
     var locEmpCount = {};
     var locNameMap = {};
     allowedLocs.forEach(function(l) {
@@ -430,27 +378,30 @@
     activeEmps.forEach(function(e) {
       if (!e.location_id) return;
       locEmpCount[e.location_id] = (locEmpCount[e.location_id] || 0) + 1;
-      if (!locNameMap[e.location_id] && e.hris_locations && e.hris_locations.nama_lokasi) {
-        locNameMap[e.location_id] = e.hris_locations.nama_lokasi;
+      if (!locNameMap[e.location_id] && e.hris_locations) locNameMap[e.location_id] = e.hris_locations.nama_lokasi;
+      const pattern = getEmployeeWorkPattern(e);
+      if (!daysByPattern[pattern]) {
+        const dates = [];
+        for (let date = monthStart; date <= today; date = addDaysStr(date, 1)) {
+          if (isWorkday(date, pattern, holidays)) dates.push(date);
+        }
+        daysByPattern[pattern] = dates;
       }
-    });
-
-    var locPresentDays = {};
-    elapsedWorkdays.forEach(function(dStr) {
-      var map = byDateEmp[dStr] || {};
-      Object.keys(map).forEach(function(eid) {
-        var emp = activeEmpMap[eid];
-        if (!emp || !emp.location_id) return;
-        var cls = classifyAttendanceStatus(map[eid].status, emp.work_pattern);
-        if (cls === 'ON_TIME' || cls === 'LATE') {
-          locPresentDays[emp.location_id] = (locPresentDays[emp.location_id] || 0) + 1;
+      const days = daysByPattern[pattern];
+      locTargetDays[e.location_id] = (locTargetDays[e.location_id] || 0) + days.length;
+      days.forEach(function(date) {
+        const row = byDateEmp[date]?.[e.id];
+        if (!row) return;
+        const cls = classifyAttendanceStatus(row.status, pattern);
+        if (cls === 'ON_TIME' || cls === 'DL' || cls === 'LATE') {
+          locPresentDays[e.location_id] = (locPresentDays[e.location_id] || 0) + 1;
         }
       });
     });
 
     var locAttendanceList = Object.keys(locEmpCount).map(function(lid) {
       var empCnt = locEmpCount[lid];
-      var denom = empCnt * workdaysCount;
+      var denom = locTargetDays[lid];
       var presentTotal = locPresentDays[lid] || 0;
       var pct = denom > 0 ? Math.min(100, (presentTotal / denom) * 100) : 0;
       return {
@@ -490,7 +441,7 @@
           leave++;
         } else if (cls === 'LATE') {
           late++;
-        } else if (rawSt === 'DINAS_LUAR') {
+        } else if (cls === 'DL') {
           dinasLuar++;
         } else {
           onTime++;
@@ -582,17 +533,15 @@
       });
 
     // Pola Terlambat >= 3 hari kerja berturut-turut
-    var recentWorkdays = [];
-    for (var wdStep = 0; wdStep < 21 && recentWorkdays.length < 14; wdStep++) {
-      var wdDate = addDaysStr(today, -wdStep);
-      var wdDow = getDayOfWeekUTC(wdDate);
-      if (wdDow === 0 || holidays[wdDate]) continue;
-      recentWorkdays.push(wdDate);
-    }
-
+    const recentByPattern = {};
     var lateStreaks = [];
     activeEmps.forEach(function(emp) {
-      if (emp.work_pattern === 'SHIFT') return;
+      const pattern = getEmployeeWorkPattern(emp);
+      if (pattern === 'SHIFT') return;
+      if (!recentByPattern[pattern]) {
+        recentByPattern[pattern] = trend30.map(d => d.ymd).reverse().filter(d => isWorkday(d, pattern, holidays));
+      }
+      const recentWorkdays = recentByPattern[pattern];
       var streak = 0;
       var streakDates = [];
       for (var k = 0; k < recentWorkdays.length; k++) {
@@ -603,7 +552,7 @@
           if (k === 0 && dYmd === today) continue;
           break;
         }
-        var cls = classifyAttendanceStatus(r.status, emp.work_pattern);
+        var cls = classifyAttendanceStatus(r.status, pattern);
         if (cls === 'LATE') {
           streak++;
           streakDates.push(dYmd);
@@ -656,7 +605,6 @@
       locAttendanceList: locAttendanceList,
       geoLocations: geoLocations,
       anomalies: anomalies,
-      workdaysCount: workdaysCount,
       pendingRequests: pendingRequests,
       newFeedbacks: newFeedbacks,
       evalInfo: evalInfo
@@ -766,6 +714,7 @@
 
     if (isDashboardVisible()) {
       ensureChartJs().then(function() {
+        if (dashState.computed !== m || !isDashboardVisible()) return;
         renderTrendChart(m);
         renderCompositionChart(m);
         renderLocationChart(m);
@@ -775,6 +724,7 @@
 
       if ((hasFeat('people_presensi') && canMenu('pres')) || canMenu('loc')) {
         ensureLeaflet().then(function() {
+          if (dashState.computed !== m || !isDashboardVisible()) return;
           renderGeoMap(m);
         }).catch(function(err) {
           console.warn('[hr-dashboard] Leaflet fallback:', err);
@@ -1241,6 +1191,7 @@
       tooltipBg: dark ? '#0F172A' : '#0F2942',
       tooltipBorder: dark ? '#334155' : '#1E3A5F',
       onTime: dark ? '#14B8A6' : '#0D9488',
+      dl: dark ? '#A78BFA' : '#6D28D9',
       late: dark ? '#F59E0B' : '#D97706',
       leave: dark ? '#3B82F6' : '#1D5BD6',
       missing: dark ? '#475569' : '#CBD5E1',
@@ -1259,7 +1210,7 @@
     var labels = slice.map(function(s) { return formatShortDate(s.ymd); });
     var onTimeData = slice.map(function(s) { return s.onTime; });
     var lateData = slice.map(function(s) { return s.late; });
-    var maxDaily = slice.reduce(function(mx, s) { return Math.max(mx, (s.onTime || 0) + (s.late || 0)); }, 0);
+    var maxDaily = slice.reduce(function(mx, s) { return Math.max(mx, s.present); }, 0);
     var c = getChartColors();
 
     // Update pill buttons UI (Dark Navy primer)
@@ -1297,6 +1248,12 @@
             data: onTimeData,
             backgroundColor: c.onTime,
             borderRadius: { topLeft: 0, topRight: 0, bottomLeft: 3, bottomRight: 3 },
+            maxBarThickness: days === 7 ? 32 : (days === 14 ? 20 : 12)
+          },
+          {
+            label: 'Dinas Luar',
+            data: slice.map(s => s.dl),
+            backgroundColor: c.dl,
             maxBarThickness: days === 7 ? 32 : (days === 14 ? 20 : 12)
           },
           {
@@ -1382,6 +1339,7 @@
     if (legendEl) {
       var items = [
         { label: 'Tepat Waktu', val: s.onTime, dot: 'bg-[#0D9488] dark:bg-teal-400' },
+        { label: 'Dinas Luar', val: s.dl, dot: 'bg-violet-700 dark:bg-violet-400' },
         { label: 'Terlambat', val: s.late, dot: 'bg-amber-600 dark:bg-amber-400' },
         { label: 'Izin/Sakit/Cuti', val: s.leave, dot: 'bg-[#1D5BD6] dark:bg-blue-400' },
         { label: 'Belum Absen', val: s.missing, dot: 'bg-slate-300 dark:bg-slate-600' }
@@ -1403,14 +1361,14 @@
       dashCharts.comp = null;
     }
 
-    var values = total > 0 ? [s.onTime, s.late, s.leave, s.missing] : [0, 0, 0, 1];
+    var values = total > 0 ? [s.onTime, s.dl, s.late, s.leave, s.missing] : [0, 0, 0, 0, 1];
     dashCharts.comp = new window.Chart(canvas.getContext('2d'), {
       type: 'doughnut',
       data: {
-        labels: ['Tepat Waktu', 'Terlambat', 'Izin/Sakit/Cuti', 'Belum Absen'],
+        labels: ['Tepat Waktu', 'Dinas Luar', 'Terlambat', 'Izin/Sakit/Cuti', 'Belum Absen'],
         datasets: [{
           data: values,
-          backgroundColor: [c.onTime, c.late, c.leave, c.missing],
+          backgroundColor: [c.onTime, c.dl, c.late, c.leave, c.missing],
           borderColor: c.dark ? '#0F172A' : '#FFFFFF',
           borderWidth: 2,
           hoverOffset: 4
@@ -1496,7 +1454,7 @@
           ? ('Rata-rata skor periode: ' + m.evalInfo.period.nama_periode + ' (skala 1–5)' + countInfo)
           : 'Belum ada data skor evaluasi pada periode aktif.';
       } else {
-        subEl.textContent = 'Persentase kehadiran bulan berjalan (' + m.workdaysCount + ' hari kerja)' + countInfo;
+        subEl.textContent = 'Persentase kehadiran bulan berjalan per pola kerja' + countInfo;
       }
     }
 
@@ -1938,14 +1896,7 @@
   window.hrDashTvIsActive = function() { return tvState.active; };
 
   window.hrDashRefresh = function(notify) {
-    var pCore = (typeof loadHrData === 'function') ? loadHrData(false) : Promise.resolve();
-    var pDash = loadDashboardData(true, false);
-    return Promise.all([pCore, pDash]).then(function() {
-      renderAllDashboard();
-      if (notify !== false && typeof window.hrToast === 'function') {
-        window.hrToast('Data Dashboard Command Center diperbarui', 'success');
-      }
-    });
+    return loadDashboardData(true, notify !== false, true);
   };
 
   window.hrDashOnDataLoaded = function(force) {

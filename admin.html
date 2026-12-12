@@ -449,7 +449,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                   <div>
                     <h3 class="text-sm font-extrabold text-[#0F2942] dark:text-white">Tren Kehadiran Harian</h3>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Perbandingan personel hadir tepat waktu vs terlambat</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Kehadiran tepat waktu, dinas luar, dan terlambat</p>
                   </div>
                   <div class="inline-flex items-center p-1 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
                     <button id="dash-trend-pill-7" type="button" onclick="window.hrDashSetTrendRange(7)" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0F2942] dark:bg-slate-700 text-white transition-colors">7 Hari</button>
@@ -630,13 +630,13 @@
                 <span>Link Monitoring Live</span>
               </button>
               <div id="pres-head-actions-harian" class="flex items-center gap-2.5 flex-wrap">
-                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" onclick="exportAttendanceCSV()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV</button>
+                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" data-pres-export="daily" disabled onclick="exportAttendanceCSV()" class="disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Export CSV</button>
                 <button onclick="openManualAttModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">+ Input Manual</button>
               </div>
               <div id="pres-head-actions-bulanan" class="hidden flex items-center gap-2.5 flex-wrap">
-                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" onclick="exportMonthlyCSV()" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Ringkasan CSV</button>
-                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" onclick="exportMonthlyMatrixXLSX()" class="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">⬇ Export Matriks Excel (.xlsx)</button>
-                <button onclick="openPrintMatrixModal()" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">🖨 Cetak Matriks (PDF / Kertas)</button>
+                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" data-pres-export="monthly" disabled onclick="exportMonthlyCSV()" class="disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 rounded-xl text-sm font-semibold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">⬇ Ringkasan CSV</button>
+                <button data-rbac-menu="pres" data-rbac-action="export_sensitive" data-pres-export="monthly" disabled onclick="exportMonthlyMatrixXLSX()" class="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm">⬇ Export Matriks Excel (.xlsx)</button>
+                <button data-pres-export="monthly" disabled onclick="openPrintMatrixModal()" class="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors shadow-sm">🖨 Cetak Matriks (PDF / Kertas)</button>
               </div>
             </div>
           </div>
@@ -766,8 +766,8 @@
               </div>
               <div class="hr-table-scroll">
                 <table class="hr-table-sticky w-full text-left border-collapse text-sm">
-                  <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama Karyawan</th><th class="py-3.5 px-4">Lokasi Utama</th><th class="py-3.5 px-4 text-right">Hadir</th><th class="py-3.5 px-4 text-right">Dinas Luar</th><th class="py-3.5 px-4 text-right">Izin</th><th class="py-3.5 px-4 text-right">Cuti</th><th class="py-3.5 px-4 text-right">Sakit</th><th class="py-3.5 px-4 text-right">Lupa Pulang</th><th class="py-3.5 px-4 text-right">Total Masuk</th></tr></thead>
-                  <tbody id="recap-body" class="divide-y divide-slate-100 dark:divide-slate-800"><tr><td colspan="10" class="py-6 px-4 text-slate-500">Pilih bulan untuk melihat rekap.</td></tr></tbody>
+                  <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama Karyawan</th><th class="py-3.5 px-4">Lokasi Utama</th><th class="py-3.5 px-4 text-right">Hadir</th><th class="py-3.5 px-4 text-right">Dinas Luar</th><th class="py-3.5 px-4 text-right">Izin</th><th class="py-3.5 px-4 text-right">Cuti</th><th class="py-3.5 px-4 text-right">Sakit</th><th class="py-3.5 px-4 text-right">Alpa</th><th class="py-3.5 px-4 text-right">Lupa Pulang</th><th class="py-3.5 px-4 text-right">Total Masuk</th></tr></thead>
+                  <tbody id="recap-body" class="divide-y divide-slate-100 dark:divide-slate-800"><tr><td colspan="11" class="py-6 px-4 text-slate-500">Pilih bulan untuk melihat rekap.</td></tr></tbody>
                 </table>
               </div>
             </div>
