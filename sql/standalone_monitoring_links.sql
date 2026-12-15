@@ -237,10 +237,11 @@ BEGIN
         e.nama_lengkap,
         coalesce(nullif(trim(e.jabatan), ''), 'Tenaga OS') AS jabatan,
         coalesce(l.nama_lokasi, '-') AS location_name,
-        att.status AS att_status,
+        att.att_status,
         att.jam_masuk,
         att.jam_pulang,
-        att.keterangan AS att_ket,
+        att.session_count,
+        att.att_ket,
         req.jenis AS req_jenis,
         req.alasan AS req_alasan
       FROM public.hris_employees e
@@ -248,14 +249,18 @@ BEGIN
         ON l.id = e.location_id
        AND l.company_id = e.company_id
       LEFT JOIN LATERAL (
-        SELECT a.status, a.jam_masuk, a.jam_pulang, a.keterangan
+        -- Jam mencakup semua sesi. Status dan catatan mengikuti satu rekaman terbaru.
+        SELECT
+          min(a.jam_masuk) AS jam_masuk,
+          max(a.jam_pulang) AS jam_pulang,
+          count(*) AS session_count,
+          (array_agg(a.status ORDER BY a.created_at DESC NULLS LAST, a.id DESC))[1] AS att_status,
+          (array_agg(a.keterangan ORDER BY a.created_at DESC NULLS LAST, a.id DESC))[1] AS att_ket
         FROM public.hris_attendance a
         WHERE a.company_id = v_link.company_id
           AND (a.location_id IS NULL OR a.location_id = ANY(v_target_loc_ids))
           AND a.employee_id = e.id
           AND a.tanggal = v_date_from
-        ORDER BY a.created_at DESC NULLS LAST
-        LIMIT 1
       ) att ON true
       LEFT JOIN LATERAL (
         SELECT r.jenis, r.alasan
@@ -343,6 +348,8 @@ BEGIN
           'location_name', v_rec.location_name,
           'jam_masuk', v_jam_in,
           'jam_pulang', v_jam_out,
+          'session_count', coalesce(v_rec.session_count, 0),
+          'pulang_lintas_hari', coalesce((v_rec.jam_pulang AT TIME ZONE 'Asia/Jakarta')::date > v_date_from, false),
           'status', v_status,
           'keterangan', v_ket
         )
@@ -408,18 +415,18 @@ BEGIN
 
     FOR v_day IN
       WITH att_days AS (
-        SELECT DISTINCT ON (a.tanggal)
-          a.tanggal,
-          a.status AS att_status,
-          a.jam_masuk,
-          a.jam_pulang,
-          a.keterangan AS att_ket
+        SELECT a.tanggal,
+          min(a.jam_masuk) AS jam_masuk,
+          max(a.jam_pulang) AS jam_pulang,
+          count(*) AS session_count,
+          (array_agg(a.status ORDER BY a.created_at DESC NULLS LAST, a.id DESC))[1] AS att_status,
+          (array_agg(a.keterangan ORDER BY a.created_at DESC NULLS LAST, a.id DESC))[1] AS att_ket
         FROM public.hris_attendance a
         WHERE a.company_id = v_link.company_id
           AND (a.location_id IS NULL OR a.location_id = ANY(v_target_loc_ids))
           AND a.employee_id = v_emp.employee_id
           AND a.tanggal BETWEEN v_date_from AND v_date_to
-        ORDER BY a.tanggal DESC, a.created_at DESC NULLS LAST
+        GROUP BY a.tanggal
       ),
       req_days AS (
         SELECT DISTINCT ON (gs::date)
@@ -445,6 +452,7 @@ BEGIN
           a.att_status,
           a.jam_masuk,
           a.jam_pulang,
+          a.session_count,
           a.att_ket,
           r.req_jenis,
           r.req_alasan
@@ -519,6 +527,8 @@ BEGIN
           'status', v_status,
           'jam_masuk', v_jam_in,
           'jam_pulang', v_jam_out,
+          'session_count', coalesce(v_day.session_count, 0),
+          'pulang_lintas_hari', coalesce((v_day.jam_pulang AT TIME ZONE 'Asia/Jakarta')::date > v_day.tanggal, false),
           'keterangan', v_ket
         )
       );

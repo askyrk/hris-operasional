@@ -122,6 +122,7 @@
 
   var jsZipLoaderPromise = null;
   var activeZipControllers = [];
+  var ZIP_PART_BYTES = 100 * 1024 * 1024;
 
   var setState = {
     activeTab: 'profil',
@@ -153,6 +154,9 @@
       zipDone: 0,
       zipTotal: 0,
       zipFailed: 0,
+      zipPart: 1,
+      zipBytes: 0,
+      zipEstimate: 0,
       zipPhase: '',
       deleting: false
     }
@@ -1716,11 +1720,7 @@
     }
 
     var zipPct = ar.zipTotal > 0 ? Math.min(100, Math.round((ar.zipDone / ar.zipTotal) * 100)) : 0;
-    var zipLabel = ar.zipPhase === 'loading_lib'
-      ? 'Memuat modul kompresi JSZip...'
-      : (ar.zipPhase === 'packing'
-          ? 'Menyusun file .ZIP & 00_INDEX_ARSIP.csv (' + ar.zipDone + ' foto)...'
-          : ('Mengunduh ' + ar.zipDone + ' / ' + ar.zipTotal + ' foto...' + (ar.zipFailed > 0 ? (' (' + ar.zipFailed + ' dilewati)') : '')));
+    var zipLabel = archiveZipLabel(ar);
 
     var progressHtml = ar.zipping
       ? '<div id="r2-zip-progress-box" class="p-3.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 space-y-2">' +
@@ -1821,25 +1821,26 @@
     return jsZipLoaderPromise;
   }
 
+  function archiveZipLabel(ar) {
+    if (ar.zipPhase === 'loading_lib') return 'Memuat modul ZIP...';
+    return (ar.zipPhase === 'packing' ? 'Mengemas' : 'Mengunduh') + ' bagian ' + ar.zipPart +
+      ' • ' + (ar.zipDone - ar.zipFailed) + ' berhasil, ' + ar.zipFailed + ' gagal dari ' + ar.zipTotal +
+      ' foto • ' + formatArchiveBytes(ar.zipBytes) + ' dari perkiraan ' + formatArchiveBytes(ar.zipEstimate);
+  }
+
   function updateArchiveZipProgressUI() {
     var ar = setState.archive;
     var pct = ar.zipTotal > 0 ? Math.min(100, Math.round((ar.zipDone / ar.zipTotal) * 100)) : 0;
     var statusEl = document.getElementById('r2-zip-status-txt');
     var pctEl = document.getElementById('r2-zip-pct-txt');
     var barEl = document.getElementById('r2-zip-bar');
-    if (statusEl) {
-      statusEl.textContent = ar.zipPhase === 'loading_lib'
-        ? 'Memuat modul kompresi JSZip...'
-        : (ar.zipPhase === 'packing'
-            ? 'Menyusun file .ZIP & 00_INDEX_ARSIP.csv (' + ar.zipDone + ' foto)...'
-            : ('Mengunduh ' + ar.zipDone + ' / ' + ar.zipTotal + ' foto...' + (ar.zipFailed > 0 ? (' (' + ar.zipFailed + ' dilewati)') : '')));
-    }
+    if (statusEl) statusEl.textContent = archiveZipLabel(ar);
     if (pctEl) pctEl.textContent = pct + '%';
     if (barEl) barEl.style.width = pct + '%';
   }
 
   window._hrSettingsSetArchiveFilter = function(field, val) {
-    if (!setState.archive) return;
+    if (!setState.archive || setState.archive.zipping) return;
     if (field === 'layout') {
       setState.archive.layout = val || 'lokasi_kategori';
       renderSettingsPage();
@@ -1948,18 +1949,16 @@
     if (!res || !Array.isArray(res.files) || res.files.length === 0) return;
     if (ar.zipping || ar.loading || ar.deleting) return;
 
-    if (res.total_files > 1500) {
-      var okLarge = confirm(
-        'Terdapat ' + res.total_files.toLocaleString('id-ID') + ' foto (' + formatArchiveBytes(res.total_bytes) + ').\n\n' +
-        'Mengunduh lebih dari 1.500 foto sekaligus lewat browser bisa terasa berat. Disarankan memfilter per lokasi, kategori, atau bulan terlebih dahulu (atau gunakan aplikasi S3 seperti Cyberduck/WinSCP untuk backup massal).\n\n' +
-        'Tetap lanjutkan download .ZIP sekarang?'
-      );
-      if (!okLarge) return;
+    if (res.total_bytes > ZIP_PART_BYTES || res.total_files > 1500) {
+      if (!confirm('Perkiraan ukuran ' + formatArchiveBytes(res.total_bytes) + ' untuk ' + res.total_files +
+        ' foto. Arsip dipecah otomatis setiap 100 MB. Izinkan beberapa unduhan di browser dan periksa semua bagian sebelum menghapus foto. Lanjutkan?')) return;
     }
 
     var plan = buildArchiveZipPlan(res.files, ar.metadataMap, ar.layout);
-    var downloadedIndexRows = [];
-
+    var access = window.HR_ACCESS;
+    ar.zipPart = 1;
+    ar.zipBytes = 0;
+    ar.zipEstimate = res.total_bytes;
     ar.zipping = true;
     ar.zipCancelRequested = false;
     ar.zipDone = 0;
@@ -1969,106 +1968,123 @@
     activeZipControllers = [];
     renderSettingsPage();
 
-    loadJsZipLazy().then(function(JSZipCtor) {
-      if (ar.zipCancelRequested) throw new Error('CANCELLED');
-      ar.zipPhase = 'fetching';
-      updateArchiveZipProgressUI();
+    return loadJsZipLazy().then(async function(JSZipCtor) {
+      function checkActive() {
+        if (ar.zipCancelRequested || access !== window.HR_ACCESS || !window.hrCanAccess('set', 'export_sensitive')) {
+          throw new Error('CANCELLED');
+        }
+      }
 
-      var zip = new JSZipCtor();
-      var cursorIdx = 0;
-      var concurrency = Math.min(6, plan.length);
-
-      function workerNext() {
-        if (ar.zipCancelRequested) return Promise.resolve();
-        var idx = cursorIdx++;
-        if (idx >= plan.length) return Promise.resolve();
-
-        var entry = plan[idx];
-        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      async function downloadPhoto(entry) {
+        var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         if (ctrl) activeZipControllers.push(ctrl);
-
-        return fetch('/api/photo?key=' + encodeURIComponent(entry.key), {
-          method: 'GET',
-          signal: ctrl ? ctrl.signal : undefined
-        }).then(function(resp) {
-          if (!resp.ok) throw new Error('HTTP ' + resp.status);
-          return resp.arrayBuffer();
-        }).then(function(buf) {
-          if (!ar.zipCancelRequested) {
-            zip.file(entry.zipPath, buf);
-            downloadedIndexRows.push(entry.indexRow);
+        try {
+          var resp = await fetch('/api/photo?key=' + encodeURIComponent(entry.key), {
+            signal: ctrl ? ctrl.signal : undefined
+          });
+          if (!resp.ok || Number(resp.headers.get('Content-Length')) > ZIP_PART_BYTES) {
+            if (resp.body) await resp.body.cancel();
+            return null;
           }
-        }).catch(function() {
-          if (!ar.zipCancelRequested) ar.zipFailed++;
-        }).then(function() {
-          if (ctrl) {
-            var pos = activeZipControllers.indexOf(ctrl);
-            if (pos !== -1) activeZipControllers.splice(pos, 1);
-          }
-          if (!ar.zipCancelRequested) {
-            ar.zipDone++;
-            updateArchiveZipProgressUI();
-            return workerNext();
-          }
-        });
+          var buf = await resp.arrayBuffer();
+          return buf.byteLength && buf.byteLength <= ZIP_PART_BYTES ? buf : null;
+        } catch (err) {
+          return null;
+        } finally {
+          var pos = activeZipControllers.indexOf(ctrl);
+          if (pos !== -1) activeZipControllers.splice(pos, 1);
+        }
       }
 
-      var pool = [];
-      for (var w = 0; w < concurrency; w++) {
-        pool.push(workerNext());
-      }
-      return Promise.all(pool).then(function() {
-        if (ar.zipCancelRequested) throw new Error('CANCELLED');
-        ar.zipPhase = 'packing';
-        updateArchiveZipProgressUI();
-        // Sertakan 00_INDEX_ARSIP.csv di root ZIP agar mudah dicari di Excel / Google Sheets
-        zip.file('00_INDEX_ARSIP.csv', buildArchiveIndexCsv(downloadedIndexRows));
-        return zip.generateAsync({ type: 'blob', compression: 'STORE' });
-      });
-    }).then(function(blob) {
-      if (ar.zipCancelRequested) throw new Error('CANCELLED');
       var slug = sanitizePathSegment(res.company_slug || (activeCompany && activeCompany.slug) || 'tenant', 40);
       var periodTag = (rf.year && rf.month)
         ? (rf.year + '-' + rf.month)
         : (rf.year ? (rf.year + '-ALL') : (rf.month ? ('ALL-' + rf.month) : 'ALL'));
       var locTag = res.location_id ? sanitizePathSegment(res.location_name || 'Lokasi', 40) : 'Semua';
       var catTag = rf.category || 'all';
-      var zipName = (catTag && catTag !== 'all')
-        ? ('Arsip_R2_' + slug + '_' + periodTag + '_' + locTag + '_' + catTag + '.zip')
-        : ('Arsip_R2_' + slug + '_' + periodTag + '_' + locTag + '.zip');
+      var prefix = 'Arsip_R2_' + slug + '_' + periodTag + '_' + locTag + (catTag === 'all' ? '' : '_' + catTag);
+      var zip = null;
+      var rows = [];
+      var partBytes = 0;
+      var partFailed = 0;
 
-      var objUrl = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = objUrl;
-      a.download = zipName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function() {
-        try { document.body.removeChild(a); } catch (e) {}
-        try { URL.revokeObjectURL(objUrl); } catch (e) {}
-      }, 5000);
+      async function savePart() {
+        checkActive();
+        ar.zipPhase = 'packing';
+        updateArchiveZipProgressUI();
+        var zipName = prefix + '-part' + ar.zipPart + '.zip';
+        var url;
+        try {
+          zip.file('00_INDEX_ARSIP.csv', buildArchiveIndexCsv(rows));
+          var blob = await zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true });
+          checkActive();
+          url = URL.createObjectURL(blob);
+          var link = document.createElement('a');
+          link.href = url;
+          link.download = zipName;
+          document.body.appendChild(link);
+          try { link.click(); } finally { link.remove(); }
+          if (typeof window.hrLogAudit === 'function') {
+            window.hrLogAudit('PENGATURAN', 'DOWNLOAD_R2_ARCHIVE', zipName, {
+              company_slug: slug, location: res.location_name || 'Semua Lokasi',
+              layout: ar.layout || 'lokasi_kategori', category: catTag,
+              year: rf.year || 'ALL', month: rf.month || 'ALL',
+              downloaded_files: rows.length, failed_files: partFailed, total_bytes: partBytes
+            });
+          }
+          ar.zipPart++;
+        } finally {
+          zip = null;
+          rows = [];
+          partBytes = 0;
+          partFailed = 0;
+          if (url) {
+            // Beri browser waktu mengambil blob sebelum memulai bagian berikutnya.
+            await new Promise(function(resolve) { setTimeout(resolve, 1000); });
+            URL.revokeObjectURL(url);
+          }
+        }
+      }
 
-      var okCount = Math.max(0, ar.zipDone - ar.zipFailed);
-      var failCount = ar.zipFailed;
+      // Hanya enam respons di luar ZIP aktif. Pengemasan selalu berurutan.
+      var concurrency = 6;
+      ar.zipPhase = 'fetching';
+      updateArchiveZipProgressUI();
+      for (var i = 0; i < plan.length; i += concurrency) {
+        checkActive();
+        var batch = plan.slice(i, i + concurrency);
+        var buffers = await Promise.all(batch.map(downloadPhoto));
+        for (var n = 0; n < batch.length; n++) {
+          checkActive();
+          var buf = buffers[n];
+          buffers[n] = null;
+          if (buf) {
+            if (partBytes + buf.byteLength > ZIP_PART_BYTES) {
+              await savePart();
+              checkActive();
+              ar.zipPhase = 'fetching';
+            }
+            if (!zip) zip = new JSZipCtor();
+            zip.file(batch[n].zipPath, buf);
+            rows.push(batch[n].indexRow);
+            partBytes += buf.byteLength;
+            ar.zipBytes += buf.byteLength;
+            buf = null;
+          } else {
+            ar.zipFailed++;
+            partFailed++;
+          }
+          ar.zipDone++;
+          updateArchiveZipProgressUI();
+        }
+      }
+      if (zip) await savePart();
+      if (ar.zipPart === 1) throw new Error('Semua ' + ar.zipFailed + ' foto gagal diunduh. Tidak ada ZIP yang dibuat.');
       ar.zipping = false;
       ar.zipPhase = '';
-      activeZipControllers = [];
       renderSettingsPage();
-
-      if (typeof window.hrLogAudit === 'function') {
-        window.hrLogAudit('PENGATURAN', 'DOWNLOAD_R2_ARCHIVE', zipName, {
-          company_slug: slug,
-          location: res.location_name || 'Semua Lokasi',
-          layout: ar.layout || 'lokasi_kategori',
-          category: catTag,
-          year: rf.year || 'ALL',
-          month: rf.month || 'ALL',
-          downloaded_files: okCount,
-          failed_files: failCount,
-          total_bytes: res.total_bytes || 0
-        });
-      }
-      showToast('Arsip .ZIP siap diunduh (' + okCount.toLocaleString('id-ID') + ' foto + 00_INDEX_ARSIP.csv' + (failCount > 0 ? (', ' + failCount + ' dilewati') : '') + ')');
+      showToast((ar.zipPart - 1) + ' bagian ZIP dibuat. ' + (ar.zipDone - ar.zipFailed) + ' foto berhasil, ' +
+        ar.zipFailed + ' gagal. Periksa semua bagian di folder unduhan.', ar.zipFailed > 0);
     }).catch(function(err) {
       var cancelled = ar.zipCancelRequested || (err && err.message === 'CANCELLED');
       ar.zipping = false;

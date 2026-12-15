@@ -370,22 +370,52 @@ function callEmpLogin(nik, pin, silent) {
   });
 }
 
-var korlapEvalLoaded = false;
+var korlapEvalScriptPromise = null;
+
+function requestKorlapEvalScript(retry) {
+  return new Promise(function(resolve, reject) {
+    var script = document.createElement('script');
+    script.src = '/js/emp-eval.js?v=20261216-audit' + (retry ? '&retry=1' : '');
+    script.async = true;
+    function failed() {
+      script.remove();
+      reject(new Error('Modul evaluasi belum tersedia.'));
+    }
+    script.onerror = failed;
+    script.onload = function() {
+      if (typeof window.initEmpEval === 'function' &&
+          typeof window.onKorlapClockOutSuccess === 'function' &&
+          typeof window.onKorlapOverlayClosed === 'function') resolve();
+      else failed();
+    };
+    document.head.appendChild(script);
+  });
+}
+
 function loadKorlapEvalScript(session, opts) {
-  if (typeof window.initEmpEval === 'function') {
-    window.initEmpEval(session, opts);
-    return;
+  if (!korlapEvalScriptPromise) {
+    korlapEvalScriptPromise = requestKorlapEvalScript(false).catch(async function() {
+      await new Promise(function(resolve) { setTimeout(resolve, 1000); });
+      return requestKorlapEvalScript(true);
+    }).catch(function(err) {
+      korlapEvalScriptPromise = null;
+      throw err;
+    });
   }
-  if (korlapEvalLoaded) return;
-  korlapEvalLoaded = true;
-  var s = document.createElement('script');
-  s.src = '/js/emp-eval.js';
-  s.defer = true;
-  s.onload = function() {
-    if (typeof window.initEmpEval === 'function') window.initEmpEval(session, opts);
-  };
-  s.onerror = function() { korlapEvalLoaded = false; };
-  document.body.appendChild(s);
+  // Login ulang otomatis setelah presensi dapat mengganti objek sesi.
+  return korlapEvalScriptPromise.then(function() {
+    if (!empSession || empSession.nik !== session.nik || empSession.pin !== session.pin) return;
+    window.initEmpEval(empSession, opts);
+    if (opts.clockOut) {
+      window.onKorlapClockOutSuccess();
+      if (document.getElementById('emp-overlay').classList.contains('hidden')) {
+        window.onKorlapOverlayClosed();
+      }
+    }
+  }).catch(function() {
+    // Gangguan modul opsional tidak boleh membatalkan presensi.
+    console.warn('Evaluasi belum tersedia. Coba muat ulang halaman saat koneksi stabil.');
+  });
 }
 
 function maybeLoadKorlapEval(session) {
@@ -1021,7 +1051,9 @@ async function onPhotoCaptured(e) {
     }
     updateEmpButtons();
     if (saved) {
-      if (tipe === 'KELUAR') window.onKorlapClockOutSuccess?.();
+      if (tipe === 'KELUAR' && empSession.data.employee.is_korlap !== false) {
+        loadKorlapEvalScript(empSession, { clockOut: true });
+      }
       callEmpLogin(empSession.nik, empSession.pin, true);
     }
   }

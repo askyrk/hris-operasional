@@ -422,7 +422,7 @@
         '<div class="ke-popup-card">' +
           '<div style="width:54px;height:54px;border-radius:14px;background:#FFE4E6;color:#E11D48;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">!</div>' +
           '<div style="font-size:18px;font-weight:800;color:#0F2942;">Pengingat Penilaian Korlap</div>' +
-          '<p style="font-size:14px;color:#475569;line-height:1.5;margin:8px 0 20px;">Presensi pulang Anda sudah tercatat. Masih ada <b>' + d.pending_count + ' anggota</b> yang belum Anda nilai pada periode aktif.</p>' +
+          '<p style="font-size:14px;color:#475569;line-height:1.5;margin:8px 0 20px;">Presensi pulang Anda sudah tercatat. Masih ada <b>' + escapeHtml(Number(d.pending_count)) + ' anggota</b> yang belum Anda nilai pada periode aktif.</p>' +
           '<button type="button" onclick="window._keOpenPanelFromReminder()" style="width:100%;min-height:52px;padding:13px;border-radius:12px;background:#E11D48;color:#FFFFFF;font-size:15px;font-weight:800;margin-bottom:10px;">Isi Penilaian Sekarang</button>' +
           '<button type="button" onclick="window._keDismissPopup()" style="width:100%;min-height:48px;padding:12px;border-radius:12px;background:#F1F5F9;color:#0F2942;font-size:14px;font-weight:700;">Nanti Saja</button>' +
         '</div>' +
@@ -765,15 +765,15 @@
 
   // Hook dipanggil emp.js SETELAH presensi pulang berhasil dicatat (hanya untuk Korlap, anti-blokir)
   window.onKorlapClockOutSuccess = function() {
-    if (!state.korlapData || !state.korlapData.is_korlap || (state.korlapData.pending_count || 0) <= 0) return;
+    // Data awal mungkin masih dimuat. Periksa peran dan tugas setelah overlay ditutup.
     state.clockOutReminderQueued = true;
   };
 
   window.onKorlapOverlayClosed = function() {
     if (!state.clockOutReminderQueued) return;
     state.clockOutReminderQueued = false;
-    fetchKorlapTasks().then(function() {
-      showClockOutReminderPopup();
+    fetchKorlapTasks().then(function(tasks) {
+      if (tasks && tasks.is_korlap) showClockOutReminderPopup();
     });
   };
 })();

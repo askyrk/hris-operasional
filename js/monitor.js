@@ -77,9 +77,23 @@
     return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 whitespace-nowrap">Belum Absen</span>';
   }
 
-  function formatJamPairHtml(jamIn, jamOut) {
+  function formatPulangHtml(row) {
+    var time = escapeHtml(row.jam_pulang || '—');
+    if (row.jam_pulang && row.pulang_lintas_hari) time += ' +1';
+    return time;
+  }
+
+  function sessionHtml(row) {
+    return row.session_count > 1
+      ? '<span class="ml-1 text-[11px] tabular-nums text-slate-600 dark:text-slate-300">' + escapeHtml(row.session_count) + ' sesi</span>'
+      : '';
+  }
+
+  function formatJamPairHtml(row) {
+    var jamIn = row.jam_masuk;
+    var jamOut = row.jam_pulang;
     var jIn = jamIn ? escapeHtml(jamIn) : '—';
-    var jOut = jamOut ? escapeHtml(jamOut) : '—';
+    var jOut = formatPulangHtml(row);
     if (!jamIn && !jamOut) {
       return '<span class="font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">—</span>';
     }
@@ -308,7 +322,7 @@
           '<div class="text-xs text-slate-500 dark:text-slate-400">' + escapeHtml(r.jabatan || 'Tenaga OS') + '</div>' +
         '</td>' +
         (multiLoc ? '<td class="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">' + escapeHtml(r.location_name || '-') + '</td>' : '') +
-        '<td class="py-3 px-4 whitespace-nowrap">' + formatJamPairHtml(r.jam_masuk, r.jam_pulang) + '</td>' +
+        '<td class="py-3 px-4 whitespace-nowrap">' + formatJamPairHtml(r) + sessionHtml(r) + '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap">' + statusBadgeHtml(r.status) + '</td>' +
         '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(r.keterangan || '—') + '</td>' +
       '</tr>';
@@ -325,8 +339,8 @@
         '</div>' +
         '<div class="flex items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800 text-xs">' +
           '<div class="flex items-center gap-3 tabular-nums">' +
-            '<div><span class="text-slate-400">Masuk:</span> <span class="font-mono font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(r.jam_masuk || '—') + '</span></div>' +
-            '<div><span class="text-slate-400">Pulang:</span> <span class="font-mono font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(r.jam_pulang || '—') + '</span></div>' +
+            '<div><span class="text-slate-400">Masuk:</span> <span class="font-mono tabular-nums font-bold text-[#0F2942] dark:text-slate-100">' + escapeHtml(r.jam_masuk || '—') + '</span></div>' +
+            '<div><span class="text-slate-400">Pulang:</span> <span class="font-mono tabular-nums font-bold text-[#0F2942] dark:text-slate-100">' + formatPulangHtml(r) + sessionHtml(r) + '</span></div>' +
           '</div>' +
         '</div>' +
         (r.keterangan ? '<p class="text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(r.keterangan) + '</p>' : '') +
@@ -355,7 +369,7 @@
               '<td class="py-2 px-3 font-semibold text-[#0F2942] dark:text-slate-200 whitespace-nowrap tabular-nums">' + escapeHtml(formatIndoDate(log.tanggal, true)) + '</td>' +
               '<td class="py-2 px-3 whitespace-nowrap">' + statusBadgeHtml(log.status) + '</td>' +
               '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + escapeHtml(log.jam_masuk || '—') + '</td>' +
-              '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + escapeHtml(log.jam_pulang || '—') + '</td>' +
+              '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + formatPulangHtml(log) + sessionHtml(log) + '</td>' +
               '<td class="py-2 px-3 text-slate-600 dark:text-slate-300">' + escapeHtml(log.keterangan || '—') + '</td>' +
             '</tr>';
           }).join('') +
@@ -376,8 +390,8 @@
             statusBadgeHtml(log.status) +
           '</div>' +
           '<div class="flex items-center gap-4 text-xs tabular-nums">' +
-            '<span><span class="text-slate-400">Masuk:</span> <strong class="font-mono text-[#0F2942] dark:text-slate-100">' + escapeHtml(log.jam_masuk || '—') + '</strong></span>' +
-            '<span><span class="text-slate-400">Pulang:</span> <strong class="font-mono text-[#0F2942] dark:text-slate-100">' + escapeHtml(log.jam_pulang || '—') + '</strong></span>' +
+            '<span><span class="text-slate-400">Masuk:</span> <strong class="font-mono tabular-nums text-[#0F2942] dark:text-slate-100">' + escapeHtml(log.jam_masuk || '—') + '</strong></span>' +
+            '<span><span class="text-slate-400">Pulang:</span> <strong class="font-mono tabular-nums text-[#0F2942] dark:text-slate-100">' + formatPulangHtml(log) + sessionHtml(log) + '</strong></span>' +
           '</div>' +
           (log.keterangan ? '<p class="text-[11px] text-slate-600 dark:text-slate-300">' + escapeHtml(log.keterangan) + '</p>' : '') +
         '</div>';
