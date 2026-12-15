@@ -1058,7 +1058,8 @@
     return '<div class="max-w-3xl space-y-5">' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">' +
         '<div>' +
-          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Provider Penyimpanan Foto Presensi &amp; Bukti Operasional</h3>' +
+          '<h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Penyimpanan Foto Presensi &amp; Bukti Operasional</h3>' +
+          '<p class="text-xs font-semibold text-teal-700 dark:text-teal-300 mt-1">Penyimpanan aktif (' + (savedProv === 'cloudflare_r2' ? 'Cloudflare R2' : 'Google Apps Script') + ')</p>' +
           '<p class="text-xs text-slate-500 mt-0.5">Pilih jalur utama penyimpanan foto. Klik kartu lalu tekan <b>Simpan Integrasi</b> agar langsung aktif di Portal Karyawan &amp; Evaluasi.</p>' +
           '<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-3">' +
             '<button type="button" id="card-prov-r2" onclick="window._hrSettingsSelectProvider(\'cloudflare_r2\')" class="p-3 rounded-xl transition-colors cursor-pointer ' + (isR2 ? cardActiveCls : cardIdleCls) + '">' +
@@ -1093,7 +1094,7 @@
           '<div class="flex flex-wrap items-center justify-between gap-2">' +
             '<div>' +
               '<div class="text-xs font-extrabold text-[#0F2942] dark:text-white">Status Koneksi Cloudflare R2</div>' +
-              '<div class="text-[11px] text-slate-500">Memeriksa binding Worker <code>PHOTOS_BUCKET</code> melalui <code>GET /api/storage-health</code>.</div>' +
+              '<div class="text-[11px] text-slate-500">Klik Tes Koneksi R2 untuk memeriksa kesiapan penyimpanan foto.</div>' +
             '</div>' +
             '<button type="button" id="btn-test-r2" onclick="window._hrSettingsTestR2()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">Tes Koneksi R2</button>' +
           '</div>' +
@@ -2223,7 +2224,7 @@
       if (res && res.ok && res.r2_ready) {
         setState.r2Status = {
           ok: true,
-          text: '✓ Cloudflare R2 Aktif — binding PHOTOS_BUCKET terhubung & siap menerima unggahan foto.'
+          text: 'Cloudflare R2 terhubung dan siap menerima foto.'
         };
       } else if (res && res.ok && !res.r2_ready) {
         setState.r2Status = {

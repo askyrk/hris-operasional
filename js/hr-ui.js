@@ -163,7 +163,7 @@
   }
 
   // ===========================================================================
-  // 3. STICKY TOPBAR: BREADCRUMB & STORAGE BADGE
+  // 3. STICKY TOPBAR: BREADCRUMB
   // ===========================================================================
   window.hrUiSyncPage = function(pageId) {
     if (pageId !== 'dash' && typeof window.hrDashTvExit === 'function') window.hrDashTvExit();
@@ -176,49 +176,6 @@
     if (grpEl) grpEl.textContent = meta.group;
     if (numEl) numEl.textContent = meta.num;
     if (lblEl) lblEl.textContent = meta.label;
-
-    window.hrUiUpdateStorageBadge();
-  };
-
-  window.hrUiUpdateStorageBadge = function() {
-    var badge = document.getElementById('hr-storage-badge');
-    if (!badge) return;
-
-    var feat = (typeof activeCompany !== 'undefined' && activeCompany && activeCompany.features) ? activeCompany.features : {};
-    var integ = (typeof activeCompany !== 'undefined' && activeCompany && activeCompany.integrations) ? activeCompany.integrations : {};
-    var provider = 'google_apps_script';
-    if (typeof window.hrisGetActiveStorageProvider === 'function') {
-      provider = window.hrisGetActiveStorageProvider(feat, integ);
-    } else {
-      var raw = String(feat.storage_provider || integ.storage_provider || 'google_apps_script').trim().toLowerCase();
-      provider = (raw === 'cloudflare_r2') ? 'cloudflare_r2' : 'google_apps_script';
-    }
-
-    var isR2 = provider === 'cloudflare_r2';
-    var dotEl = document.getElementById('hr-storage-dot');
-    var textEl = document.getElementById('hr-storage-text');
-
-    if (isR2) {
-      badge.className = 'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-teal-50 text-[#0D9488] border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30';
-      if (dotEl) dotEl.className = 'w-1.5 h-1.5 rounded-full bg-[#0D9488] dark:bg-teal-400 shrink-0';
-      if (textEl) textEl.textContent = 'R2 Aktif';
-      badge.title = 'Penyimpanan Foto: Cloudflare R2 Aktif';
-    } else {
-      badge.className = 'shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700';
-      if (dotEl) dotEl.className = 'w-1.5 h-1.5 rounded-full bg-[#0F2942] dark:bg-slate-300 shrink-0';
-      if (textEl) textEl.textContent = 'Apps Script';
-      badge.title = 'Penyimpanan Foto: Google Apps Script';
-    }
-
-    var canSettings = isMenuAllowed('set');
-    badge.style.cursor = canSettings ? 'pointer' : 'default';
-  };
-
-  window.hrUiOnStorageBadgeClick = function() {
-    if (!isMenuAllowed('set')) return;
-    if (typeof showHrPage === 'function') {
-      showHrPage('set', document.getElementById('nav-set'));
-    }
   };
 
   // ===========================================================================

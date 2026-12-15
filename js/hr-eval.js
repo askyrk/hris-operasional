@@ -248,10 +248,11 @@
       ' ' + d.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
   }
 
-  function scoreColorCls(sc) {
+  function scoreColorCls(sc, provisional) {
+    if (provisional) return 'text-slate-700 dark:text-slate-200';
     if (sc === null || sc === undefined || isNaN(sc)) return 'text-slate-400';
     if (sc >= 4.0) return 'text-emerald-600 dark:text-emerald-400';
-    if (sc >= 3.0) return 'text-slate-900 dark:text-slate-100';
+    if (sc >= 3.0) return 'text-[#1D5BD6] dark:text-blue-400';
     if (sc >= 2.5) return 'text-amber-600 dark:text-amber-400';
     return 'text-rose-600 dark:text-rose-400';
   }
@@ -264,14 +265,7 @@
     return 'Kurang';
   }
 
-  function recommendationLabel(rec, isPartialOpen, finalScore) {
-    if (rec === 'DATA_BELUM_LENGKAP' || (isPartialOpen && (finalScore === null || finalScore === undefined || isNaN(finalScore)))) {
-      return 'Menunggu Data';
-    }
-    if (isPartialOpen) {
-      var pred = scorePredicate(finalScore);
-      return pred && pred !== '-' ? ('Estimasi: ' + pred) : 'Menunggu Data';
-    }
+  function recommendationLabel(rec) {
     if (rec === 'SANGAT_BAIK') return 'Sangat Baik — Pertahankan';
     if (rec === 'BAIK' || rec === 'PERTAHANKAN') return 'Baik — Pertahankan';
     if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') return 'Perlu Pembinaan';
@@ -279,10 +273,12 @@
     return 'Menunggu Data';
   }
 
-  function badgeRecommendation(rec, isPartialOpen, finalScore) {
-    var lbl = recommendationLabel(rec, isPartialOpen, finalScore);
-    if (isPartialOpen || rec === 'DATA_BELUM_LENGKAP') {
-      return '<span title="Periode masih terbuka dan sebagian komponen penilaian masih menunggu" class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + escapeHtml(lbl) + '</span>';
+  function badgeRecommendation(r) {
+    var rec = r.recommendation;
+    var lbl = r.isPartialOpen ? r.progressLabel : recommendationLabel(rec);
+    if (r.isPartialOpen || rec === 'DATA_BELUM_LENGKAP') {
+      return '<span class="inline-flex tabular-nums whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">' + escapeHtml(lbl) + '</span>' +
+        (r.isPartialOpen ? '<div class="mt-1 text-[11px] text-slate-600 dark:text-slate-300">' + escapeHtml(r.liveStatusLabel) + '</div>' : '');
     }
     if (rec === 'SANGAT_BAIK') {
       return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-500/20">' + escapeHtml(lbl) + '</span>';
@@ -925,6 +921,7 @@
         isKorlap: isKorlap,
         isFinalized: false,
         isPartialOpen: isPartialOpen,
+        progressLabel: 'Belum Lengkap (' + calc.filledCount + '/' + calc.totalComp + ' Komponen)',
         snapshot: null,
         raw: raw,
         scorePresensi: scorePresensi,
@@ -1071,6 +1068,7 @@
       navBadge.classList.toggle('hidden', warnCnt === 0);
     }
 
+    var completeCount = rows.filter(function(r) { return !r.isPartialOpen; }).length;
     var scoredRows = rows.filter(function(r) { return r.finalScore !== null; });
     var avgScore = scoredRows.length > 0
       ? round2(scoredRows.reduce(function(acc, r) { return acc + r.finalScore; }, 0) / scoredRows.length).toFixed(2)
@@ -1139,7 +1137,9 @@
             '<button onclick="window._hrEvalOpenLocPrintModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap">🖨 Rekap Lokasi (A4)</button>' +
             (period.status === 'open' && window.hrCanAccess('eval', 'finalize_eval')
               ? '<button onclick="window._hrEvalOpenFinalizeModal()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm whitespace-nowrap">🔒 Finalisasi Periode</button>' +
-                '<button onclick="window._hrEvalDeletePeriod(\'' + escapeHandlerString(period.id) + '\')" title="Hapus Periode" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 whitespace-nowrap">Hapus</button>'
+                '<details class="relative ml-auto sm:ml-3 pl-3 border-l border-slate-300 dark:border-slate-700">' +
+                  '<summary aria-label="Opsi periode" title="Opsi periode" class="list-none cursor-pointer rounded-lg px-3 py-1 text-lg font-bold hover:bg-slate-100 dark:hover:bg-slate-800">⋮</summary>' +
+                  '<button onclick="window._hrEvalDeletePeriod(\'' + escapeHandlerString(period.id) + '\')" title="Hapus Periode" class="absolute right-0 top-full mt-1 z-30 shadow-lg bg-white dark:bg-slate-900 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 whitespace-nowrap">Hapus Periode</button></details>'
               : '') +
           '</div>' +
         '</div>'
@@ -1197,7 +1197,8 @@
         ? '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">' +
             '<div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm">' +
               '<span class="text-xs font-medium text-slate-500">Rata-rata Skor ' + (period.status === 'finalized' ? '(Terkunci)' : '(Estimasi)') + '</span>' +
-              '<div class="flex items-baseline gap-1.5 mt-2"><span class="text-3xl font-bold font-mono tabular-nums ' + scoreColorCls(parseFloat(avgScore)) + '">' + avgScore + '</span><span class="text-xs text-slate-400 font-mono">/ 5.00</span></div>' +
+              '<div class="flex items-baseline gap-1.5 mt-2"><span class="text-3xl font-bold font-mono tabular-nums ' + scoreColorCls(parseFloat(avgScore), completeCount < rows.length) + '">' + escapeHtml(avgScore) + '</span><span class="text-xs text-slate-400 font-mono">/ 5.00</span></div>' +
+              (period.status === 'finalized' ? '' : '<div class="mt-1 text-xs tabular-nums text-slate-600 dark:text-slate-300">' + escapeHtml(completeCount + '/' + rows.length + ' personel lengkap') + '</div>') +
             '</div>' +
             '<div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm">' +
               '<span class="text-xs font-medium text-slate-500">Progres Korlap</span>' +
@@ -1262,7 +1263,7 @@
         var shiftSub = shiftTarget ? ('Shift (' + hadirDl + '/' + shiftTarget + ')') : ('Shift (' + hadirDl + ' hadir)');
         if (r.scorePresensi !== null) {
           presCellHtml =
-            '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
+            '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi, r.isPartialOpen) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
             '<div class="text-[10px] text-amber-700 dark:text-amber-300 font-semibold whitespace-nowrap">' + shiftSub + '</div>' +
             (lupaCnt > 0 ? '<div class="text-[10px] text-rose-600 dark:text-rose-400 font-mono whitespace-nowrap">Lupa pulang: ' + lupaCnt + 'x</div>' : '');
         } else {
@@ -1274,7 +1275,7 @@
         var wpShort = wp === '5_HARI' ? '5H' : '6H';
         var proRataHint = (r.attMeta && r.attMeta.isProRata) ? ('Pro-rata s/d ' + formatIndoDate(r.attMeta.calcEndDate)) : 'Periode penuh';
         presCellHtml =
-          '<span title="' + escapeHtml(proRataHint) + '" class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
+          '<span title="' + escapeHtml(proRataHint) + '" class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi, r.isPartialOpen) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
           '<div class="text-[10px] text-slate-400 font-mono whitespace-nowrap">' + hadirDl + '/' + (r.attMeta.targetDays !== undefined && r.attMeta.targetDays !== null ? r.attMeta.targetDays : '-') + ' hr (' + wpShort + ')</div>' +
           (piketCnt > 0 ? '<div class="text-[10px] text-teal-700 dark:text-teal-300 font-semibold whitespace-nowrap">+' + piketCnt + ' hr piket/lembur</div>' : '');
       } else {
@@ -1283,20 +1284,20 @@
 
       var col2Html = r.isKorlap
         ? (r.scoreCompliance !== null
-            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreCompliance) + '">' + r.scoreCompliance.toFixed(2) + '</span>' +
+            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreCompliance, r.isPartialOpen) + '">' + r.scoreCompliance.toFixed(2) + '</span>' +
               (r.complianceMeta ? '<div class="text-[10px] text-slate-400">' + r.complianceMeta.doneCount + '/' + r.complianceMeta.totalMembers + ' anggota</div>' : '')
             : (r.complianceMeta && r.complianceMeta.isWaiting
                 ? '<span class="text-[11px] text-amber-600 dark:text-amber-400">' + escapeHtml(r.complianceMeta.statusLabel) + '</span>'
                 : '<span class="text-xs text-slate-400" title="0/0 anggota — dikecualikan dari pembobotan">—</span>'))
         : (r.scoreKorlap !== null
-            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreKorlap) + '">' + r.scoreKorlap.toFixed(2) + '</span>' +
+            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreKorlap, r.isPartialOpen) + '">' + r.scoreKorlap.toFixed(2) + '</span>' +
               '<div class="text-[10px] text-slate-400">' + r.raw.korlap.length + ' Korlap</div>'
             : '<span class="text-[11px] text-amber-600 dark:text-amber-400">' + (r.assignedKorlapIds.length ? 'Menunggu' : 'Blm ada Korlap') + '</span>');
 
       // Kolom Feedback Anggota (Anonim) — khusus Korlap
       var colFbHtml = r.isKorlap
         ? (r.scoreMemberFeedback !== null
-            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreMemberFeedback) + '">' + r.scoreMemberFeedback.toFixed(2) + '</span>' +
+            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scoreMemberFeedback, r.isPartialOpen) + '">' + r.scoreMemberFeedback.toFixed(2) + '</span>' +
               '<div class="text-[10px] text-slate-400">' + r.raw.memberFb.length + ' anonim</div>'
             : (r.complianceMeta && r.complianceMeta.totalMembers === 0
                 ? '<span class="text-slate-300 dark:text-slate-600">—</span>'
@@ -1338,17 +1339,17 @@
         '<td class="py-3 px-4">' + col2Html + '</td>' +
         '<td class="py-3 px-4">' +
           (r.scorePejabat !== null
-            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePejabat) + '">' + r.scorePejabat.toFixed(2) + '</span>'
+            ? '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePejabat, r.isPartialOpen) + '">' + r.scorePejabat.toFixed(2) + '</span>'
             : '<span class="text-[11px] text-amber-600 dark:text-amber-400">Menunggu</span>') +
         '</td>' +
         '<td class="py-3 px-4">' + colFbHtml + '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap">' + colAdjHtml + '</td>' +
         '<td class="py-3 px-4">' +
-          '<div class="font-mono text-base font-bold tabular-nums ' + scoreColorCls(r.finalScore) + '">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</div>' +
-          statusPill + redFlagPill +
+          '<div class="font-mono text-base font-bold tabular-nums ' + scoreColorCls(r.finalScore, r.isPartialOpen) + '">' + escapeHtml(r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</div>' +
+          (r.isPartialOpen ? '' : statusPill) + redFlagPill +
         '</td>' +
         '<td class="py-3 px-4">' +
-          '<div class="mb-1">' + badgeRecommendation(r.recommendation, r.isPartialOpen, r.finalScore) + '</div>' +
+          '<div class="mb-1">' + badgeRecommendation(r) + '</div>' +
           '<div class="text-[11px] font-medium ' + trendCls + '">' + escapeHtml(r.trend.label) + ' <span class="font-mono text-[10px] text-slate-400">(' + trendNums + ')</span></div>' +
         '</td>' +
         '<td class="py-3 px-4 text-right whitespace-nowrap">' +
@@ -2842,9 +2843,17 @@
 
   window._hrEvalDeletePeriod = function(pid) {
     var p = evalCache.periods.find(function(x) { return x.id === pid; });
-    if (!p || !confirm('Hapus periode "' + p.nama_periode + '" beserta seluruh data evaluasi & link pejabat pada periode ini?')) return;
-    sb.from('os_eval_periods').delete().eq('id', pid).eq('company_id', activeCompany.id).then(function(r) {
+    if (!window.hrCanAccess('eval', 'finalize_eval') || !p || p.status !== 'open') return;
+    if (!confirm('Hapus periode "' + p.nama_periode + '" beserta seluruh data evaluasi & link pejabat pada periode ini?')) return;
+    var typed = prompt('Penghapusan tidak dapat dibatalkan. Ketik nama periode "' + p.nama_periode + '" untuk menghapusnya.');
+    if (typed === null) return;
+    if (typed.trim() !== p.nama_periode.trim()) {
+      showToast('Nama periode tidak cocok. Penghapusan dibatalkan.', true);
+      return;
+    }
+    sb.from('os_eval_periods').delete({ count: 'exact' }).eq('status', 'open').eq('id', pid).eq('company_id', activeCompany.id).then(function(r) {
       if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
+      else if (r.count === 0) { loadEvalData(true); showToast('Periode tidak dihapus. Periksa kembali status dan izin Anda.', true); }
       else { evalCache.selectedPeriodId = ''; loadEvalData(true); showToast('Periode dihapus'); }
     });
   };
@@ -3225,7 +3234,7 @@
         '<td class="py-2 font-medium">' + escapeHtml(compNames[k] || k) + '</td>' +
         '<td class="py-2 font-mono text-right">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
         '<td class="py-2 font-mono text-right">' + (c.used ? (c.effective_pct + '%') : '—') + '</td>' +
-        '<td class="py-2 font-mono font-bold text-right ' + scoreColorCls(c.score) + '">' + scoreCell + '</td>' +
+        '<td class="py-2 font-mono font-bold text-right tabular-nums ' + scoreColorCls(c.score, r.isPartialOpen) + '">' + scoreCell + '</td>' +
       '</tr>';
     });
     if (r.hrAdjustment !== 0) {
@@ -3244,11 +3253,12 @@
       (r.hasRedFlag ? '<div class="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300"><b>⚑ Peringatan Red Flag (Selisih ≥ 1.5 poin):</b> ' + escapeHtml(r.redFlagDetail) + '</div>' : '') +
       '<div class="grid grid-cols-1 md:grid-cols-5 gap-4">' +
         '<div class="md:col-span-3 space-y-3">' +
-          '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">' +
+          '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap gap-2 items-center justify-between">' +
             '<div><div class="text-[11px] text-slate-600 dark:text-slate-300 uppercase font-bold">Skor Akhir ' + (r.isFinalized ? '(Terkunci)' : '(Estimasi)') + '</div>' +
-            '<div class="text-2xl font-extrabold font-mono tabular-nums ' + scoreColorCls(r.finalScore) + '">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + ' <span class="text-xs font-sans font-semibold text-slate-600 dark:text-slate-300">' + scorePredicate(r.finalScore) + '</span></div>' +
-            '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">' + escapeHtml(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</div></div>' +
-            '<div class="text-right">' + badgeRecommendation(r.recommendation, r.isPartialOpen, r.finalScore) + '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">' + escapeHtml(r.trend.label) + '</div></div>' +
+            '<div class="text-2xl font-extrabold font-mono tabular-nums ' + scoreColorCls(r.finalScore, r.isPartialOpen) + '">' + escapeHtml(r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + ' <span class="text-xs font-sans font-semibold text-slate-600 dark:text-slate-300">' + (r.isPartialOpen ? '' : escapeHtml(scorePredicate(r.finalScore))) + '</span></div>' +
+            (r.isPartialOpen ? '' : '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">' + escapeHtml(r.isFinalized ? r.completenessLabel : r.liveStatusLabel) + '</div>') +
+            '</div>' +
+            '<div class="text-right">' + badgeRecommendation(r) + '<div class="text-[11px] text-slate-600 dark:text-slate-300 mt-1">' + escapeHtml(r.trend.label) + '</div></div>' +
           '</div>' +
           '<table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700"><th class="pb-1.5">Komponen</th><th class="pb-1.5 text-right">Bobot</th><th class="pb-1.5 text-right">Efektif</th><th class="pb-1.5 text-right">Skor</th></tr></thead><tbody>' + compTbl + '</tbody></table>' +
           '<div class="space-y-2"><div class="text-xs font-bold text-[#0F2942] dark:text-white">Catatan Penilai & Masukan (Rahasia HR)</div>' + (rawNotesHtml || '<div class="text-xs text-slate-500">Belum ada penilaian masuk.</div>') + '</div>' +
@@ -3409,7 +3419,7 @@
     if (r.hrAdjustment !== 0) {
       compRows += '<tr style="background:#F8FAFC;"><td colspan="3"><b>Penyesuaian HR (Opsional)</b>' + (r.hrNote ? (' — ' + escapeHtml(r.hrNote)) : '') + '</td><td class="num" style="text-align:right;font-weight:700;">' + formatSigned(r.hrAdjustment) + '</td></tr>';
     }
-    compRows += '<tr style="background:#F1F5F9;"><td colspan="3" style="font-weight:700;">SKOR AKHIR EVALUASI (SKALA 1.00 – 5.00)</td><td class="num" style="text-align:right;font-weight:700;font-size:10.5pt;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td></tr>';
+    compRows += '<tr style="background:#F1F5F9;"><td colspan="3" style="font-weight:700;">SKOR AKHIR EVALUASI (SKALA 1.00 – 5.00)</td><td class="num" style="text-align:right;font-weight:700;font-size:10.5pt;">' + escapeHtml(r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td></tr>';
 
     // Metrik kehadiran inti operasional OS (objektif untuk Shift vs 5/6 Hari Kerja)
     var att = r.attMeta || {};
@@ -3539,7 +3549,7 @@
         '</tr>' +
         '<tr>' +
           '<td class="lbl">NIK</td><td class="val num">' + escapeHtml(e.nik_ktp || e.nik_karyawan || '-') + '</td>' +
-          '<td class="lbl">Predikat Nilai</td><td class="val"><b>' + escapeHtml(scorePredicate(r.finalScore)) + '</b></td>' +
+          '<td class="lbl">Predikat Nilai</td><td class="val"><b>' + escapeHtml(r.isPartialOpen ? r.progressLabel : scorePredicate(r.finalScore)) + '</b></td>' +
         '</tr>' +
         '<tr>' +
           '<td class="lbl">Jabatan / Peran</td><td class="val">' + escapeHtml(e.jabatan || e.kategori) + ' (' + (r.isKorlap ? 'Koordinator Lapangan' : 'Tenaga OS') + ')</td>' +
@@ -3626,7 +3636,7 @@
     var totalKomplain = clientServiceLogs.filter(function(i) { return i.category === 'KOMPLAIN_KLIEN'; }).length;
 
     var trHtml = rows.map(function(r, i) {
-      var pred = scorePredicate(r.finalScore);
+      var pred = r.isPartialOpen ? r.progressLabel : scorePredicate(r.finalScore);
       var followUp = followUpActionLabel(r.recommendation, r.isPartialOpen, r.finalScore);
       var rWp = (r.attMeta && r.attMeta.workPattern) ? r.attMeta.workPattern : getEmployeeWorkPattern(r.emp);
       var rHadir = (Number(r.attMeta && r.attMeta.hadir) || 0) + (Number(r.attMeta && r.attMeta.dl) || 0);
@@ -3636,7 +3646,7 @@
         '<td><b>' + escapeHtml(r.emp.nama_lengkap) + '</b>' + (r.isKorlap ? '<span class="role-tag">KORLAP</span>' : '') + '</td>' +
         '<td>' + escapeHtml(r.emp.jabatan || 'Tenaga OS') + '</td>' +
         '<td class="num" style="text-align:center;">' + escapeHtml(rAttLbl) + '</td>' +
-        '<td class="num" style="text-align:right;font-weight:700;">' + (r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td>' +
+        '<td class="num" style="text-align:right;font-weight:700;">' + escapeHtml(r.finalScore !== null ? r.finalScore.toFixed(2) : '—') + '</td>' +
         '<td>' + escapeHtml(pred) + '</td>' +
         '<td><b>' + escapeHtml(followUp) + '</b></td>' +
       '</tr>';

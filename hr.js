@@ -63,7 +63,6 @@ function toggleMobileSidebar() {
 }
 
 function showToast(msg, isErr) {
-  if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
   if (typeof window.hrToast === 'function') {
     window.hrToast(msg, isErr ? 'error' : 'success');
     return;
@@ -211,7 +210,6 @@ function setActiveCompany(comp) {
     }
     applyFeatureVisibility();
     if (typeof window.hrSettingsInitCompany === 'function') window.hrSettingsInitCompany(comp);
-    if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
     var firstPage = window.hrGetFirstAllowedPage();
     showHrPage(firstPage, document.getElementById('nav-' + firstPage), true);
     loadHrData();
@@ -227,6 +225,10 @@ function showHrPage(id, btn, deferData) {
     id = window.hrGetFirstAllowedPage();
     if (!id) return;
     btn = document.getElementById('nav-' + id);
+  }
+  if (bpjsIdentityVisible && (id !== 'bpjs' || deferData)) {
+    bpjsIdentityVisible = false;
+    renderBpjs();
   }
   ['dash', 'pres', 'req', 'bpjs', 'eval', 'emp', 'loc', 'set'].forEach(function(p) {
     document.getElementById('page-' + p).classList.toggle('hidden', p !== id);
@@ -333,7 +335,6 @@ function loadHrData(notify, skipDashboard) {
 
     renderLocations(); renderEmployees(); renderBpjs(); renderRequests(); loadAttendance();
     if (typeof window.hrApplyRbacToUI === 'function') window.hrApplyRbacToUI();
-    if (typeof window.hrUiUpdateStorageBadge === 'function') window.hrUiUpdateStorageBadge();
     if (!skipDashboard && typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(!!notify);
     if (typeof window.hrEvalOnDataLoaded === 'function') window.hrEvalOnDataLoaded();
     if (notify) showToast('Data utama diperbarui');
@@ -2152,6 +2153,26 @@ function deleteRequest(id) {
 }
 
 // ===== 04 / KONTROL BPJS =====
+var bpjsIdentityVisible = false;
+
+function toggleBpjsMode(mode) {
+  var select = document.getElementById('filter-bpjs-mode');
+  select.value = select.value === mode ? 'ALL' : mode;
+  renderBpjs();
+}
+
+function toggleBpjsIdentity() {
+  bpjsIdentityVisible = window.hrCanAccess('bpjs', 'export_sensitive') && !bpjsIdentityVisible;
+  renderBpjs();
+}
+
+function bpjsIdentityHtml(value) {
+  if (!value) return '-';
+  var digits = String(value).trim();
+  if (bpjsIdentityVisible) return escapeHtml(digits);
+  return escapeHtml(/^\d{16}$/.test(digits) ? digits.slice(0, 4) + '••••••••' + digits.slice(-4) : '••••');
+}
+
 function resetBpjsFilters() {
   var qEl = document.getElementById('search-bpjs');
   var mEl = document.getElementById('filter-bpjs-mode');
@@ -2168,7 +2189,17 @@ function renderBpjs() {
   var locId = document.getElementById('filter-bpjs-loc').value;
   var alertCount = 0, dashHtml = '', bodyHtml = '';
 
+  var counts = { ALL: 0, AKTIF: 0, BELUM_DAFTAR: 0, CEK: 0 };
+  var canReveal = window.hrCanAccess('bpjs', 'export_sensitive');
+  if (!canReveal) bpjsIdentityVisible = false;
+  var eye = document.getElementById('bpjs-reveal');
+  eye.classList.toggle('hidden', !canReveal);
+  eye.title = (bpjsIdentityVisible ? 'Sembunyikan' : 'Tampilkan') + ' NIK dan No. KK';
+  eye.setAttribute('aria-label', eye.title);
+  document.getElementById('bpjs-eye-slash').classList.toggle('hidden', !bpjsIdentityVisible);
+
   hrCache.bpjs.forEach(function(b) {
+    if (!canAccessRow('bpjs', b)) return;
     var emp = b.hris_employees || {};
     var isAlert = (b.status_jkn === 'BELUM_DAFTAR' || b.status_jkn === 'PERLU_NONAKTIF' || b.status_kpj === 'BELUM_DAFTAR' || b.status_kpj === 'PERLU_NONAKTIF');
     if (isAlert) {
@@ -2176,8 +2207,6 @@ function renderBpjs() {
       dashHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors"><td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold">' + escapeHtml(emp.nik_ktp || emp.nik_karyawan || '-') + '</td><td class="py-3 px-4 font-medium">' + escapeHtml(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + escapeHtml(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
     }
     if (locId && emp.location_id !== locId) return;
-    if (mode === 'ALERT' && !isAlert) return;
-    if (mode === 'AKTIF' && !(b.status_jkn === 'AKTIF' && b.status_kpj === 'AKTIF')) return;
     if (q) {
       var hay = [
         emp.nama_lengkap, emp.nik_ktp, emp.nik_karyawan, emp.no_kk,
@@ -2186,14 +2215,34 @@ function renderBpjs() {
       if (hay.indexOf(q) === -1) return;
     }
 
+    // Hitung setelah pencarian dan lokasi, sebelum filter cepat.
+    var active = b.status_jkn === 'AKTIF' && b.status_kpj === 'AKTIF';
+    var unregistered = b.status_jkn === 'BELUM_DAFTAR' || b.status_kpj === 'BELUM_DAFTAR';
+    var needsCheck = [b.status_jkn, b.status_kpj].some(function(status) {
+      return status !== 'AKTIF' && status !== 'BELUM_DAFTAR';
+    });
+    counts.ALL++;
+    if (active) counts.AKTIF++;
+    if (unregistered) counts.BELUM_DAFTAR++;
+    if (needsCheck) counts.CEK++;
+    if (mode === 'ALERT' && !isAlert) return;
+    if (mode === 'AKTIF' && !active) return;
+    if (mode === 'BELUM_DAFTAR' && !unregistered) return;
+    if (mode === 'CEK' && !needsCheck) return;
+
     bodyHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
       '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(emp.nama_lengkap || '-') + '</td>' +
-      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(emp.nik_ktp || '-') + '<div class="text-[11px] text-slate-400">KK: ' + escapeHtml(emp.no_kk || '-') + '</div></td>' +
+      '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + bpjsIdentityHtml(emp.nik_ktp) + '<div class="text-[11px] text-slate-400">KK: ' + bpjsIdentityHtml(emp.no_kk) + '</div></td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + badgeStatus(emp.status_kerja || '-') + '</td>' +
       '<td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + escapeHtml(b.no_jkn || '-') + (b.faskes_tk1 ? ' • ' + escapeHtml(b.faskes_tk1) : '') + '</div></td>' +
       '<td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '<div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">' + escapeHtml(b.no_kpj || '-') + '</div></td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(b.jumlah_tanggungan || 0) + ' org</td>' +
       '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openBpjsModal(\'' + escapeHandlerString(b.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">Update</button></td></tr>';
+  });
+  document.querySelectorAll('[data-bpjs-mode]').forEach(function(card) {
+    var key = card.dataset.bpjsMode;
+    card.setAttribute('aria-pressed', String(key === mode));
+    card.lastElementChild.textContent = counts[key];
   });
   var kBpjsEl = document.getElementById('k-bpjs');
   if (kBpjsEl) kBpjsEl.textContent = alertCount;
