@@ -1188,6 +1188,9 @@
         '</div>' +
         '<div class="flex items-center gap-2 flex-wrap">' +
           '<button onclick="window._hrEvalRefresh()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">↻ Muat Ulang</button>' +
+          (window.hrCanAccess('eval', 'export_sensitive')
+            ? '<button type="button" onclick="window.openQuickEval()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm">Link Penilaian Khusus</button>'
+            : '') +
           '<button onclick="window._hrEvalOpenNewPeriodModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors hover:opacity-90 shadow-sm">+ Periode Baru</button>' +
         '</div>' +
       '</div>' +

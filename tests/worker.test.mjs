@@ -23,7 +23,7 @@ async function request(env, path, body) {
 test('internal paths never reach the assets binding', async () => {
   const env = { ASSETS: { fetch: () => new Response('page') } };
   assert.equal((await request(env, '/admin')).status, 200);
-  for (const path of ['/sql/standalone_monitoring_links.sql', '/worker.js', '/wrangler.jsonc', '/.git/HEAD', '/.env']) {
+  for (const path of ['/sql/standalone_monitoring_links.sql', '/sql/standalone_quick_eval.sql', '/.assetsignore', '/worker.js', '/wrangler.jsonc', '/.git/HEAD', '/.env']) {
     assert.equal((await request(env, path)).status, 404);
   }
 });
@@ -74,4 +74,17 @@ test('archive listing, photo and batch deletion use the same key format', async 
   permissions.allowed_location_ids = null;
   assert.equal(await remove([key, key]), 200);
   assert.deepEqual(deleted, [key]);
+});
+
+test('quick evaluation serves both public paths without forwarding the token to Assets', async () => {
+  for (const path of ['/penilaian', '/penilaian/']) {
+    const env = { ASSETS: { fetch(req) { return new Response(req.url); } } };
+    const response = await request(env, path + '?token=test');
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'https://local.test/quick-eval.html');
+  }
+  const env = { ASSETS: { fetch(req) {
+    return req.url.endsWith('.html') ? Response.redirect('https://local.test/quick-eval', 308) : new Response(req.url);
+  } } };
+  assert.equal(await (await request(env, '/penilaian?token=test')).text(), 'https://local.test/quick-eval');
 });

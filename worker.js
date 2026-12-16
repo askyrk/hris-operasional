@@ -647,6 +647,13 @@ async function route(request, env) {
 
   // Semua request selain /api/* diteruskan ke Static Assets
   if (env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
+    if (pathname === '/penilaian' || pathname === '/penilaian/') {
+      // Token tetap di URL browser. Assets dapat mengalihkan .html ke URL bersih.
+      const asset = new URL('/quick-eval.html', url);
+      const page = await env.ASSETS.fetch(new Request(asset, request));
+      if (![301, 302, 307, 308].includes(page.status)) return page;
+      return env.ASSETS.fetch(new Request(new URL('/quick-eval', url), request));
+    }
     return env.ASSETS.fetch(request);
   }
   return new Response('Static assets binding (ASSETS) belum terkonfigurasi.', { status: 500 });
