@@ -1,0 +1,116 @@
+BEGIN;
+
+ALTER TABLE public.os_quick_eval_links
+  ADD COLUMN IF NOT EXISTS evaluator_name text,
+  ADD COLUMN IF NOT EXISTS evaluator_role text DEFAULT 'Korlap',
+  ADD COLUMN IF NOT EXISTS employee_ids uuid[];
+
+-- RLS link di atas ikut membatasi akses entri, termasuk setelah karyawan pindah.
+DROP POLICY IF EXISTS quick_entries_admin ON public.os_quick_eval_entries;
+CREATE POLICY quick_entries_admin ON public.os_quick_eval_entries FOR ALL TO authenticated USING (
+  EXISTS (
+    SELECT FROM public.os_quick_eval_links q
+    JOIN public.hris_employees e ON e.company_id = q.company_id AND e.location_id = ANY(q.location_ids)
+    WHERE q.id = os_quick_eval_entries.link_id AND q.company_id = os_quick_eval_entries.company_id
+      AND os_quick_eval_entries.location_id = ANY(q.location_ids) AND e.id = os_quick_eval_entries.employee_id
+      AND (coalesce(cardinality(q.employee_ids), 0) = 0 OR e.id = ANY(q.employee_ids))
+  )
+);
+
+CREATE OR REPLACE FUNCTION public.os_quick_eval_get_context(p_token text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  q public.os_quick_eval_links%ROWTYPE;
+BEGIN
+  SELECT * INTO q FROM public.os_quick_eval_links
+  WHERE token = nullif(trim(p_token), '') AND is_active AND (expires_at IS NULL OR expires_at > now());
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Link tidak valid, nonaktif, atau kedaluwarsa.');
+  END IF;
+
+  RETURN (
+    WITH locations AS (
+      SELECT id, nama_lokasi AS name FROM public.hris_locations
+      WHERE company_id = q.company_id AND id = ANY(q.location_ids)
+    ), employees AS (
+      SELECT e.id, e.nama_lengkap AS nama, e.jabatan, e.location_id, l.name AS location_name
+      FROM public.hris_employees e JOIN locations l ON l.id = e.location_id
+      WHERE e.company_id = q.company_id AND e.status_kerja = 'AKTIF'
+        AND (coalesce(cardinality(q.employee_ids), 0) = 0 OR e.id = ANY(q.employee_ids))
+    ), entries AS (
+      SELECT a.employee_id, a.evaluator_name, a.evaluator_role, a.score_disiplin, a.score_kualitas,
+        a.score_tanggung_jawab, a.score_sikap, a.score_kerjasama, a.avg_score,
+        a.recommendation, a.notes, a.submitted_at, a.updated_at
+      FROM public.os_quick_eval_entries a JOIN employees e ON e.id = a.employee_id
+      WHERE a.link_id = q.id AND a.company_id = q.company_id AND a.location_id = ANY(q.location_ids)
+    )
+    SELECT jsonb_build_object('ok', true, 'title', q.title, 'period_label', q.period_label, 'expires_at', q.expires_at,
+      'evaluator_name', q.evaluator_name, 'evaluator_role', q.evaluator_role,
+      'locations', coalesce((SELECT jsonb_agg(l ORDER BY l.name) FROM locations l), '[]'::jsonb),
+      'employees', coalesce((SELECT jsonb_agg(e ORDER BY e.nama, e.id) FROM employees e), '[]'::jsonb),
+      'entries', coalesce((SELECT jsonb_agg(a) FROM entries a), '[]'::jsonb))
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.os_quick_eval_submit_entry(
+  p_token text, p_employee_id uuid, p_evaluator_name text, p_evaluator_role text,
+  p_score_disiplin integer, p_score_kualitas integer, p_score_tanggung_jawab integer,
+  p_score_sikap integer, p_score_kerjasama integer, p_recommendation text, p_notes text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  q public.os_quick_eval_links%ROWTYPE;
+  loc uuid;
+  scores integer[] := ARRAY[p_score_disiplin,p_score_kualitas,p_score_tanggung_jawab,p_score_sikap,p_score_kerjasama];
+  average numeric(3,2);
+  note text := regexp_replace(coalesce(p_notes, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g');
+  author text := regexp_replace(coalesce(p_evaluator_name, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g');
+  job text := coalesce(nullif(regexp_replace(p_evaluator_role, '^[[:space:]]+|[[:space:]]+$', '', 'g'), ''), 'Korlap');
+BEGIN
+  SELECT * INTO q FROM public.os_quick_eval_links
+  WHERE token = nullif(trim(p_token), '') AND is_active AND (expires_at IS NULL OR expires_at > now()) FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Link tidak valid, nonaktif, atau kedaluwarsa.');
+  END IF;
+  SELECT e.location_id INTO loc FROM public.hris_employees e
+  JOIN public.hris_locations l ON l.id = e.location_id AND l.company_id = e.company_id
+  WHERE e.id = p_employee_id AND e.company_id = q.company_id AND e.location_id = ANY(q.location_ids)
+    AND (coalesce(cardinality(q.employee_ids), 0) = 0 OR p_employee_id = ANY(q.employee_ids))
+    AND e.status_kerja = 'AKTIF' FOR SHARE OF e, l;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Karyawan tidak tersedia untuk link ini.');
+  END IF;
+  IF EXISTS (SELECT FROM unnest(scores) s WHERE s IS NULL OR s NOT BETWEEN 1 AND 5) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Lengkapi kelima nilai dengan angka 1–5.');
+  END IF;
+  IF length(author) NOT BETWEEN 1 AND 100 OR length(job) > 80 OR length(note) > 2000
+    OR p_recommendation IS NULL OR p_recommendation NOT IN ('Sangat Baik','Pertahankan','Perlu Pembinaan') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Periksa identitas penilai, rekomendasi, dan panjang catatan.');
+  END IF;
+  IF (2 >= ANY(scores) OR p_recommendation = 'Perlu Pembinaan') AND length(note) < 5 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Catatan wajib diisi minimal 5 karakter.');
+  END IF;
+  SELECT avg(s) INTO average FROM unnest(scores) s;
+  INSERT INTO public.os_quick_eval_entries (link_id, company_id, location_id, employee_id, evaluator_name,
+    evaluator_role, score_disiplin, score_kualitas, score_tanggung_jawab, score_sikap, score_kerjasama,
+    avg_score, recommendation, notes)
+  VALUES (q.id, q.company_id, loc, p_employee_id, author, job, p_score_disiplin, p_score_kualitas,
+    p_score_tanggung_jawab, p_score_sikap, p_score_kerjasama, average, p_recommendation, nullif(note, ''))
+  ON CONFLICT (link_id, employee_id) DO UPDATE SET
+    location_id = excluded.location_id, evaluator_name = excluded.evaluator_name,
+    evaluator_role = excluded.evaluator_role, score_disiplin = excluded.score_disiplin,
+    score_kualitas = excluded.score_kualitas, score_tanggung_jawab = excluded.score_tanggung_jawab,
+    score_sikap = excluded.score_sikap, score_kerjasama = excluded.score_kerjasama,
+    avg_score = excluded.avg_score, recommendation = excluded.recommendation,
+    notes = excluded.notes, updated_at = now();
+  RETURN jsonb_build_object('ok', true, 'avg_score', average);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.os_quick_eval_get_context(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.os_quick_eval_submit_entry(text,uuid,text,text,integer,integer,integer,integer,integer,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.os_quick_eval_get_context(text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.os_quick_eval_submit_entry(text,uuid,text,text,integer,integer,integer,integer,integer,text,text) TO anon, authenticated;
+
+COMMIT;
+NOTIFY pgrst, 'reload schema';

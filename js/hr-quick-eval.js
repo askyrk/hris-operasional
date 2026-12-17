@@ -26,6 +26,8 @@
   }
   function resetForm() {
     form.reset();
+    session.selected.clear();
+    updateScope(session);
     form.elements.period.value = new Date().toLocaleDateString('id-ID', {...wib,month:'long',year:'numeric'});
     form.elements.expires.min = getTodayWIB();
   }
@@ -50,6 +52,59 @@
     return readRows(s, 'hris_employees', 'id,nama_lengkap,jabatan,location_id',
       q => q.eq('status_kerja','AKTIF').in('location_id', Array.from(s.locations.keys())));
   }
+  function targetStaff(staff, link) {
+    const ids = link.employee_ids?.length ? new Set(link.employee_ids) : null;
+    return staff.filter(p => link.location_ids.includes(p.location_id) && (!ids || ids.has(p.id)));
+  }
+  function scopeLabel(link) {
+    return link.employee_ids?.length ? link.employee_ids.length + ' anggota dipilih' : 'Semua di lokasi';
+  }
+  function updateScope(s) {
+    const locations = new FormData(form).getAll('location');
+    el('scope').hidden = !locations.length;
+    el('picker').hidden = form.elements.scope.value !== 'specific';
+    s.candidates = targetStaff(s.staff, {location_ids:locations});
+    const eligible = new Set(s.candidates.map(p => p.id));
+    for (const id of s.selected) if (!eligible.has(id)) s.selected.delete(id);
+    const job = el('job');
+    const previous = job.value;
+    const jobs = new Set(s.candidates.map(p => p.jabatan).filter(Boolean));
+    job.replaceChildren(new Option('Semua jabatan',''));
+    for (const title of Array.from(jobs).sort()) job.add(new Option(title,title));
+    if (jobs.has(previous)) job.value = previous;
+    renderMembers(s);
+  }
+  function renderMembers(s) {
+    const search = el('search-name').value.trim().toLowerCase();
+    const job = el('job').value;
+    s.visible = s.candidates.filter(p => (!job || job === p.jabatan) &&
+      (p.nama_lengkap || '').toLowerCase().includes(search));
+    el('count').textContent = s.selected.size + ' anggota dipilih';
+    el('members').innerHTML = s.visible.map(p =>
+      '<label class="flex items-center gap-2 p-2"><input type="checkbox" value="' + escapeHtml(p.id) + '"' +
+      (s.selected.has(p.id) ? ' checked' : '') + '><span>' + escapeHtml(p.nama_lengkap) +
+      ' · ' + escapeHtml(p.jabatan || '—') + ' · ' + escapeHtml(s.locations.get(p.location_id)) +
+      '</span></label>').join('') || 'Tidak ada anggota yang cocok.';
+  }
+  el('locations').onchange = () => updateScope(session);
+  el('scope').onchange = event => {
+    if (event.target.name === 'scope') updateScope(session);
+  };
+  el('search-name').oninput = el('job').onchange = () => renderMembers(session);
+  el('members').onchange = ({target}) => {
+    if (target.checked) session.selected.add(target.value);
+    else session.selected.delete(target.value);
+    el('count').textContent = session.selected.size + ' anggota dipilih';
+  };
+  el('select').onclick = () => {
+    for (const p of session.visible) session.selected.add(p.id);
+    renderMembers(session);
+  };
+  el('clear').onclick = () => {
+    session.selected.clear();
+    renderMembers(session);
+  };
+
   function renderLinks(s, staff, entries) {
     const evaluated = new Map();
     for (const row of entries) {
@@ -60,7 +115,7 @@
       '" class="rounded-lg text-xs px-3 py-2.5 font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 ' +
       (action === 'delete' ? 'text-rose-600 dark:text-rose-400' : '') + '">' + escapeHtml(label) + '</button>';
     el('list').innerHTML = s.links.map(link => {
-      const group = staff.filter(p => link.location_ids.includes(p.location_id));
+      const group = targetStaff(staff,link);
       const done = group.filter(p => evaluated.get(link.id)?.has(p.id)).length;
       const expired = link.expires_at && Date.parse(link.expires_at) <= Date.now();
       const state = expired ? 'Kedaluwarsa' : link.is_active ? 'Aktif' : 'Nonaktif';
@@ -69,6 +124,8 @@
         '<div class="flex items-start justify-between gap-3"><h4 class="font-bold break-words min-w-0">' + escapeHtml(link.title) +
         '</h4><span class="text-xs font-semibold px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800">' + escapeHtml(state) + '</span></div>' +
         '<p class="text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(link.period_label) + ' · ' + escapeHtml(names) + '</p>' +
+        '<div class="flex items-center gap-2 flex-wrap text-xs">' + escapeHtml(link.evaluator_name || '') +
+        '<span class="rounded-full px-2 py-1 bg-slate-100 dark:bg-slate-800">' + escapeHtml(scopeLabel(link)) + '</span></div>' +
         (link.expires_at ? '<p class="text-xs">Batas ' + escapeHtml(dateTime(link.expires_at)) + ' WIB</p>' : '') +
         '<p class="font-bold text-teal-700 dark:text-teal-300">' + escapeHtml(done + '/' + group.length) + ' dinilai</p>' +
         '<div class="flex flex-wrap gap-2">' + btn('copy','Salin Link') + btn('toggle',link.is_active ? 'Nonaktifkan' : 'Aktifkan') +
@@ -80,11 +137,13 @@
     const version = ++s.version;
     try {
       const [links, staff, entries] = await Promise.all([
-        readRows(s,linkTable,'id,company_id,title,period_label,location_ids,token,is_active,expires_at,created_at'),
+        readRows(s,linkTable,'id,company_id,title,period_label,location_ids,employee_ids,evaluator_name,evaluator_role,token,is_active,expires_at,created_at'),
         employees(s), readRows(s,entryTable,'link_id,employee_id')
       ]);
       if (!current(s) || s.version !== version) return;
       s.links = links.filter(link => scoped(s,link)).sort((a,b) => b.created_at.localeCompare(a.created_at));
+      s.staff = staff.sort((a,b) => (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '', 'id'));
+      updateScope(s);
       renderLinks(s,staff,entries);
     } catch {
       if (current(s) && s.version === version) status('Daftar gagal diperbarui. Periksa koneksi dan pemasangan SQL Penilaian Khusus.',true);
@@ -100,8 +159,8 @@
     if (!scoped(s,link)) return;
     const results = new Map(rows.map(r => [r.employee_id,r]));
     const data = [['No','Lokasi','Nama Karyawan','Jabatan','Status','Penilai','Jabatan Penilai',
-      'Kedisiplinan','Kualitas Kerja','Tanggung Jawab','Sikap & Kerapian','Kerja Sama','Rata-rata','Rekomendasi','Catatan','Waktu Input (WIB)']];
-    const group = staff.filter(p => link.location_ids.includes(p.location_id));
+      'Kedisiplinan','Kualitas Kerja','Tanggung Jawab','Sikap & Kerapian','Kerja Sama','Rata-rata','Rekomendasi','Catatan','Waktu Input (WIB)','Korlap / Penilai Link','Cakupan']];
+    const group = targetStaff(staff,link);
     group.sort((a,b) => s.locations.get(a.location_id).localeCompare(s.locations.get(b.location_id),'id') ||
       (a.nama_lengkap || '').localeCompare(b.nama_lengkap || '','id'));
     group.forEach((p,i) => {
@@ -109,10 +168,10 @@
       data.push([i+1,s.locations.get(p.location_id),p.nama_lengkap,p.jabatan,r ? 'Sudah Dinilai' : 'Belum Dinilai',
         r?.evaluator_name,r?.evaluator_role,r?.score_disiplin,r?.score_kualitas,r?.score_tanggung_jawab,
         r?.score_sikap,r?.score_kerjasama,r ? Number(r.avg_score) : null,r?.recommendation,r?.notes,
-        r ? dateTime(r.updated_at || r.submitted_at) : '']);
+        r ? dateTime(r.updated_at || r.submitted_at) : '',link.evaluator_name,scopeLabel(link)]);
     });
     const sheet = XLSX.utils.aoa_to_sheet(data);
-    sheet['!cols'] = [6,24,30,22,18,24,22,15,16,20,20,15,13,22,48,25].map(wch => ({wch}));
+    sheet['!cols'] = [6,24,30,22,18,24,22,15,16,20,20,15,13,22,48,25,28,24].map(wch => ({wch}));
     sheet['!autofilter'] = {ref:sheet['!ref']};
     for (let i=2; i<=data.length; i++) if (sheet['M'+i]) sheet['M'+i].z = '0.00';
     const book = XLSX.utils.book_new();
@@ -125,7 +184,7 @@
   async function perform(s, action) {
     if (!current(s) || s.busy) return;
     s.busy = true;
-    form.querySelector('button').disabled = true;
+    form.querySelector('button[type=submit]').disabled = true;
     status('Memproses…');
     try {
       await action();
@@ -133,7 +192,7 @@
       if (current(s)) status('Tindakan gagal. Periksa koneksi dan hak akses, lalu coba lagi.',true);
     } finally {
       s.busy = false;
-      if (current(s)) form.querySelector('button').disabled = false;
+      if (current(s)) form.querySelector('button[type=submit]').disabled = false;
     }
   }
   form.onsubmit = event => {
@@ -148,7 +207,15 @@
       if (!title || !period || !ids.length || !ids.every(id => s.locations.has(id) && window.hrIsLocationAllowed(id))) {
         return status('Isi judul, periode, dan pilih minimal satu lokasi.',true);
       }
+      const specific = fields.get('scope') === 'specific';
+      const members = targetStaff(s.staff, {location_ids:ids}).filter(p => s.selected.has(p.id));
+      if (specific && (!members.length || members.length !== s.selected.size)) {
+        return status('Pilih minimal satu anggota aktif di lokasi terpilih.',true);
+      }
       const {error} = await sb.from(linkTable).insert({
+        evaluator_name:fields.get('evaluator').trim() || null,
+        evaluator_role:fields.get('role').trim() || 'Korlap',
+        employee_ids:specific ? members.map(p => p.id) : null,
         company_id:s.company, title, period_label:period, location_ids:ids,
         expires_at:expires ? expires + 'T23:59:59.999+07:00' : null, created_by:s.access.user_id
       });
@@ -194,17 +261,19 @@
     session = null;
     el('list').replaceChildren();
     el('locations').replaceChildren();
+    el('members').replaceChildren();
+    el('job').replaceChildren();
   };
   window.openQuickEval = function () {
     if (!allowed() || dialog.open) return;
     const locations = new Map(hrCache.locations.filter(l => window.hrIsLocationAllowed(l.id) &&
       (!l.company_id || l.company_id === activeCompany.id)).map(l => [l.id,l.nama_lokasi]));
-    const s = session = {access:window.HR_ACCESS,company:activeCompany.id,locations,links:[],version:0};
+    const s = session = {access:window.HR_ACCESS,company:activeCompany.id,locations,links:[],staff:[],selected:new Set(),version:0};
     el('locations').innerHTML = Array.from(locations, ([id,name]) =>
       '<label class="flex gap-2 items-center p-2"><input type="checkbox" name="location" value="' +
       escapeHtml(id) + '">' + escapeHtml(name) + '</label>').join('');
     resetForm();
-    form.querySelector('button').disabled = !locations.size;
+    form.querySelector('button[type=submit]').disabled = !locations.size;
     el('create').open = false;
     status(locations.size ? '' : 'Tidak ada lokasi yang diizinkan.');
     el('list').textContent = locations.size ? 'Memuat link…' : '';

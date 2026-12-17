@@ -308,7 +308,7 @@ function loadHrData(notify, skipDashboard) {
   var cid = activeCompany.id;
   return Promise.all([
     sb.from('hris_locations').select('*').eq('company_id', cid).order('kota'),
-    sb.from('hris_employees').select('*, hris_locations(nama_lokasi, kota)').eq('company_id', cid).order('nama_lengkap'),
+    employeePages(cid),
     sb.from('hris_bpjs').select('*, hris_employees(id, nik_karyawan, nama_lengkap, nik_ktp, no_kk, status_kerja, location_id)').eq('company_id', cid),
     sb.from('hris_requests').select('*, hris_employees(nik_karyawan, nama_lengkap, location_id)').eq('company_id', cid).order('created_at', { ascending: false })
   ]).then(function(r) {
@@ -2837,6 +2837,119 @@ function openAddEmpModal() {
       '</div>' +
     '</form>'
   );
+}
+
+// Ambil semua halaman agar preview dan daftar master tidak terpotong batas PostgREST.
+async function employeePages(company, locationId) {
+  const data = [];
+  const columns = locationId ? 'nama_lengkap' : '*, hris_locations(nama_lokasi, kota)';
+  while (true) {
+    const query = sb.from('hris_employees').select(columns, {count:'exact'}).eq('company_id', company);
+    if (locationId) query.eq('location_id', locationId);
+    const result = await query.order('nama_lengkap').order('id').range(data.length, data.length + 499);
+    const page = checkedRows(result);
+    data.push(...page);
+    if (result.count != null && data.length >= result.count) return {data};
+    if (!page.length) {
+      if (result.count == null) return {data};
+      throw new Error('Daftar karyawan tidak lengkap.');
+    }
+  }
+}
+
+function parsePasteNames(text, employees, skip) {
+  const clean = value => (value || '').trim().replace(/\s+/g, ' ');
+  const existing = new Set(employees.map(e => clean(e.nama_lengkap).toLowerCase()));
+  const seen = new Set();
+  const rows = [], ready = [];
+  let repeated = 0, known = 0;
+  for (const line of text.split(/\r\n?|\n/)) {
+    const name = clean(line.trim().replace(/^(?:\d+[.)]|[-•])\s*/, ''));
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const reasons = [];
+    if (seen.has(key)) { repeated++; reasons.push('berulang'); }
+    if (existing.has(key)) { known++; reasons.push('sudah ada di lokasi'); }
+    seen.add(key);
+    if (!skip || !reasons.length) ready.push(name);
+    rows.push({name, warning:reasons.join(', ')});
+  }
+  return {rows, ready, repeated, known};
+}
+
+function openPasteNames() {
+  const access = window.HR_ACCESS;
+  const company = activeCompany?.id;
+  const allowed = () => company && company === activeCompany?.id && access === window.HR_ACCESS &&
+    access?.loaded && window.hrCanAccess('emp');
+  if (!allowed()) return;
+  const dialog = document.getElementById('paste-names');
+  const form = dialog.querySelector('form');
+  const {placement, names, job, skip} = form.elements;
+  const save = form.querySelector('[type=submit]');
+  const summary = document.getElementById('paste-summary');
+  const list = document.getElementById('paste-preview');
+  const locations = hrCache.locations.filter(l => l.company_id === company && window.hrIsLocationAllowed(l.id));
+  const valid = () => allowed() && locations.some(l => l.id === placement.value) &&
+    window.hrIsLocationAllowed(placement.value);
+  form.reset();
+  placement.replaceChildren(new Option('Pilih lokasi', ''));
+  for (const l of locations) placement.add(new Option(l.nama_lokasi, l.id));
+  let busy = false, hasNames = false;
+  function preview(employees) {
+    const result = parsePasteNames(names.value, employees, skip.checked);
+    summary.textContent = result.ready.length + ' nama siap ditambah · ' + result.repeated +
+      ' baris berulang · ' + result.known + ' sudah ada di lokasi';
+    list.innerHTML = result.rows.map(r => '<li>' + escapeHtml(r.name) + (r.warning ?
+      ' <span class="text-amber-700 dark:text-amber-300">(' + escapeHtml(r.warning) +
+      (skip.checked ? ' · dilewati' : '') + ')</span>' : '') + '</li>').join('');
+    hasNames = result.ready.length > 0;
+    save.disabled = busy || !valid() || !hasNames;
+    return result.ready;
+  }
+  form.oninput = () => preview(hrCache.employees.filter(e => e.location_id === placement.value));
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  dialog.onclose = () => { form.reset(); list.replaceChildren(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (busy || !valid() || !hasNames) return;
+    const locationId = placement.value;
+    busy = true;
+    form.querySelector('fieldset').disabled = save.disabled = form.querySelector('[type=button]').disabled = true;
+    summary.textContent = 'Memeriksa nama di lokasi…';
+    try {
+      const existing = await employeePages(company, locationId);
+      if (!valid() || !dialog.open || placement.value !== locationId) return dialog.close();
+      const ready = preview(existing.data);
+      if (!ready.length) return;
+      const rows = ready.map(nama_lengkap => {
+        const pin = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+        return {
+          company_id:company, location_id:locationId, nama_lengkap, jabatan:job.value.trim(),
+          status_kerja:'AKTIF', kategori:'OS', work_pattern:'5_HARI', is_shift_24h:false,
+          nik_karyawan:'OS-' + crypto.randomUUID().replace(/-/g, '').slice(0,13).toUpperCase(),
+          nik_ktp:null, no_kk:null, no_rekening:null, pin, pin_code:pin
+        };
+      });
+      summary.textContent = 'Menyimpan ' + rows.length + ' karyawan…';
+      // Satu INSERT atomik agar kegagalan tidak menyisakan sebagian nama.
+      const {error} = await sb.from('hris_employees').insert(rows);
+      if (error) throw error;
+      dialog.close();
+      if (allowed()) {
+        showToast(rows.length + ' karyawan berhasil ditambahkan.');
+        loadHrData();
+      }
+    } catch {
+      summary.textContent = 'Gagal memeriksa atau menyimpan karyawan. Periksa koneksi dan hak akses.';
+    } finally {
+      busy = false;
+      form.querySelector('fieldset').disabled = form.querySelector('[type=button]').disabled = false;
+      save.disabled = !valid() || !hasNames;
+    }
+  };
+  form.oninput();
+  dialog.showModal();
 }
 
 function openImportCsvModal() {

@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS public.os_quick_eval_entries (
     AND recommendation <> 'Perlu Pembinaan') OR length(trim(coalesce(notes, ''))) >= 5)
 );
 
+ALTER TABLE public.os_quick_eval_links
+  ADD COLUMN IF NOT EXISTS evaluator_name text,
+  ADD COLUMN IF NOT EXISTS evaluator_role text DEFAULT 'Korlap',
+  ADD COLUMN IF NOT EXISTS employee_ids uuid[];
+
 ALTER TABLE public.os_quick_eval_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.os_quick_eval_entries ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.os_quick_eval_links, public.os_quick_eval_entries FROM PUBLIC, anon;
@@ -72,6 +77,7 @@ CREATE POLICY quick_entries_admin ON public.os_quick_eval_entries FOR ALL TO aut
     JOIN public.hris_employees e ON e.company_id = q.company_id AND e.location_id = ANY(q.location_ids)
     WHERE q.id = os_quick_eval_entries.link_id AND q.company_id = os_quick_eval_entries.company_id
       AND os_quick_eval_entries.location_id = ANY(q.location_ids) AND e.id = os_quick_eval_entries.employee_id
+      AND (coalesce(cardinality(q.employee_ids), 0) = 0 OR e.id = ANY(q.employee_ids))
   )
 );
 
@@ -94,6 +100,7 @@ BEGIN
       SELECT e.id, e.nama_lengkap AS nama, e.jabatan, e.location_id, l.name AS location_name
       FROM public.hris_employees e JOIN locations l ON l.id = e.location_id
       WHERE e.company_id = q.company_id AND e.status_kerja = 'AKTIF'
+        AND (coalesce(cardinality(q.employee_ids), 0) = 0 OR e.id = ANY(q.employee_ids))
     ), entries AS (
       SELECT a.employee_id, a.evaluator_name, a.evaluator_role, a.score_disiplin, a.score_kualitas,
         a.score_tanggung_jawab, a.score_sikap, a.score_kerjasama, a.avg_score,
@@ -102,6 +109,7 @@ BEGIN
       WHERE a.link_id = q.id AND a.company_id = q.company_id AND a.location_id = ANY(q.location_ids)
     )
     SELECT jsonb_build_object('ok', true, 'title', q.title, 'period_label', q.period_label, 'expires_at', q.expires_at,
+      'evaluator_name', q.evaluator_name, 'evaluator_role', q.evaluator_role,
       'locations', coalesce((SELECT jsonb_agg(l ORDER BY l.name) FROM locations l), '[]'::jsonb),
       'employees', coalesce((SELECT jsonb_agg(e ORDER BY e.nama, e.id) FROM employees e), '[]'::jsonb),
       'entries', coalesce((SELECT jsonb_agg(a) FROM entries a), '[]'::jsonb))
@@ -131,6 +139,7 @@ BEGIN
   SELECT e.location_id INTO loc FROM public.hris_employees e
   JOIN public.hris_locations l ON l.id = e.location_id AND l.company_id = e.company_id
   WHERE e.id = p_employee_id AND e.company_id = q.company_id AND e.location_id = ANY(q.location_ids)
+    AND (coalesce(cardinality(q.employee_ids), 0) = 0 OR p_employee_id = ANY(q.employee_ids))
     AND e.status_kerja = 'AKTIF' FOR SHARE OF e, l;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Karyawan tidak tersedia untuk link ini.');

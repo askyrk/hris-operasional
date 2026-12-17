@@ -13,14 +13,16 @@
   el('theme').onclick = () => document.documentElement.classList.toggle('dark');
 
   // Hindari menyimpan token akses sebagai kunci localStorage.
-  async function restoreIdentity() {
+  async function restoreIdentity(link) {
+    el('author').value = link.evaluator_name || '';
+    el('role').value = link.evaluator_role || 'Korlap';
     try {
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
       storageKey = 'quick-eval:' + Array.from(new Uint8Array(hash)).join('-');
       const saved = JSON.parse(localStorage.getItem(storageKey));
       if (saved && saved.until > Date.now()) {
-        el('author').value = saved.name;
-        el('role').value = saved.role;
+        el('author').value = saved.name?.trim() || el('author').value;
+        el('role').value = saved.role?.trim() || el('role').value;
       } else localStorage.removeItem(storageKey);
     } catch {}
   }
@@ -133,7 +135,7 @@
         const {data,error} = await sb.rpc('os_quick_eval_get_context', {p_token: token});
         if (error) throw error;
         if (data?.ok) {
-          await restoreIdentity();
+          await restoreIdentity(data);
           el('title').textContent = data.title;
           el('period').textContent = data.period_label;
           people = data.employees;
