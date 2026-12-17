@@ -56,6 +56,7 @@
           <button class="choice" data-mode="done">Sudah Dinilai</button>
         </div>
       </div>
+      <button id="top-open" type="button" hidden class="w-full rounded-xl p-3 font-bold bg-teal-50 text-teal-800 border border-teal-200 dark:bg-teal-950 dark:border-teal-800 dark:text-teal-200"></button>
       <div id="people" class="space-y-2"></div>
     </div>
   </main>
@@ -67,24 +68,13 @@
       </div>
       <div class="flex justify-between text-xs text-slate-500 dark:text-slate-300"><span>1 · Sangat kurang</span><span>5 · Sangat baik</span></div>
       <section class="space-y-3">
-        <h3 class="font-bold text-teal-700 dark:text-teal-300">A. Indikator Umum (60%)</h3>
+        <h3 class="font-bold text-teal-700 dark:text-teal-300">A. Indikator Umum</h3>
         <div id="general" class="space-y-3"></div>
       </section>
       <section class="space-y-3 border-t border-slate-200 dark:border-slate-700 pt-4">
         <h3 id="category" class="font-bold text-teal-700 dark:text-teal-300"></h3>
         <div id="special" class="space-y-3"></div>
       </section>
-      <div class="grid grid-cols-2 gap-2 rounded-xl p-3 bg-teal-50 dark:bg-teal-950 font-semibold" aria-live="polite">
-        <div>Skor Berbobot<output id="average" class="block text-lg font-bold"></output></div>
-        <div>Skor Akhir<output id="final-score" class="block text-lg font-bold"></output></div>
-      </div>
-      <div>
-        <label class="flex items-center gap-2 font-semibold">
-          <input id="candidate" type="checkbox" aria-describedby="quota" class="size-5 accent-teal-700">
-          Tandai sebagai Kandidat Terbaik
-        </label>
-        <p id="quota" role="status" class="mt-1 text-xs text-slate-600 dark:text-slate-300"></p>
-      </div>
       <label class="block font-semibold">Rekomendasi
         <select required id="recommendation" class="field">
           <option value="">Pilih rekomendasi</option><option>Sangat Baik</option><option>Pertahankan</option><option>Perlu Pembinaan</option>
@@ -98,8 +88,25 @@
       <button id="save" class="w-full rounded-xl p-3 bg-[#0F2942] dark:bg-teal-300 text-white dark:text-slate-950 font-bold disabled:opacity-50">Simpan Penilaian</button>
     </form>
   </dialog>
+  <dialog id="top-dialog" aria-labelledby="top-title" class="w-[calc(100%-1rem)] max-w-lg rounded-2xl bg-white dark:bg-slate-900 text-inherit backdrop:bg-slate-950/60">
+    <form id="top-form" class="flex flex-col gap-3 max-h-[92dvh] p-4" novalidate>
+      <div>
+        <h2 id="top-title" class="text-lg font-bold"></h2>
+        <p id="top-description" class="mt-1 text-slate-600 dark:text-slate-300"></p>
+      </div>
+      <input type="search" id="top-search" aria-label="Cari nama kandidat" placeholder="Cari nama karyawan…" class="field">
+      <p id="top-count" role="status" class="font-bold text-teal-700 dark:text-teal-300"></p>
+      <div id="top-list" class="overflow-y-auto overscroll-contain divide-y divide-slate-200 dark:divide-slate-700"></div>
+      <p id="top-empty" hidden>Tidak ada nama yang cocok.</p>
+      <p id="top-error" role="alert" class="empty:hidden text-rose-600 dark:text-rose-400"></p>
+      <div class="flex gap-2">
+        <button type="button" id="top-later" class="choice px-4">Nanti Saja</button>
+        <button type="submit" id="top-save" class="flex-1 rounded-xl p-3 bg-[#0F2942] dark:bg-teal-300 text-white dark:text-slate-950 font-bold disabled:opacity-50"></button>
+      </div>
+    </form>
+  </dialog>
   <script src="/config.js"></script>
   <script src="/js/quick-eval-indicators.js?v=20261218-2"></script>
-  <script src="/js/quick-eval.js?v=20261218-2"></script>
+  <script src="/js/quick-eval.js?v=20261218-3"></script>
 </body>
 </html>

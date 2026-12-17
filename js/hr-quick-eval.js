@@ -151,7 +151,7 @@
   }
 
   async function exportExcel(s, link) {
-    const fields = 'employee_id,evaluator_name,evaluator_role,role_category,is_top_candidate,score_disiplin,' +
+    const fields = 'employee_id,evaluator_name,evaluator_role,role_category,is_top_candidate,top_candidate_reason,score_disiplin,' +
       'score_tanggung_jawab,score_etika,score_kerjasama,score_sop,score_khusus_1,score_khusus_2,score_khusus_3,' +
       'score_kualitas,score_sikap,avg_score,weighted_score,recommendation,notes,submitted_at,updated_at';
     const [staff, rows] = await Promise.all([
@@ -159,7 +159,7 @@
     ]);
     if (!scoped(s,link)) return;
     const results = new Map(rows.map(r => [r.employee_id,r]));
-    const data = [['Peringkat','Lokasi','Nama Karyawan','Jabatan','Kategori Indikator','Status','Kandidat Terbaik',
+    const data = [['Peringkat','Lokasi','Nama Karyawan','Jabatan','Kategori Indikator','Status','Kandidat Terbaik','Alasan Kandidat Terbaik',
       'Penilai','Jabatan Penilai','Kedisiplinan (15%)','Tanggung Jawab (15%)','Etika & Perilaku (10%)',
       'Kerja Sama (10%)','Kepatuhan SOP (10%)','Indikator Khusus 1 (20%)','Nilai Khusus 1',
       'Indikator Khusus 2 (10%)','Nilai Khusus 2','Indikator Khusus 3 (10%)','Nilai Khusus 3',
@@ -183,17 +183,17 @@
       }
       data.push([r?.weighted_score != null ? i+1 : null,location,p.nama_lengkap,p.jabatan,
         legacy ? '5 indikator lama' : indicators.category,r ? 'Sudah Dinilai' : 'Belum Dinilai',
-        r ? (r.is_top_candidate ? 'Ya' : 'Tidak') : '',r?.evaluator_name,r?.evaluator_role,
+        r ? (r.is_top_candidate ? 'Ya' : 'Tidak') : '',r?.top_candidate_reason,r?.evaluator_name,r?.evaluator_role,
         ...indicators.general.map(([key]) => r?.[key]),
         ...indicators.special.flatMap(([key,label]) => [legacy ? '' : label,r?.[key]]),
         r && !legacy ? Number(r.avg_score) : null,r?.weighted_score ?? null,r?.recommendation,r?.notes,
         r ? dateTime(r.updated_at || r.submitted_at) : '']);
     });
     const sheet = XLSX.utils.aoa_to_sheet(data);
-    sheet['!cols'] = [12,24,30,22,23,18,20,24,22,21,25,24,21,23,40,17,40,17,40,17,23,22,22,48,25].map(wch => ({wch}));
+    sheet['!cols'] = [12,24,30,22,23,18,20,44,24,22,21,25,24,21,23,40,17,40,17,40,17,23,22,22,48,25].map(wch => ({wch}));
     sheet['!autofilter'] = {ref:sheet['!ref']};
     for (let i=2; i<=data.length; i++) {
-      for (const col of ['U','V']) if (sheet[col+i]) sheet[col+i].z = '0.00';
+      for (const col of ['V','W']) if (sheet[col+i]) sheet[col+i].z = '0.00';
     }
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book,sheet,'Penilaian Khusus');
