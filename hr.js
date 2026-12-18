@@ -333,6 +333,7 @@ function loadHrData(notify, skipDashboard) {
       hrCache.requests = allReqs;
     }
 
+    syncEmpJabatanFilter();
     renderLocations(); renderEmployees(); renderBpjs(); renderRequests(); loadAttendance();
     if (typeof window.hrApplyRbacToUI === 'function') window.hrApplyRbacToUI();
     if (!skipDashboard && typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(!!notify);
@@ -2430,6 +2431,8 @@ function resetEmpFilters() {
   if (stEl) stEl.value = 'AKTIF';
   if (lEl) lEl.value = '';
   if (pEl) pEl.value = '';
+  var jabatanEl = document.getElementById('filter-emp-jabatan');
+  if (jabatanEl) jabatanEl.value = '';
   renderEmployees();
 }
 
@@ -2709,6 +2712,31 @@ function openEmployeeDrawer(empId) {
   emp360Load(e);
 }
 
+function empJabatanKey(label) {
+  return label ? 'jabatan:' + label.toLowerCase() : 'empty';
+}
+
+function syncEmpJabatanFilter() {
+  const select = document.getElementById('filter-emp-jabatan');
+  if (!select) return;
+  const previous = select.value;
+  const labels = new Map();
+  for (const employee of hrCache.employees) {
+    if (!canAccessRow('emp', employee)) continue;
+    const label = (employee.jabatan || '').trim();
+    const key = empJabatanKey(label);
+    if (label && !labels.has(key)) labels.set(key, label);
+  }
+
+  const options = Array.from(labels)
+    .sort((a, b) => a[1].localeCompare(b[1], 'id', { sensitivity: 'base' }))
+    .map(([key, label]) => '<option value="' + escapeHtml(key) + '">' + escapeHtml(label) + '</option>');
+  // Pertahankan dua opsi bawaan dari admin.html.
+  select.length = 2;
+  select.insertAdjacentHTML('beforeend', options.join(''));
+  select.value = previous === 'empty' || labels.has(previous) ? previous : '';
+}
+
 function renderEmployees() {
   var searchEl = document.getElementById('search-emp');
   var statusEl = document.getElementById('filter-emp-status');
@@ -2719,21 +2747,20 @@ function renderEmployees() {
   var locId = locEl ? locEl.value : '';
   var patFilter = patFilterEl ? patFilterEl.value : '';
 
-  // Bersihkan ID yang sudah tidak ada di daftar karyawan
-  var validIds = new Set();
-  hrCache.employees.forEach(function(e) { validIds.add(e.id); });
-  empSelectedIds.forEach(function(id) { if (!validIds.has(id)) empSelectedIds.delete(id); });
+  var jabatanFilter = document.getElementById('filter-emp-jabatan')?.value || '';
 
   empVisibleIds = [];
   var aktif = 0, html = '';
   hrCache.employees.forEach(function(e) {
     var isAktif = e.status_kerja === 'AKTIF';
     if (isAktif) aktif++;
+    if (!canAccessRow('emp', e)) return;
     if (stFilter === 'AKTIF' && !isAktif) return;
     if (stFilter === 'NONAKTIF' && isAktif) return;
     if (locId && e.location_id !== locId) return;
     var empPattern = e.work_pattern || '5_HARI';
     if (patFilter && empPattern !== patFilter) return;
+    if (jabatanFilter && empJabatanKey((e.jabatan || '').trim()) !== jabatanFilter) return;
     var match = !q || (e.nama_lengkap || '').toLowerCase().indexOf(q) !== -1 || (e.nik_ktp || '').indexOf(q) !== -1 || (e.no_hp || '').indexOf(q) !== -1;
     if (!match) return;
 
@@ -2769,12 +2796,16 @@ function renderEmployees() {
   var kEmpEl = document.getElementById('k-emp');
   if (kEmpEl) kEmpEl.textContent = aktif;
 
-  var hasFilter = !!(q || locId || patFilter || stFilter !== 'AKTIF');
+  // Aksi massal hanya berlaku untuk pilihan yang masih terlihat.
+  var visibleIds = new Set(empVisibleIds);
+  empSelectedIds.forEach(function(id) { if (!visibleIds.has(id)) empSelectedIds.delete(id); });
+
+  var hasFilter = !!(q || locId || patFilter || jabatanFilter || stFilter !== 'AKTIF');
   var emptyEmpHtml = (typeof window.hrEmptyStateHtml === 'function')
     ? window.hrEmptyStateHtml({
         colspan: 8,
         title: hasFilter ? 'Tidak ada karyawan sesuai filter' : 'Belum ada data karyawan aktif',
-        description: hasFilter ? 'Coba ubah kata kunci pencarian, status kerja, lokasi, atau pola kerja.' : 'Klik tombol + Tambah Karyawan atau Import CSV untuk menambahkan data.',
+        description: hasFilter ? 'Coba ubah kata kunci pencarian, status kerja, lokasi, pola kerja, atau jabatan.' : 'Klik tombol + Tambah Karyawan atau Import CSV untuk menambahkan data.',
         resetOnclick: hasFilter ? 'resetEmpFilters()' : ''
       })
     : '<tr><td colspan="8" class="py-8 px-4 text-center text-slate-400">Tidak ada data karyawan untuk filter ini.</td></tr>';
