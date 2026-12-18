@@ -97,6 +97,7 @@ function openModal(html) {
 
 function closeModal() {
   var mbx = document.getElementById('modal-body');
+  if (mbx?.querySelector('#adm-password, #adm-credentials')) mbx.replaceChildren();
   if (mbx) { mbx.classList.remove('max-w-5xl'); mbx.classList.add('max-w-2xl'); }
   var bg = document.getElementById('modal-bg');
   bg.classList.add('hidden');

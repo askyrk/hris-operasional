@@ -6,6 +6,7 @@
 //   GET  /api/storage-health  -> cek kesiapan binding R2 (env.PHOTOS_BUCKET)
 //   POST /api/upload-photo    -> validasi kategori, ukuran, magic bytes -> R2
 //   GET  /api/photo?key=...   -> validasi anti path-traversal -> stream dari R2
+//   POST /api/admin/provision-user -> buat akun login untuk admin perusahaan
 //   POST /api/storage-list    -> daftar & kuota arsip R2 per tenant (Admin Auth)
 //   POST /api/storage-delete  -> hapus batch arsip R2 per tenant (Super Admin)
 //   *    (lainnya)            -> teruskan ke env.ASSETS.fetch(request)
@@ -306,6 +307,110 @@ async function handleGetPhoto(request, env, url) {
   }
 
   return new Response(object.body, { status: 200, headers });
+}
+
+function temporaryPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let password;
+  do {
+    password = '';
+    while (password.length < 12) {
+      for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
+        if (byte >= 256 - (256 % alphabet.length)) continue;
+        password += alphabet[byte % alphabet.length];
+        if (password.length === 12) break;
+      }
+    }
+  } while (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password));
+  return password;
+}
+
+// Some Auth versions ignore filter. Always match exactly and follow pagination.
+async function findAuthUser(url, headers, email) {
+  const size = 100;
+  for (let page = 1; ; page++) {
+    const query = new URLSearchParams({ filter: email, page, per_page: size });
+    const response = await fetch(url + '?' + query, { headers, redirect: 'error' });
+    if (!response.ok) throw new Error('Auth lookup failed');
+    const { users } = await response.json();
+    if (!Array.isArray(users)) throw new Error('Invalid Auth response');
+    const match = users.find(user => user.email?.toLowerCase() === email);
+    if (match) return match;
+    if (users.length < size && !response.headers.get('link')?.includes('rel="next"')) return null;
+  }
+}
+
+async function handleProvisionUser(request, env) {
+  const fail = (status, message) => jsonResponse({ ok: false, message }, status);
+  const authorization = request.headers.get('Authorization') || '';
+  if (!/^Bearer\s+\S+$/i.test(authorization)) return fail(401, 'Token autentikasi admin diperlukan.');
+  const secret = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!secret) return fail(503, 'Layanan pembuatan akun otomatis belum dikonfigurasi (SUPABASE_SERVICE_ROLE_KEY belum diatur di Cloudflare Worker).');
+  const base = (env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  const headers = { apikey: secret, Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' };
+  const unavailable = () => fail(502, 'Gagal memproses akun login di Supabase. Silakan coba lagi.');
+  try {
+    const auth = await fetch(base + '/auth/v1/user', {
+      headers: { apikey: secret, Authorization: authorization }, redirect: 'error'
+    });
+    if (auth.status >= 500) return unavailable();
+    if (!auth.ok) return fail(401, 'Sesi login admin tidak valid.');
+    const caller = await auth.json();
+    if (!UUID_RE.test(caller?.id)) return fail(401, 'Sesi login admin tidak valid.');
+
+    const body = await request.json().catch(() => null);
+    const company = body?.company_id;
+    if (typeof company !== 'string' || !UUID_RE.test(company)) return fail(400, 'Perusahaan tidak valid.');
+    const query = new URLSearchParams({
+      user_id: 'eq.' + caller.id, company_id: 'eq.' + company,
+      select: 'user_id,company_id,is_active,permissions'
+    });
+    const roles = await fetch(base + '/rest/v1/user_roles?' + query, { headers, redirect: 'error' });
+    if (!roles.ok) return unavailable();
+    const rows = await roles.json();
+    const role = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+    const perms = role?.permissions;
+    // Match hr_is_company_super_admin: legacy full access or explicit action, never role label alone.
+    const legacy = perms === null || (perms && typeof perms === 'object' && !Array.isArray(perms) && !Object.keys(perms).length);
+    if (role?.user_id !== caller.id || role.company_id !== company || role.is_active !== true ||
+        !(legacy || (Array.isArray(perms?.actions) && perms.actions.includes('manage_admins')))) {
+      return fail(403, 'Anda tidak memiliki izin mengelola admin perusahaan ini.');
+    }
+
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const name = typeof body.display_name === 'string' ? body.display_name.trim() : '';
+    const custom = body.custom_password ?? '';
+    if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email)) return fail(400, 'Email tidak valid.');
+    if (typeof custom !== 'string' || (custom && Array.from(custom).length < 8)) {
+      return fail(400, 'Password awal minimal 8 karakter.');
+    }
+
+    const url = base + '/auth/v1/admin/users';
+    const existing = user => user?.id
+      ? jsonResponse({ status: 'existing', user_id: user.id, email })
+      : unavailable();
+    const found = await findAuthUser(url, headers, email);
+    if (found) return existing(found);
+    const password = custom || temporaryPassword();
+    const created = await fetch(url, {
+      method: 'POST', headers, redirect: 'error',
+      body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { full_name: name || email.split('@')[0] } })
+    });
+    if (!created.ok) {
+      // A concurrent request may have created the same account.
+      if ([409, 422].includes(created.status)) {
+        const concurrent = await findAuthUser(url, headers, email);
+        if (concurrent) return existing(concurrent);
+        return fail(400, 'Akun gagal dibuat. Periksa email dan kebijakan password.');
+      }
+      return unavailable();
+    }
+    const user = await created.json();
+    if (!user?.id || user.email?.toLowerCase() !== email) return unavailable();
+    return jsonResponse({ status: 'created', user_id: user.id, email, temp_password: password });
+  } catch {
+    return unavailable();
+  }
 }
 
 async function verifyAdminSession(request, env, companyIdRaw) {
@@ -625,6 +730,11 @@ async function route(request, env) {
       return handleGetPhoto(request, env, url);
     }
     return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+  }
+
+  if (pathname === '/api/admin/provision-user') {
+    if (request.method !== 'POST') return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);
+    return handleProvisionUser(request, env);
   }
 
   if (pathname === '/api/storage-list') {

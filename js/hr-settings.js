@@ -692,7 +692,9 @@
   };
 
   window._hrSettingsOpenAdminModal = function(userRoleId) {
+    if (!window.hrCanAccess('set', 'manage_admins')) return;
     var existing = userRoleId ? setState.admins.find(function(x) { return x.id === userRoleId; }) : null;
+    if (userRoleId && !existing) return;
     var isEdit = !!existing;
     var curPerms = (existing && existing.permissions && Object.keys(existing.permissions).length)
       ? existing.permissions
@@ -748,14 +750,17 @@
 
     openModal(
       '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
-        '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">' + (isEdit ? 'Edit Hak Akses Admin' : '+ Tambah Admin Perusahaan') + '</h3><p class="text-xs text-slate-500 mt-0.5">Email harus sudah terdaftar pada sistem akun login.</p></div>' +
+        '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">' + (isEdit ? 'Edit Hak Akses Admin' : '+ Tambah Admin Perusahaan') + '</h3><p class="text-xs text-slate-500 mt-0.5">' + (isEdit ? 'Perbarui hak akses akun ini.' : 'Jika email belum terdaftar, sistem akan otomatis membuatkan akun login dan password sementara.') + '</p></div>' +
         '<button type="button" onclick="closeModal()" class="p-1 text-slate-400">✕</button>' +
       '</div>' +
-      '<form onsubmit="window._hrSettingsSaveAdmin(event)" class="space-y-4">' +
+      '<form id="adm-access-form" class="space-y-4">' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div><label class="' + LBL_CLS + '">Email Akun <span class="text-rose-600">*</span></label><input type="email" id="adm-email" value="' + escapeHtml(existing ? (existing.email || '') : '') + '" ' + (isEdit ? 'readonly' : 'required') + ' placeholder="nama@perusahaan.com" class="' + INP_CLS + (isEdit ? ' opacity-75' : '') + '" /></div>' +
           '<div><label class="' + LBL_CLS + '">Nama Tampilan</label><input id="adm-name" value="' + escapeHtml(existing ? (existing.display_name || '') : '') + '" placeholder="Misal: Rina — PIC Surabaya" class="' + INP_CLS + '" /></div>' +
         '</div>' +
+        (isEdit ? '' : '<div><label for="adm-password" class="' + LBL_CLS + '">Password Awal (opsional)</label>' +
+          '<input type="password" autocomplete="new-password" id="adm-password" minlength="8" placeholder="Kosongkan untuk generate password otomatis" class="' + INP_CLS + '" />' +
+          '<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Minimal 8 karakter. Password akun yang sudah terdaftar tetap sama.</p></div>') +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">' +
           '<div>' +
             '<label class="' + LBL_CLS + '">Label Role</label>' +
@@ -799,6 +804,8 @@
         '</div>' +
       '</form>'
     );
+    const access = window.HR_ACCESS;
+    document.getElementById('adm-access-form').onsubmit = ev => saveAdmin(ev, access, isEdit);
   };
 
   window._hrSettingsApplyRolePreset = function(presetKey) {
@@ -823,10 +830,46 @@
     if (list) list.classList.toggle('hidden', !sel || sel.value !== 'SELECTED');
   };
 
-  window._hrSettingsSaveAdmin = function(ev) {
+  function showAdminCredentials(account, notice) {
+    const login = window.location.origin + '/admin';
+    const title = notice ? 'Akun Login Dibuat' : 'Akun Admin Siap Digunakan';
+    openModal(
+      '<div id="adm-credentials" class="space-y-4 text-sm text-[#0F2942] dark:text-slate-100">' +
+        '<h3 class="text-base font-bold">' + title + '</h3>' +
+        (notice ? '<p role="alert" class="text-amber-700 dark:text-amber-300">' + escapeHtml(notice) + '</p>' : '') +
+        '<dl class="space-y-3 rounded-xl bg-slate-50 dark:bg-slate-800 p-4 break-all">' +
+          '<div><dt class="text-xs font-semibold">Email akun</dt><dd>' + escapeHtml(account.email) + '</dd></div>' +
+          '<div><dt class="text-xs font-semibold">Password sementara</dt><dd class="font-mono tabular-nums select-all whitespace-pre-wrap">' + escapeHtml(account.temp_password) + '</dd></div>' +
+          '<div><dt class="text-xs font-semibold">Link login</dt><dd><a class="underline" target="_blank" rel="noopener" href="' + escapeHtml(login) + '">' + escapeHtml(login) + '</a></dd></div>' +
+        '</dl><p class="text-xs">Simpan password sebelum menutup jendela ini. Bagikan hanya kepada pemilik akun.</p>' +
+        '<div class="flex flex-wrap justify-end gap-2">' +
+          '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border dark:border-slate-700">Tutup</button>' +
+          (notice ? '' : '<button type="button" id="adm-copy-wa" class="px-4 py-2 rounded-xl font-bold bg-[#0F2942] dark:bg-[#1E3A5F] text-white">Salin Pesan WA</button>') +
+        '</div></div>'
+    );
+    if (notice) return;
+    document.getElementById('adm-copy-wa').onclick = async function() {
+      const message = [
+        'Akun Admin Veropsa Anda siap digunakan.',
+        'Login: ' + login, 'Email: ' + account.email, 'Password sementara: ' + account.temp_password,
+        '', 'Segera ganti password setelah login dan jangan bagikan kepada siapa pun.'
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(message);
+        showToast('Pesan WA disalin.');
+      } catch {
+        showToast('Gagal menyalin pesan. Silakan salin secara manual.', true);
+      }
+    };
+  }
+
+  async function saveAdmin(ev, access, isEdit) {
     ev.preventDefault();
-    if (!activeCompany) return;
-    var email = document.getElementById('adm-email').value.trim();
+    const allowed = () => access && access === window.HR_ACCESS && access.company_id === activeCompany?.id &&
+      window.hrCanAccess('set', 'manage_admins');
+    if (!allowed()) return;
+    const password = document.getElementById('adm-password');
+    const email = document.getElementById('adm-email').value.trim().toLowerCase();
     var displayName = document.getElementById('adm-name').value.trim();
     var role = document.getElementById('adm-role').value;
     var isActive = document.getElementById('adm-active').checked;
@@ -849,31 +892,64 @@
       }
     }
 
-    var btn = document.getElementById('btn-save-admin');
-    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
-
-    sb.rpc('hr_admin_upsert_user_by_email', {
-      p_company_id: activeCompany.id,
-      p_email: email,
-      p_role: role,
-      p_display_name: displayName || null,
-      p_permissions: {
-        menus: menus,
-        actions: actions,
-        allowed_location_ids: allowedLocs
-      },
-      p_is_active: isActive
-    }).then(function(res) {
-      if (btn) { btn.disabled = false; btn.textContent = 'Simpan Akses Admin'; }
-      if (res.error || !res.data || !res.data.ok) {
-        showToast((res.data && res.data.message) || (res.error && res.error.message) || 'Gagal menyimpan admin.', true);
-        return;
+    const btn = document.getElementById('btn-save-admin');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+    let account;
+    const current = () => allowed() && btn.isConnected;
+    const failed = message => {
+      if (!current()) return;
+      if (account?.status === 'created') {
+        showAdminCredentials(account, 'Penyimpanan akses belum terkonfirmasi. Simpan password, lalu periksa daftar admin dan ulangi bila perlu. ' + message);
+      } else {
+        showToast(message, true);
       }
-      closeModal();
-      showToast(res.data.message || 'Akses admin tersimpan');
+    };
+    try {
+      if (!isEdit) {
+        const token = await getAdminAccessToken();
+        if (!current()) return;
+        const response = await fetch('/api/admin/provision-user', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            company_id: access.company_id, email, display_name: displayName,
+            custom_password: password.value || undefined
+          })
+        });
+        const result = await response.json();
+        if (!current()) return;
+        if (!response.ok) return failed(result.message || 'Gagal membuat akun login.');
+        if (!['created', 'existing'].includes(result.status) || !result.user_id || result.email !== email ||
+            (result.status === 'created' && !result.temp_password)) return failed('Respons akun login tidak valid.');
+        account = result;
+        password.value = '';
+      }
+      const res = await sb.rpc('hr_admin_upsert_user_by_email', {
+        p_company_id: access.company_id,
+        p_email: email,
+        p_role: role,
+        p_display_name: displayName || null,
+        p_permissions: { menus, actions, allowed_location_ids: allowedLocs },
+        p_is_active: isActive
+      });
+      if (!current()) return;
+      if (res.error || !res.data?.ok) return failed(res.data?.message || res.error?.message || 'Gagal menyimpan admin.');
+      if (account?.status === 'created') {
+        showAdminCredentials(account, isActive ? '' : 'Akses admin disimpan dalam keadaan nonaktif.');
+      } else {
+        closeModal();
+        showToast(account ? 'Akses admin berhasil ditambahkan (menggunakan akun login yang sudah terdaftar).' : res.data.message || 'Akses admin tersimpan');
+      }
       window._hrSettingsLoadAdmins(true);
-    });
-  };
+    } catch {
+      failed('Periksa koneksi dan sesi login Anda.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Simpan Akses Admin';
+    }
+  }
 
   window._hrSettingsRemoveAdmin = function(userRoleId) {
     var u = setState.admins.find(function(x) { return x.id === userRoleId; });
