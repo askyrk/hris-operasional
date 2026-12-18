@@ -359,8 +359,10 @@ async function handleProvisionUser(request, env) {
   async function upstream(step, url, options) {
     stage = step;
     status = 'network';
-    const response = await fetch(url, { ...options, redirect: 'error' });
+    const response = await fetch(url, { ...options, redirect: 'manual' });
     status = response.status;
+    // Never forward caller or service credentials to a redirect target.
+    if (status >= 300 && status < 400) throw new Error('Unexpected Supabase redirect');
     return response;
   }
   const unavailable = () => fail(502, `Gagal memproses akun login di Supabase. Silakan coba lagi. [${stage}:${status}]`);

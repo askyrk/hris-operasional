@@ -1,5 +1,6 @@
 // Run with Node 22.7+ using node --test tests/worker.test.mjs
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
 
@@ -96,9 +97,15 @@ const target = { id: '00000000-0000-4000-8000-000000000004', email: 'admin@examp
 const provisionBody = { company_id, email: '  ADMIN@Example.test ', display_name: 'Rina' };
 const manager = { ok: true, user_id: callerId, is_active: true, permissions: { actions: ['manage_admins'] } };
 
+test('Worker avoids the unsupported redirect error mode', () => {
+  const source = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\bredirect\b['"]?\s*:\s*['"`]error['"`]/);
+});
+
 function mockProvision(t, { access = manager, authStatus = 200, checkStatus = 200, findStatus = 200, users = [], createStatus = 200 } = {}) {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.redirect, 'manual');
     const { origin, pathname, searchParams } = new URL(url);
     assert.equal(origin, provisionEnv.SUPABASE_URL);
     const headers = new Headers(options.headers);
@@ -214,5 +221,22 @@ for (const [options, code, status = 502] of [
     const text = await response.text();
     assert.ok(JSON.parse(text).message.includes('[' + code + ']'));
     assert.doesNotMatch(text, /Example234|mock-server-only|Bearer test|mock-anon|admin@example/);
+  });
+}
+
+for (const [stage, status, step] of [
+  ['auth_user', 301, 1],
+  ['check_admin', 302, 2],
+  ['find_user', 307, 3],
+  ['create_user', 308, 4]
+]) {
+  test('provision rejects redirects at ' + stage, async t => {
+    mockProvision(t);
+    fetch.mock.mockImplementationOnce(() => Response.redirect('https://redirect.test/', status), step - 1);
+    const response = await request(provisionEnv, provisionPath, provisionBody);
+    assert.equal(response.status, 502);
+    assert.ok((await response.json()).message.includes(`[${stage}:${status}]`));
+    assert.equal(fetch.mock.callCount(), step);
+    for (const call of fetch.mock.calls) assert.equal(call.arguments[1].redirect, 'manual');
   });
 }
