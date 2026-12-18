@@ -869,6 +869,7 @@
             <option value="Cleaning Service"></option>
             <option value="Driver"></option>
             <option value="Pramubakti"></option>
+            <option value="Maintenance"></option>
             <option value="Resepsionis"></option>
             <option value="Teknisi"></option>
             <option value="Admin Lapangan"></option>
@@ -899,6 +900,7 @@
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" onclick="openBulkKorlapModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0D9488] border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40">Atur / Pindah Korlap</button>
+                <button type="button" data-rbac-menu="emp" onclick="openBulkJabatanModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Ubah Jabatan</button>
                 <button type="button" onclick="openBulkPatternModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Ubah Pola Kerja</button>
                 <button type="button" onclick="openBulkLocationModal()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Pindah Lokasi</button>
                 <button type="button" data-rbac-menu="emp" data-rbac-action="deactivate_emp" onclick="bulkDeactivateEmployees()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Nonaktifkan Massal</button>
@@ -1083,7 +1085,7 @@
   <script src="/config.js"></script>
   <script src="/js/storage-helper.js"></script>
   <script src="/js/hr-ui.js?v=20261213-ui"></script>
-  <script src="/hr.js?v=20261218-1"></script>
+  <script src="/hr.js?v=20261218-2"></script>
   <script src="/js/hr-dashboard.js"></script>
   <script src="/js/hr-settings.js?v=20261216-audit"></script>
   <script src="/js/quick-eval-indicators.js?v=20261218-2"></script>

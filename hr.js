@@ -2840,9 +2840,9 @@ function openAddEmpModal() {
 }
 
 // Ambil semua halaman agar preview dan daftar master tidak terpotong batas PostgREST.
-async function employeePages(company, locationId) {
+async function employeePages(company, locationId, fields) {
   const data = [];
-  const columns = locationId ? 'nama_lengkap' : '*, hris_locations(nama_lokasi, kota)';
+  const columns = fields || (locationId ? 'nama_lengkap' : '*, hris_locations(nama_lokasi, kota)');
   while (true) {
     const query = sb.from('hris_employees').select(columns, {count:'exact'}).eq('company_id', company);
     if (locationId) query.eq('location_id', locationId);
@@ -2953,20 +2953,26 @@ function openPasteNames() {
 }
 
 function openImportCsvModal() {
+  if (csvImportState.importing || !employeeWriteAllowed(window.HR_ACCESS)) return;
+  csvImportState.access = window.HR_ACCESS;
+  csvImportState.update = true;
+  csvImportState.index = null;
   if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
   var mb = document.getElementById('modal-body');
   if (mb) { mb.classList.remove('max-w-2xl'); mb.classList.add('max-w-5xl'); }
   csvImportState.rows = [];
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
-      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Sekali upload: Biodata (KTP, KK, Tgl Lahir, Alamat, HP, Bank, Rekening, Shift 24 Jam) + PIN otomatis + BPJS.</p></div>' +
+      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Karyawan baru memerlukan NIK, Nama dan Lokasi. PIN otomatis dan BPJS hanya untuk data baru.</p></div>' +
       '<button type="button" onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
     '</div>' +
     '<div class="space-y-4">' +
       '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">' +
-        '<div class="text-xs text-slate-600 dark:text-slate-300">Gunakan template resmi agar seluruh kolom terbaca otomatis.</div>' +
+        '<div class="text-xs text-slate-600 dark:text-slate-300">Untuk pembaruan, cukup gunakan NIK dan kolom yang ingin diubah, misalnya Jabatan.</div>' +
         '<button type="button" onclick="downloadEmpTemplate()" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">⬇ Download Template CSV</button>' +
       '</div>' +
+      '<label class="block text-sm font-semibold text-[#0F2942] dark:text-slate-100"><input id="csv-update" type="checkbox" checked onchange="csvImportState.update=this.checked;csvRenderPreview()" /> Perbarui data karyawan jika NIK sudah terdaftar (Mode Update)' +
+        '<span class="block text-xs font-normal text-slate-600 dark:text-slate-300">Kolom kosong di CSV tidak akan menghapus data lama.</span></label>' +
       '<div>' +
         '<label class="' + LBL_CLS + '">Pilih File CSV</label>' +
         '<input type="file" id="csv-file" accept=".csv" onchange="importEmpCSV()" class="w-full text-xs text-slate-600 dark:text-slate-300 rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-2 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-[#1D5BD6] dark:file:bg-blue-500/20 dark:file:text-blue-300 hover:file:bg-blue-100 cursor-pointer" />' +
@@ -3258,6 +3264,62 @@ function applyBulkKorlap(ev) {
   });
 }
 
+function employeeWriteAllowed(access) {
+  return access && access === window.HR_ACCESS && access.loaded && access.is_active === true &&
+    access.company_id === activeCompany?.id && window.hrCanAccess('emp');
+}
+
+function openBulkJabatanModal() {
+  const access = window.HR_ACCESS;
+  const ids = Array.from(empSelectedIds);
+  if (!ids.length || !employeeWriteAllowed(access)) return;
+  openModal(
+    '<form id="bulk-jabatan" class="space-y-4">' +
+      '<h3 class="font-bold text-[#0F2942] dark:text-white">Ubah Jabatan · <span class="tabular-nums">' + ids.length + '</span> karyawan</h3>' +
+      '<label class="' + LBL_CLS + '">Jabatan baru<input name="jabatan" required list="dl-jabatan" placeholder="Pilih atau ketik jabatan" class="' + INP_CLS + '" /></label>' +
+      '<div class="flex justify-end gap-3"><button type="button" onclick="closeModal()">Batal</button>' +
+      '<button type="submit" class="rounded-xl px-4 py-2 text-sm font-bold bg-[#0F2942] dark:bg-[#1E3A5F] text-white disabled:opacity-50">Terapkan</button></div>' +
+    '</form>'
+  );
+  const form = document.getElementById('bulk-jabatan');
+  const button = form.querySelector('[type=submit]');
+  form.onsubmit = async function(ev) {
+    ev.preventDefault();
+    const jabatan = form.elements.jabatan.value.trim();
+    if (button.disabled || !employeeWriteAllowed(access)) return;
+    if (!jabatan) return showToast('Jabatan wajib diisi.', true);
+    const allowed = new Set(hrCache.employees.filter(e => canAccessRow('emp', e)).map(e => e.id));
+    if (ids.some(id => !allowed.has(id))) return showToast('Pilihan di luar akses lokasi.', true);
+    button.disabled = true;
+    let saved = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        if (!employeeWriteAllowed(access)) throw new Error('Akses berubah.');
+        const chunk = ids.slice(i, i + 100);
+        const query = sb.from('hris_employees').update({ jabatan }).eq('company_id', access.company_id).in('id', chunk);
+        const locations = window.hrGetAllowedLocationIds();
+        if (locations) query.in('location_id', locations);
+        const rows = checkedRows(await query.select('id'));
+        saved += rows.length;
+        if (rows.length !== chunk.length) throw new Error('Periksa kembali akses lokasi.');
+      }
+    } catch (err) {
+      showToast('Tersimpan ' + saved + '/' + ids.length + '. ' + err.message, true);
+    } finally {
+      if (employeeWriteAllowed(access)) {
+        if (saved) {
+          window.hrLogAudit?.('KARYAWAN', 'BULK_SET_JABATAN', saved + ' karyawan', { count: saved });
+          clearEmpSelection();
+          if (form.isConnected) closeModal();
+          if (saved === ids.length) showToast('Jabatan ' + saved + ' karyawan diperbarui.');
+          await loadHrData();
+        }
+        button.disabled = false;
+      }
+    }
+  };
+}
+
 function openBulkPatternModal() {
   var ids = Array.from(empSelectedIds);
   if (!ids.length) return;
@@ -3514,7 +3576,7 @@ var csvImportState = { rows: [], onlyBad: false, uid: 0, importing: false };
 
 function csvAllowedLocations() {
   return (hrCache.locations || []).filter(function(l) {
-    return window.hrIsLocationAllowed(l.id);
+    return l.company_id === activeCompany.id && window.hrIsLocationAllowed(l.id);
   });
 }
 
@@ -3526,44 +3588,119 @@ function csvNormPhone(raw) {
   return d;
 }
 
+const csvLabels = {
+  nama_lengkap: 'Nama', jabatan: 'Jabatan', location_id: 'Lokasi', no_hp: 'No. HP',
+  no_kk: 'No. KK', nama_bank: 'Nama Bank', no_rekening: 'No. Rekening', alamat: 'Alamat',
+  tanggal_lahir: 'Tanggal Lahir', tanggal_masuk: 'Tanggal Masuk', kategori: 'Kategori',
+  work_pattern: 'Pola Kerja', status_kerja: 'Status', is_shift_24h: 'Shift 24 Jam'
+};
+
+function csvHeader(raw) {
+  const key = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const aliases = {
+    nik: 'nik_ktp', nama: 'nama_lengkap', lokasi: 'location_id', kodelokasi: 'location_id',
+    penempatan: 'location_id', penempatanutama: 'location_id', tgllahir: 'tanggal_lahir',
+    tglmasuk: 'tanggal_masuk', polakerja: 'work_pattern', status: 'status_kerja', shift24jam: 'is_shift_24h'
+  };
+  if (Object.hasOwn(aliases, key)) return aliases[key];
+  return [...Object.keys(csvLabels), 'nik_ktp', 'id_karyawan', 'no_jkn', 'no_kpj', 'faskes_tk1']
+    .find(field => field.replaceAll('_', '') === key);
+}
+
+function csvNik(value) {
+  return String(value || '').trim().replace(/^'/, '').replace(/\s/g, '');
+}
+
+// Cache tampilan sudah difilter lokasi. Periksa juga konflik identitas di perusahaan aktif.
+async function csvIdentityIndex(access) {
+  const { data } = await employeePages(access.company_id, null, 'id,company_id,nik_ktp,nik_karyawan,location_id');
+  if (!employeeWriteAllowed(access)) throw new Error('Akses berubah.');
+  const niks = new Map(), keys = new Set();
+  for (const e of data) {
+    if (e.company_id !== access.company_id) continue;
+    keys.add(String(e.nik_karyawan || '').trim().toUpperCase());
+    const nik = csvNik(e.nik_ktp);
+    if (!nik) continue;
+    niks.set(nik, niks.has(nik) ? 'NIK tidak unik di database' :
+      canAccessRow('emp', e) ? e : 'Di luar akses lokasi');
+  }
+  return { byNik: nik => niks.get(nik), hasKey: key => keys.has(key) };
+}
+
+const csvOptions = {
+  kategori: ['OS', 'INTERNAL'], work_pattern: ['5_HARI', '6_HARI', 'SHIFT'],
+  status_kerja: ['AKTIF', 'NONAKTIF', 'RESIGN', 'HABIS_KONTRAK']
+};
+
+function csvPatch(r, errors) {
+  const patch = {};
+  const values = { ...r.x, nama_lengkap: r.nama.trim(), no_hp: csvNormPhone(r.hp), location_id: r.locId };
+  for (const field of Object.keys(csvLabels)) {
+    if (!Object.hasOwn(r.x, field) || !values[field]) continue;
+    let v = values[field];
+    if (field === 'tanggal_lahir' || field === 'tanggal_masuk') v = parseCsvDate(v);
+    if (field === 'no_kk') v = v.replace(/^'/, '').replace(/\s/g, '');
+    if (field === 'is_shift_24h') {
+      if (/^(YA|YES|TRUE|1|24)$/i.test(v)) v = true;
+      else if (/^(TIDAK|NO|FALSE|0)$/i.test(v)) v = false;
+      else v = null;
+    }
+    if (csvOptions[field]) {
+      v = v.toUpperCase().replace(/[ -]+/g, '_');
+      if (!csvOptions[field].includes(v)) v = null;
+    }
+    if (field === 'status_kerja' && !window.hrCanAccess('emp', 'deactivate_emp')) errors.push('Tidak ada izin mengubah status');
+    if (v == null || v === '' || (field === 'no_kk' && !/^\d+$/.test(v))) errors.push(csvLabels[field] + ' tidak valid');
+    else patch[field] = v;
+  }
+  return patch;
+}
+
 function csvValidateAll() {
+  const { byNik, hasKey } = csvImportState.index;
   const nikCount = new Map(), keyCount = new Map();
-  csvImportState.rows.forEach(function(r) {
+  for (const r of csvImportState.rows) {
     const key = csvEmployeeKey(r);
-    if (r.nik) nikCount.set(r.nik, (nikCount.get(r.nik) || 0) + 1);
-    if (key) keyCount.set(key, (keyCount.get(key) || 0) + 1);
-  });
-  const existing = new Map(), existingNiks = new Map();
-  (hrCache.employees || []).forEach(function(e) {
-    if (e.nik_karyawan) existing.set(String(e.nik_karyawan).trim().toUpperCase(), e);
-    if (e.nik_ktp) existingNiks.set(String(e.nik_ktp), e);
-  });
-  var locs = csvAllowedLocations();
-  csvImportState.rows.forEach(function(r) {
-    var er = { nama: [], nik: [], hp: [], loc: [] }, wr = { nik: [], hp: [], loc: [] };
-    if (!String(r.nama || '').trim()) er.nama.push('Nama wajib diisi');
-    if (!r.nik) er.nik.push('NIK kosong');
-    else if (!/^\d{16}$/.test(r.nik)) er.nik.push('NIK harus 16 digit (kini ' + r.nik.length + ')');
+    nikCount.set(r.nik, (nikCount.get(r.nik) || 0) + 1);
+    keyCount.set(key, (keyCount.get(key) || 0) + 1);
+  }
+  const locs = new Set(csvAllowedLocations().map(l => l.id));
+  for (const r of csvImportState.rows) {
+    const er = r.errs = { nama: [], nik: [], hp: [], loc: [] };
+    r.warns = { hp: [] };
     const key = csvEmployeeKey(r);
-    const birth = r.x?.tanggal_lahir || r.x?.tgl_lahir;
-    if (birth && !parseCsvDate(birth)) er.nama.push('Tanggal lahir tidak valid: ' + birth);
+    const match = byNik(r.nik);
+    r.employee = typeof match === 'object' ? match : null;
+    r.patch = csvPatch(r, er.nama);
+    if (!/^\d{16}$/.test(r.nik)) er.nik.push('NIK harus 16 digit');
     if (nikCount.get(r.nik) > 1) er.nik.push('NIK duplikat di dalam file');
-    if (keyCount.get(key) > 1) er.nik.push('ID karyawan duplikat: ' + key);
-    const byNik = existingNiks.get(r.nik), byKey = existing.get(key);
-    if ((byNik && byNik !== byKey) || (byKey?.nik_ktp && String(byKey.nik_ktp) !== r.nik)) {
-      er.nik.push('NIK dan ID karyawan tidak sesuai dengan data yang ada');
-    } else if (byKey) {
-      wr.nik.push('Sudah ada di database (akan diperbarui)');
+    if (keyCount.get(key) > 1 && nikCount.get(r.nik) === 1) er.nik.push('ID karyawan duplikat');
+    if (typeof match === 'string') er.nik.push(match);
+    else if (r.employee) {
+      if (!canAccessRow('emp', match)) er.nik.push('Di luar akses lokasi');
+      if (!csvImportState.update) er.nik.push('NIK sudah terdaftar');
+      if (r.x.id_karyawan && key !== String(match.nik_karyawan).trim().toUpperCase()) er.nik.push('ID karyawan tidak sesuai');
+      if (!Object.keys(r.patch).length) er.nama.push('Tidak ada kolom yang dapat diperbarui');
+    } else {
+      if (hasKey(key)) er.nik.push('ID karyawan sudah terdaftar');
+      if (!r.patch.nama_lengkap || !r.patch.location_id) {
+        if (csvImportState.update) er.nik.push('NIK tidak ditemukan untuk update');
+        if (!r.patch.nama_lengkap) er.nama.push('Nama wajib untuk karyawan baru');
+        if (!r.locRaw && !r.locId) er.loc.push('Lokasi wajib untuk karyawan baru');
+      }
     }
-    if (r.hp) {
-      if (!/^08\d{8,11}$/.test(r.hp)) er.hp.push('Format HP tidak valid, gunakan 08xxxxxxxxxx (10–13 digit)');
-    }
-    if (r.hpFixedFrom) wr.hp.push('Diformat otomatis dari "' + r.hpFixedFrom + '"');
-    if (!r.locId) er.loc.push(r.locRaw ? 'Lokasi "' + r.locRaw + '" tidak ditemukan / di luar akses' : 'Lokasi wajib dipilih');
-    else if (!locs.some(function(l) { return l.id === r.locId; })) er.loc.push('Lokasi di luar akses Anda');
-    r.errs = er; r.warns = wr;
-    r.valid = !(er.nama.length || er.nik.length || er.hp.length || er.loc.length);
-  });
+    if (r.locRaw && !r.locId) er.loc.push('Lokasi "' + r.locRaw + '" tidak ditemukan, ambigu, atau di luar akses');
+    if (r.locId && !locs.has(r.locId)) er.loc.push('Di luar akses lokasi');
+    if ((r.hp || r.hpFixedFrom) && !/^08\d{8,11}$/.test(csvNormPhone(r.hp))) er.hp.push('Format HP tidak valid (10–13 digit)');
+    if (r.hpFixedFrom) r.warns.hp.push('Diformat otomatis dari "' + r.hpFixedFrom + '"');
+    r.valid = !Object.values(er).some(list => list.length);
+  }
+}
+
+function csvAction(r) {
+  if (!r.valid) return 'Dilewati';
+  const action = r.employee ? 'Perbarui · ' + Object.keys(r.patch).map(k => csvLabels[k]).join(', ') : 'Karyawan Baru';
+  return escapeHtml(action) + (r.patch.jabatan ? '<div class="font-normal">' + escapeHtml(r.patch.jabatan) + '</div>' : '');
 }
 
 function csvCellBadges(r, f) {
@@ -3577,23 +3714,27 @@ function csvSummaryHtml() {
   var rows = csvImportState.rows;
   var ok = rows.filter(function(r) { return r.valid; }).length;
   var bad = rows.length - ok;
+  const updates = rows.filter(r => r.valid && r.employee).length;
   var chip = function(label, n, cls) { return '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ' + cls + '">' + label + ' <span class="font-mono tabular-nums">' + n + '</span></span>'; };
   return chip('Total Baris', rows.length, 'bg-slate-100 text-[#0F2942] border-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700') +
-    chip('Valid', ok, 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30') +
-    chip('Perlu Perbaikan', bad, 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30');
+    chip('Akan Diperbarui', updates, 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:border-blue-500/30') +
+    chip('Karyawan Baru', ok - updates, 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30') +
+    chip('Dilewati / Error', bad, 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30');
 }
 
 function csvRowHtml(r) {
   var inp = 'w-full min-w-[110px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]';
-  var locOpts = '<option value="">-- Pilih lokasi --</option>' + csvAllowedLocations().map(function(l) {
+  var locOpts = !Object.hasOwn(r.x, 'location_id') ? '<option value="">—</option>' :
+    '<option value="">-- Pilih lokasi --</option>' + csvAllowedLocations().map(function(l) {
     return '<option value="' + escapeHtml(l.id) + '"' + (r.locId === l.id ? ' selected' : '') + '>' + escapeHtml(l.nama_lokasi) + (l.kode_lokasi ? ' (' + escapeHtml(l.kode_lokasi) + ')' : '') + '</option>';
   }).join('');
   var u = Number(r.uid);
   return '<td class="py-2 px-2 align-top font-mono tabular-nums text-[11px] text-slate-500">' + escapeHtml(r.line) + '</td>' +
-    '<td class="py-2 px-2 align-top"><input value="' + escapeHtml(r.nama) + '" oninput="csvEdit(' + u + ',\'nama\',this.value)" class="' + inp + '" /><div data-csv-b="nama">' + csvCellBadges(r, 'nama') + '</div></td>' +
+    '<td data-csv-action class="py-2 px-2 align-top text-xs font-semibold min-w-[140px]">' + csvAction(r) + '</td>' +
+    '<td class="py-2 px-2 align-top"><input ' + (Object.hasOwn(r.x, 'nama_lengkap') ? '' : 'disabled placeholder="—" ') + 'value="' + escapeHtml(r.nama) + '" oninput="csvEdit(' + u + ',\'nama\',this.value)" class="' + inp + '" /><div data-csv-b="nama">' + csvCellBadges(r, 'nama') + '</div></td>' +
     '<td class="py-2 px-2 align-top"><input value="' + escapeHtml(r.nik) + '" inputmode="numeric" oninput="csvEdit(' + u + ',\'nik\',this.value)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="nik">' + csvCellBadges(r, 'nik') + '</div></td>' +
-    '<td class="py-2 px-2 align-top"><input value="' + escapeHtml(r.hp) + '" inputmode="tel" oninput="csvEdit(' + u + ',\'hp\',this.value)" onchange="csvEditCommit(' + u + ',\'hp\',this)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="hp">' + csvCellBadges(r, 'hp') + '</div></td>' +
-    '<td class="py-2 px-2 align-top"><select onchange="csvEdit(' + u + ',\'locId\',this.value)" class="' + inp + '">' + locOpts + '</select><div data-csv-b="loc">' + csvCellBadges(r, 'loc') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><input ' + (Object.hasOwn(r.x, 'no_hp') ? '' : 'disabled placeholder="—" ') + 'value="' + escapeHtml(r.hp) + '" inputmode="tel" oninput="csvEdit(' + u + ',\'hp\',this.value)" onchange="csvEditCommit(' + u + ',\'hp\',this)" class="' + inp + ' font-mono tabular-nums" /><div data-csv-b="hp">' + csvCellBadges(r, 'hp') + '</div></td>' +
+    '<td class="py-2 px-2 align-top"><select ' + (Object.hasOwn(r.x, 'location_id') ? '' : 'disabled placeholder="—" ') + 'onchange="csvEdit(' + u + ',\'locId\',this.value)" class="' + inp + '">' + locOpts + '</select><div data-csv-b="loc">' + csvCellBadges(r, 'loc') + '</div></td>' +
     '<td class="py-2 px-2 align-top text-right"><button type="button" onclick="csvDelRow(' + u + ')" title="Hapus baris" class="px-2 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td>';
 }
 
@@ -3609,7 +3750,7 @@ function csvRenderPreview() {
   csvValidateAll();
   var shown = rows.filter(function(r) { return !csvImportState.onlyBad || !r.valid; });
   var body = shown.map(function(r) { return '<tr id="csv-row-' + escapeHtml(r.uid) + '" class="' + csvRowClass(r) + '">' + csvRowHtml(r) + '</tr>'; }).join('');
-  if (!shown.length) body = '<tr><td colspan="6" class="py-6 text-center text-xs text-slate-500">Tidak ada baris bermasalah. 🎉</td></tr>';
+  if (!shown.length) body = '<tr><td colspan="7" class="py-6 text-center text-xs text-slate-500">Tidak ada baris bermasalah. 🎉</td></tr>';
   var ok = rows.filter(function(r) { return r.valid; }).length;
   box.innerHTML =
     '<div class="space-y-3">' +
@@ -3618,7 +3759,7 @@ function csvRenderPreview() {
         '<label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer text-[#0F2942] dark:text-slate-200"><input type="checkbox" ' + (csvImportState.onlyBad ? 'checked' : '') + ' onchange="csvToggleBad(this.checked)" class="rounded border-slate-300" /> Tampilkan Hanya yang Bermasalah</label>' +
       '</div>' +
       '<div class="rounded-xl border border-slate-200 dark:border-slate-800 overflow-auto max-h-[46vh]">' +
-        '<table class="w-full text-left border-collapse text-sm"><thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-2.5 px-2 w-10">#</th><th class="py-2.5 px-2">Nama Lengkap</th><th class="py-2.5 px-2">NIK (16 digit)</th><th class="py-2.5 px-2">No. HP</th><th class="py-2.5 px-2">Lokasi</th><th class="py-2.5 px-2"></th></tr></thead>' +
+        '<table class="w-full text-left border-collapse text-sm"><thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-2.5 px-2 w-10">#</th><th class="py-2.5 px-2">Aksi / Kolom</th><th class="py-2.5 px-2">Nama Lengkap</th><th class="py-2.5 px-2">NIK (16 digit)</th><th class="py-2.5 px-2">No. HP</th><th class="py-2.5 px-2">Lokasi</th><th class="py-2.5 px-2"></th></tr></thead>' +
         '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' + body + '</tbody></table>' +
       '</div>' +
       '<div class="flex items-center justify-end gap-2 pt-1">' +
@@ -3633,6 +3774,7 @@ function csvRefreshStatus() {
     var tr = document.getElementById('csv-row-' + r.uid);
     if (!tr) return;
     tr.className = csvRowClass(r);
+    tr.querySelector('[data-csv-action]').innerHTML = csvAction(r);
     ['nama', 'nik', 'hp', 'loc'].forEach(function(f) {
       var d = tr.querySelector('[data-csv-b="' + f + '"]');
       if (d) d.innerHTML = csvCellBadges(r, f);
@@ -3652,7 +3794,7 @@ function csvFindRow(uid) {
 function csvEdit(uid, field, val) {
   var r = csvFindRow(uid);
   if (!r) return;
-  if (field === 'nik') r.nik = String(val || '').replace(/[^0-9]/g, '');
+  if (field === 'nik') r.nik = csvNik(val);
   else if (field === 'hp') { r.hp = String(val || '').trim(); r.hpFixedFrom = ''; }
   else if (field === 'locId') { r.locId = val || ''; r.locRaw = ''; }
   else r.nama = val;
@@ -3682,6 +3824,8 @@ function csvToggleBad(on) {
 }
 
 function importEmpCSV() {
+  const access = csvImportState.access;
+  if (!employeeWriteAllowed(access)) return;
   if (csvImportState.importing) return;
   if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
   var fileEl = document.getElementById('csv-file');
@@ -3699,40 +3843,17 @@ function importEmpCSV() {
     st.textContent = message;
   }
   reader.onerror = reader.onabort = () => failed('File CSV tidak dapat dibaca.');
-  reader.onload = function(e) {
-    if (!fileEl.isConnected || fileEl.files[0] !== file) return;
-    let lines;
+  reader.onload = async function(e) {
+    if (!fileEl.isConnected || fileEl.files[0] !== file || !employeeWriteAllowed(access)) return;
+    let rows;
     try {
-      lines = parseEmployeeCSV(e.target.result);
+      rows = csvReadRows(e.target.result);
+      const index = await csvIdentityIndex(access);
+      if (!fileEl.isConnected || fileEl.files[0] !== file) return;
+      csvImportState.index = index;
     } catch (err) {
       failed(err.message);
       return;
-    }
-    var headers = lines[0].cells.map(function(h) { return h.toLowerCase().replace(/[^a-z0-9_]/g, ''); });
-    var locs = csvAllowedLocations();
-    var locByKey = {};
-    locs.forEach(function(l) {
-      if (l.kode_lokasi) locByKey[String(l.kode_lokasi).trim().toUpperCase()] = l.id;
-      if (l.nama_lokasi) locByKey[String(l.nama_lokasi).trim().toUpperCase()] = l.id;
-    });
-
-    var rows = [];
-    for (var i = 1; i < lines.length; i++) {
-      var cols = lines[i].cells, obj = {};
-      if (cols.length > headers.length) return failed('Kolom berlebih pada baris ' + lines[i].line);
-      headers.forEach(function(h, idx) { obj[h] = (cols[idx] || '').trim(); });
-      var nik = (obj.nik_ktp || obj.nik || '').replace(/[^0-9]/g, '');
-      var locRaw = (obj.kode_lokasi || obj.lokasi || '').trim();
-      var hpRaw = obj.no_hp || '';
-      var hpNorm = csvNormPhone(hpRaw);
-      csvImportState.uid++;
-      rows.push({
-        uid: csvImportState.uid, line: lines[i].line, x: obj,
-        nama: obj.nama_lengkap || obj.nama || '', nik: nik,
-        hp: hpNorm, hpFixedFrom: (hpNorm && hpNorm !== hpRaw.trim()) ? hpRaw.trim() : '',
-        locId: locByKey[locRaw.toUpperCase()] || '', locRaw: locRaw,
-        errs: {}, warns: {}, valid: false
-      });
     }
     csvImportState.rows = rows;
     csvImportState.onlyBad = false;
@@ -3743,92 +3864,143 @@ function importEmpCSV() {
   reader.readAsText(file);
 }
 
-async function csvCommit() {
-  if (csvImportState.importing) return;
-  if (!hasFeature('people_import_csv')) { showToast('Fitur Import CSV belum aktif.', true); return; }
-  csvValidateAll();
-  var valid = csvImportState.rows.filter(function(r) { return r.valid; });
-  if (!valid.length) { showToast('Tidak ada baris valid untuk diimpor.', true); return; }
-  var skipped = csvImportState.rows.length - valid.length;
-  var empRows = [], bpjsMeta = new Map();
-  valid.forEach(function(r) {
-    var obj = r.x || {};
-    var pinAuto = r.nik.length >= 6 ? r.nik.slice(-6) : '123456';
-    var keyId = csvEmployeeKey(r);
-    var s24Raw = (obj.shift_24_jam || obj.is_shift_24h || '').toUpperCase();
-    var is24h = (s24Raw === 'YA' || s24Raw === 'YES' || s24Raw === 'TRUE' || s24Raw === '1' || s24Raw === '24');
-    empRows.push({
-      company_id: activeCompany.id, nik_karyawan: keyId, nik_ktp: r.nik, no_kk: (obj.no_kk || '').replace(/[^0-9]/g, ''),
-      nama_lengkap: String(r.nama).trim(), tanggal_lahir: parseCsvDate(obj.tanggal_lahir || obj.tgl_lahir),
-      kategori: (obj.kategori || 'OS').toUpperCase() === 'INTERNAL' ? 'INTERNAL' : 'OS',
-      jabatan: obj.jabatan || '', location_id: r.locId,
-      no_hp: r.hp || '', alamat: obj.alamat || '', nama_bank: obj.nama_bank || '', no_rekening: obj.no_rekening || '',
-      is_shift_24h: is24h, pin: pinAuto, pin_code: pinAuto
-    });
-    bpjsMeta.set(keyId, obj);
+function csvReadRows(text) {
+  const [head, ...lines] = parseEmployeeCSV(text);
+  const headers = head.cells.map(csvHeader);
+  const known = headers.filter(Boolean);
+  if (!known.includes('nik_ktp') || !known.some(h => Object.hasOwn(csvLabels, h))) {
+    throw new Error('Sertakan NIK dan minimal satu kolom biodata, misalnya Jabatan.');
+  }
+  if (new Set(known).size !== known.length) throw new Error('Ada kolom CSV yang berulang.');
+  const locations = new Map();
+  for (const loc of csvAllowedLocations()) {
+    for (const value of [loc.kode_lokasi, loc.nama_lokasi]) {
+      if (!value) continue;
+      const key = value.trim().toUpperCase();
+      locations.set(key, locations.has(key) && locations.get(key) !== loc.id ? '' : loc.id);
+    }
+  }
+  return lines.map(({ line, cells }) => {
+    if (cells.length > headers.length) throw new Error('Kolom berlebih pada baris ' + line);
+    const x = {};
+    headers.forEach((h, i) => { if (h) x[h] = cells[i] || ''; });
+    const locRaw = x.location_id || '';
+    const hp = csvNormPhone(x.no_hp);
+    return {
+      uid: ++csvImportState.uid, line, x, nik: csvNik(x.nik_ktp), nama: x.nama_lengkap || '',
+      hp, hpFixedFrom: hp !== x.no_hp ? x.no_hp || '' : '',
+      locRaw, locId: locations.get(locRaw.toUpperCase()) || ''
+    };
   });
+}
 
-  csvImportState.importing = true;
-  var btn = document.getElementById('btn-import-csv');
-  if (btn) btn.disabled = true;
-  var st = document.getElementById('import-status');
+function csvPlan() {
+  return JSON.stringify(csvImportState.rows.map(r => r.valid ? [r.employee?.id, r.nik, r.patch] : null));
+}
+
+async function csvCommit() {
+  const state = csvImportState, access = state.access;
+  const allowed = () => employeeWriteAllowed(access) && hasFeature('people_import_csv');
+  if (state.importing || !allowed() || !state.rows.length) return;
   const file = document.getElementById('csv-file');
-  if (file) file.disabled = true;
-  const size = 100;
-  let biodata = 0, bpjsOk = 0, bpjsFailed = 0, bpjsExisting = 0, failMsg = '';
+  const st = document.getElementById('import-status');
+  const btn = document.getElementById('btn-import-csv');
+  const controls = document.querySelectorAll('#csv-file, #csv-update, #import-preview :enabled');
+  const plan = csvPlan();
+  const valid = state.rows.filter(r => r.valid);
+  if (!valid.length) return;
+  state.importing = true;
+  controls.forEach(el => el.disabled = true);
+  let updated = 0, inserted = 0, bpjsOk = 0, bpjsExisting = 0, failure = '';
+  const skipped = state.rows.length - valid.length;
   try {
-    for (let offset = 0; offset < empRows.length; offset += size) {
-      const chunk = empRows.slice(offset, offset + size);
-      if (btn) btn.textContent = 'Menyimpan ' + biodata + '/' + empRows.length + ' karyawan...';
-      const employees = checkedRows(await sb.from('hris_employees')
-        .upsert(chunk, { onConflict: 'company_id,nik_karyawan' }).select('id, nik_karyawan'));
-      biodata += employees.length;
+    state.index = await csvIdentityIndex(access);
+    csvValidateAll();
+    if (plan !== csvPlan()) throw new Error('Data berubah. Periksa kembali pratinjau sebelum menyimpan.');
+    const updates = valid.filter(r => r.employee);
+    const additions = valid.filter(r => !r.employee);
+    const progress = () => {
+      if (!allowed()) throw new Error('Akses berubah.');
+      btn.textContent = 'Menyimpan ' + (updated + inserted) + '/' + valid.length + ' karyawan…';
+    };
+    // PATCH terpisah agar kolom yang tidak ada tidak pernah dikirim sebagai null.
+    for (let i = 0; i < updates.length; i += 6) {
+      progress();
+      const results = await Promise.allSettled(updates.slice(i, i + 6).map(async r => {
+        const e = r.employee;
+        if (!canAccessRow('emp', e) || (r.patch.location_id && !window.hrIsLocationAllowed(r.patch.location_id)) ||
+            (r.patch.status_kerja && !window.hrCanAccess('emp', 'deactivate_emp'))) throw new Error('Akses berubah.');
+        const query = sb.from('hris_employees').update(r.patch).eq('company_id', access.company_id)
+          .eq('id', e.id).eq('nik_ktp', e.nik_ktp);
+        if (e.location_id) query.eq('location_id', e.location_id);
+        else query.is('location_id', null);
+        if (checkedRows(await query.select('id')).length !== 1) throw new Error('Data berubah pada baris ' + r.line);
+        updated++;
+      }));
+      const error = results.find(result => result.status === 'rejected');
+      if (error) throw error.reason;
+    }
+    for (let i = 0; i < additions.length; i += 100) {
+      progress();
+      const chunk = additions.slice(i, i + 100);
+      const meta = new Map();
+      const payload = chunk.map(r => {
+        if (!window.hrIsLocationAllowed(r.locId) || (r.patch.status_kerja && !window.hrCanAccess('emp', 'deactivate_emp'))) {
+          throw new Error('Akses berubah.');
+        }
+        const key = csvEmployeeKey(r), pin = r.nik.slice(-6);
+        meta.set(key, r.x);
+        return { company_id: access.company_id, nik_karyawan: key, nik_ktp: r.nik,
+          pin, pin_code: pin, kategori: 'OS', is_shift_24h: false, ...r.patch };
+      });
+      const employees = checkedRows(await sb.from('hris_employees').insert(payload, { defaultToNull: false }).select('id,nik_karyawan'));
+      inserted += employees.length;
       if (employees.length !== chunk.length) throw new Error('Hasil penyimpanan biodata tidak lengkap.');
-
+      progress();
       const bpjsRows = employees.map(emp => {
-        const m = bpjsMeta.get(emp.nik_karyawan);
+        const m = meta.get(emp.nik_karyawan);
         return {
-          company_id: activeCompany.id, employee_id: emp.id,
+          company_id: access.company_id, employee_id: emp.id,
           no_jkn: m.no_jkn || null, faskes_tk1: m.faskes_tk1 || null,
           status_jkn: m.no_jkn ? 'AKTIF' : 'BELUM_DAFTAR',
           no_kpj: m.no_kpj || null, status_kpj: m.no_kpj ? 'AKTIF' : 'BELUM_DAFTAR'
         };
       });
-      // Jangan timpa kepesertaan lama dengan kolom kosong dari template.
-      const result = await sb.from('hris_bpjs')
-        .upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true, count: 'exact' });
+      const result = await sb.from('hris_bpjs').upsert(bpjsRows, { onConflict: 'employee_id', ignoreDuplicates: true, count: 'exact' });
       if (result.error) throw result.error;
-      const inserted = result.count ?? bpjsRows.length;
-      bpjsOk += inserted;
-      bpjsExisting += bpjsRows.length - inserted;
+      const created = result.count ?? bpjsRows.length;
+      bpjsOk += created;
+      bpjsExisting += bpjsRows.length - created;
     }
   } catch (err) {
-    bpjsFailed = biodata - bpjsOk - bpjsExisting;
-    failMsg = err.message || 'Koneksi terganggu';
+    failure = err.message || 'Koneksi terganggu';
   } finally {
-    csvImportState.importing = false;
-    if (file) file.disabled = false;
-  }
-
-  const summary = 'Biodata berhasil ' + biodata + '/' + empRows.length +
-    ' • BPJS berhasil ' + bpjsOk + ', gagal ' + bpjsFailed + ', sudah ada ' + bpjsExisting +
-    ' • Dilewati ' + skipped + ' baris tidak valid' +
-    (empRows.length > biodata ? ' • Belum tersimpan ' + (empRows.length - biodata) : '');
-  const message = failMsg ? summary + '. Impor terhenti: ' + failMsg : summary;
-  if (biodata) {
-    loadHrData();
-    window.hrLogAudit?.('KARYAWAN', 'IMPORT_CSV', summary, { imported: biodata, bpjsOk, bpjsFailed, bpjsExisting, skipped });
-  }
-  showToast(message, !!failMsg);
-  if (failMsg) {
-    if (st) {
-      st.className = 'text-xs font-semibold mt-2 text-rose-600';
-      st.textContent = message;
+    if (allowed() && (updated || inserted)) {
+      window.hrLogAudit?.('KARYAWAN', 'IMPORT_CSV', 'Import CSV', { updated, inserted, bpjsOk, bpjsExisting, skipped });
+      if (!await loadHrData()) failure += ' Muat ulang daftar karyawan.';
     }
-    csvRefreshStatus();
+    state.importing = false;
+    controls.forEach(el => el.disabled = false);
+  }
+  if (!allowed()) return;
+  const summary = 'Diperbarui ' + updated + ' • Baru ' + inserted + ' • BPJS baru ' + bpjsOk +
+    ', sudah ada ' + bpjsExisting + ', belum terkonfirmasi ' + (inserted - bpjsOk - bpjsExisting) +
+    ' • Dilewati ' + skipped + ' • Belum tersimpan ' + (valid.length - updated - inserted);
+  showToast(summary + (failure ? '. ' + failure : ''), !!failure);
+  if (!file.isConnected) { state.index = null; state.rows = []; return; }
+  if (failure) {
+    st.className = 'text-xs font-semibold mt-2 text-rose-600';
+    st.textContent = summary + '. ' + failure;
+    if (inserted || updated) {
+      state.index = null;
+      state.rows = [];
+      file.value = '';
+    }
+    csvRenderPreview();
     return;
   }
-  csvImportState.rows = [];
+  state.index = null;
+  state.rows = [];
   closeModal();
 }
 
