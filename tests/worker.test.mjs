@@ -90,32 +90,34 @@ test('quick evaluation serves both public paths without forwarding the token to 
 });
 
 const provisionPath = '/api/admin/provision-user';
-const provisionEnv = { SUPABASE_URL: 'https://auth.test', SUPABASE_SERVICE_ROLE_KEY: 'mock-server-only' };
+const provisionEnv = { SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'mock-anon', SUPABASE_SERVICE_ROLE_KEY: 'mock-server-only' };
 const callerId = '00000000-0000-4000-8000-000000000003';
 const target = { id: '00000000-0000-4000-8000-000000000004', email: 'admin@example.test' };
 const provisionBody = { company_id, email: '  ADMIN@Example.test ', display_name: 'Rina' };
-const manager = { user_id: callerId, company_id, is_active: true, permissions: { actions: ['manage_admins'] } };
+const manager = { ok: true, user_id: callerId, is_active: true, permissions: { actions: ['manage_admins'] } };
 
-function mockProvision(t, { roles = [manager], valid = true, users = [], createStatus = 200 } = {}) {
+function mockProvision(t, { access = manager, authStatus = 200, checkStatus = 200, findStatus = 200, users = [], createStatus = 200 } = {}) {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { origin, pathname, searchParams } = new URL(url);
     assert.equal(origin, provisionEnv.SUPABASE_URL);
     const headers = new Headers(options.headers);
-    assert.equal(headers.get('apikey'), provisionEnv.SUPABASE_SERVICE_ROLE_KEY);
     calls.push({ pathname, method: options.method || 'GET', body: options.body && JSON.parse(options.body) });
-    if (pathname === '/auth/v1/user') {
+    if (pathname === '/auth/v1/user' || pathname === '/rest/v1/rpc/hr_admin_get_my_access') {
+      assert.equal(headers.get('apikey'), provisionEnv.SUPABASE_ANON_KEY);
       assert.equal(headers.get('authorization'), 'Bearer test');
-      return Response.json({ id: callerId }, { status: valid ? 200 : 401 });
+      if (pathname === '/auth/v1/user') return Response.json({ id: callerId }, { status: authStatus });
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(options.body), { p_company_id: company_id });
+      return Response.json(access, { status: checkStatus });
     }
+    assert.equal(headers.get('apikey'), provisionEnv.SUPABASE_SERVICE_ROLE_KEY);
     assert.equal(headers.get('authorization'), 'Bearer ' + provisionEnv.SUPABASE_SERVICE_ROLE_KEY);
-    if (pathname === '/rest/v1/user_roles') {
-      assert.equal(searchParams.get('company_id'), 'eq.' + company_id);
-      assert.equal(searchParams.get('user_id'), 'eq.' + callerId);
-      return Response.json(roles);
-    }
     assert.equal(pathname, '/auth/v1/admin/users');
     if (options.method === 'POST') return Response.json(createStatus === 200 ? target : { message: options.body }, { status: createStatus });
+    if (findStatus === 'network') throw new Error('mock-server-only');
+    if (findStatus === 'invalid') return new Response('mock-server-only');
+    if (findStatus !== 200) return Response.json({ message: 'mock-server-only' }, { status: findStatus });
     const start = (Number(searchParams.get('page')) - 1) * 100;
     return Response.json({ users: users.slice(start, start + 100) });
   });
@@ -134,22 +136,23 @@ test('provision requires POST, bearer token and configured secret', async t => {
 });
 
 test('invalid session stops before role lookup', async t => {
-  const calls = mockProvision(t, { valid: false });
+  const calls = mockProvision(t, { authStatus: 401 });
   assert.equal((await request(provisionEnv, provisionPath, provisionBody)).status, 401);
   assert.equal(calls.length, 1);
 });
 
-for (const [reason, roles] of Object.entries({
-  'non-admin': [],
-  'inactive': [{ ...manager, is_active: false }],
-  'other company': [{ ...manager, company_id: target.id }],
-  'other caller': [{ ...manager, user_id: target.id }],
-  'label without permission': [{ ...manager, role: 'super_admin', permissions: { actions: [] } }]
+for (const [reason, access] of Object.entries({
+  'non-admin': { ok: false, is_active: false },
+  'inactive': { ...manager, is_active: false, is_super_admin: true },
+  'other company': { ...manager, company_id: target.id },
+  'other caller': { ...manager, user_id: target.id },
+  'label without permission': { ...manager, role: 'super_admin', permissions: { actions: [] } },
+  'unnormalized permissions': { ...manager, permissions: {} }
 })) {
   test('provision denies ' + reason, async t => {
-    const calls = mockProvision(t, { roles });
+    const calls = mockProvision(t, { access });
     assert.equal((await request(provisionEnv, provisionPath, provisionBody)).status, 403);
-    assert.deepEqual(calls.map(c => c.pathname), ['/auth/v1/user', '/rest/v1/user_roles']);
+    assert.deepEqual(calls.map(c => c.pathname), ['/auth/v1/user', '/rest/v1/rpc/hr_admin_get_my_access']);
   });
 }
 
@@ -167,12 +170,12 @@ test('existing account on later page keeps password unchanged', async t => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'existing', user_id: target.id, email: target.email });
   assert.equal(calls.length, 4);
-  assert.ok(calls.every(c => c.method === 'GET'));
+  assert.ok(calls.filter(c => c.pathname.includes('/admin/')).every(c => c.method === 'GET'));
 });
 
 for (const custom of [false, true]) {
   test('creates new admin with ' + (custom ? 'custom' : 'generated') + ' password', async t => {
-    const calls = mockProvision(t, { roles: custom ? [{ ...manager, permissions: {} }] : [manager] });
+    const calls = mockProvision(t, { access: custom ? { ...manager, is_super_admin: true, permissions: {} } : manager });
     const body = custom ? { ...provisionBody, display_name: '', custom_password: 'Example234' } : provisionBody;
     const response = await request(provisionEnv, provisionPath, body);
     assert.equal(response.status, 200);
@@ -189,9 +192,27 @@ for (const custom of [false, true]) {
   });
 }
 
-test('provision never relays sensitive upstream errors', async t => {
-  mockProvision(t, { createStatus: 500 });
-  const response = await request(provisionEnv, provisionPath, { ...provisionBody, custom_password: 'Example234' });
-  assert.equal(response.status, 502);
-  assert.doesNotMatch(await response.text(), /Example234|mock-server-only/);
+test('provision trims Supabase URL before removing trailing slashes', async t => {
+  mockProvision(t);
+  const env = { ...provisionEnv, SUPABASE_URL: '  https://auth.test///  ' };
+  assert.equal((await request(env, provisionPath, provisionBody)).status, 200);
 });
+
+for (const [options, code, status = 502] of [
+  [{ authStatus: 503 }, 'auth_user:503'],
+  [{ checkStatus: 400 }, 'check_admin:400'],
+  [{ findStatus: 403 }, 'find_user:403'],
+  [{ findStatus: 'network' }, 'find_user:network'],
+  [{ findStatus: 'invalid' }, 'find_user:200'],
+  [{ createStatus: 500 }, 'create_user:500'],
+  [{ createStatus: 422 }, 'create_user:422', 400]
+]) {
+  test('provision reports only safe diagnostics for ' + code, async t => {
+    mockProvision(t, options);
+    const response = await request(provisionEnv, provisionPath, { ...provisionBody, custom_password: 'Example234' });
+    assert.equal(response.status, status);
+    const text = await response.text();
+    assert.ok(JSON.parse(text).message.includes('[' + code + ']'));
+    assert.doesNotMatch(text, /Example234|mock-server-only|Bearer test|mock-anon|admin@example/);
+  });
+}

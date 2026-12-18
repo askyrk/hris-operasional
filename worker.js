@@ -326,11 +326,11 @@ function temporaryPassword() {
 }
 
 // Some Auth versions ignore filter. Always match exactly and follow pagination.
-async function findAuthUser(url, headers, email) {
+async function findAuthUser(email, fetchPage) {
   const size = 100;
   for (let page = 1; ; page++) {
     const query = new URLSearchParams({ filter: email, page, per_page: size });
-    const response = await fetch(url + '?' + query, { headers, redirect: 'error' });
+    const response = await fetchPage(query);
     if (!response.ok) throw new Error('Auth lookup failed');
     const { users } = await response.json();
     if (!Array.isArray(users)) throw new Error('Invalid Auth response');
@@ -346,34 +346,46 @@ async function handleProvisionUser(request, env) {
   if (!/^Bearer\s+\S+$/i.test(authorization)) return fail(401, 'Token autentikasi admin diperlukan.');
   const secret = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!secret) return fail(503, 'Layanan pembuatan akun otomatis belum dikonfigurasi (SUPABASE_SERVICE_ROLE_KEY belum diatur di Cloudflare Worker).');
-  const base = (env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  const base = (env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  const callerHeaders = {
+    apikey: env.SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY,
+    Authorization: authorization, 'Content-Type': 'application/json'
+  };
   const headers = { apikey: secret, Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' };
-  const unavailable = () => fail(502, 'Gagal memproses akun login di Supabase. Silakan coba lagi.');
+
+  // Keep diagnostics local to this request. Never forward upstream text or exceptions.
+  let stage = 'auth_user';
+  let status;
+  async function upstream(step, url, options) {
+    stage = step;
+    status = 'network';
+    const response = await fetch(url, { ...options, redirect: 'error' });
+    status = response.status;
+    return response;
+  }
+  const unavailable = () => fail(502, `Gagal memproses akun login di Supabase. Silakan coba lagi. [${stage}:${status}]`);
   try {
-    const auth = await fetch(base + '/auth/v1/user', {
-      headers: { apikey: secret, Authorization: authorization }, redirect: 'error'
-    });
-    if (auth.status >= 500) return unavailable();
-    if (!auth.ok) return fail(401, 'Sesi login admin tidak valid.');
+    const auth = await upstream('auth_user', base + '/auth/v1/user', { headers: callerHeaders });
+    if (auth.status === 401 || auth.status === 403) return fail(401, `Sesi login admin tidak valid. [auth_user:${auth.status}]`);
+    if (!auth.ok) return unavailable();
     const caller = await auth.json();
     if (!UUID_RE.test(caller?.id)) return fail(401, 'Sesi login admin tidak valid.');
 
     const body = await request.json().catch(() => null);
     const company = body?.company_id;
     if (typeof company !== 'string' || !UUID_RE.test(company)) return fail(400, 'Perusahaan tidak valid.');
-    const query = new URLSearchParams({
-      user_id: 'eq.' + caller.id, company_id: 'eq.' + company,
-      select: 'user_id,company_id,is_active,permissions'
+    // The RPC scopes user_roles by auth.uid() and normalizes legacy permissions.
+    const check = await upstream('check_admin', base + '/rest/v1/rpc/hr_admin_get_my_access', {
+      method: 'POST', headers: callerHeaders, body: JSON.stringify({ p_company_id: company })
     });
-    const roles = await fetch(base + '/rest/v1/user_roles?' + query, { headers, redirect: 'error' });
-    if (!roles.ok) return unavailable();
-    const rows = await roles.json();
-    const role = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
-    const perms = role?.permissions;
-    // Match hr_is_company_super_admin: legacy full access or explicit action, never role label alone.
-    const legacy = perms === null || (perms && typeof perms === 'object' && !Array.isArray(perms) && !Object.keys(perms).length);
-    if (role?.user_id !== caller.id || role.company_id !== company || role.is_active !== true ||
-        !(legacy || (Array.isArray(perms?.actions) && perms.actions.includes('manage_admins')))) {
+    if (check.status === 401) return fail(401, 'Sesi login admin tidak valid. [check_admin:401]');
+    if (check.status === 403) return fail(403, 'Akses admin ditolak. [check_admin:403]');
+    if (!check.ok) return unavailable();
+    const access = await check.json();
+    const actions = access?.permissions?.actions;
+    if (access?.ok !== true || access.is_active !== true || access.user_id !== caller.id ||
+        (access.company_id != null && access.company_id !== company) ||
+        !(access.is_super_admin === true || (Array.isArray(actions) && actions.includes('manage_admins')))) {
       return fail(403, 'Anda tidak memiliki izin mengelola admin perusahaan ini.');
     }
 
@@ -389,19 +401,20 @@ async function handleProvisionUser(request, env) {
     const existing = user => user?.id
       ? jsonResponse({ status: 'existing', user_id: user.id, email })
       : unavailable();
-    const found = await findAuthUser(url, headers, email);
+    const fetchPage = query => upstream('find_user', url + '?' + query, { headers });
+    const found = await findAuthUser(email, fetchPage);
     if (found) return existing(found);
     const password = custom || temporaryPassword();
-    const created = await fetch(url, {
-      method: 'POST', headers, redirect: 'error',
+    const created = await upstream('create_user', url, {
+      method: 'POST', headers,
       body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { full_name: name || email.split('@')[0] } })
     });
     if (!created.ok) {
       // A concurrent request may have created the same account.
       if ([409, 422].includes(created.status)) {
-        const concurrent = await findAuthUser(url, headers, email);
+        const concurrent = await findAuthUser(email, fetchPage);
         if (concurrent) return existing(concurrent);
-        return fail(400, 'Akun gagal dibuat. Periksa email dan kebijakan password.');
+        return fail(400, `Akun gagal dibuat. Periksa email dan kebijakan password. [create_user:${created.status}]`);
       }
       return unavailable();
     }
