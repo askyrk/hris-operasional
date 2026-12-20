@@ -4235,6 +4235,7 @@ function exportMasterEmpCSV() {
 // MANAJEMEN LINK MONITORING KEHADIRAN LIVE (os_monitoring_links)
 // =============================================================================
 var _monLinksCache = [];
+var _monKorlaps = new Map();
 var _monEditingId = null;
 
 function getMonitorBaseUrl() {
@@ -4262,6 +4263,9 @@ function getScopedMonitorLocations() {
 
 function canManageMonitorLink(link) {
   if (!canManageMonitoring() || !link || link.company_id !== activeCompany.id) return false;
+  if (link.scope_type === 'korlap') {
+    return !window.hrGetAllowedLocationIds() && Array.isArray(link.korlap_ids) && link.korlap_ids.length > 0;
+  }
   var ids = link.location_ids;
   var allowed = new Set(getScopedMonitorLocations().map(function(loc) { return loc.id; }));
   return Array.isArray(ids) && ids.length > 0 && ids.every(function(id) { return allowed.has(id); });
@@ -4287,6 +4291,7 @@ function openMonitoringLinksModal() {
       return;
     }
     _monLinksCache = [];
+    _monKorlaps.clear();
     _monEditingId = null;
     // Buka modal segera dengan state loading sebelum memanggil query Supabase
     renderMonitoringLinksModalShell();
@@ -4325,7 +4330,7 @@ function renderMonitoringLinksModalShell() {
       '<div class="space-y-2.5">' +
         '<div class="flex items-center justify-between gap-2">' +
           '<h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Daftar Link Monitoring</h4>' +
-          '<button type="button" onclick="window.openMonitorLinkForm(null)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">+ Buat Link Baru</button>' +
+          '<button type="button" id="mon-create" disabled onclick="window.openMonitorLinkForm(null)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">+ Buat Link Baru</button>' +
         '</div>' +
         '<div id="mon-link-list" class="space-y-2.5">' +
           '<div class="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-[#F7F9FC] dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">' +
@@ -4341,11 +4346,18 @@ function renderMonitoringLinksModalShell() {
 function loadMonitoringLinksList() {
   if (!canManageMonitoring()) return;
   try {
-    sb.from('os_monitoring_links')
-      .select('*')
-      .eq('company_id', activeCompany.id)
-      .order('created_at', { ascending: false })
-      .then(function(res) {
+    var cid = activeCompany.id;
+    Promise.all([
+      sb.from('os_monitoring_links').select('*').eq('company_id', cid).order('created_at', { ascending: false }),
+      window.hrGetAllowedLocationIds() ? null : sb.rpc('os_monitor_korlap_options', { p_company_id: cid })
+    ]).then(function(results) {
+        if (activeCompany.id !== cid || !canManageMonitoring()) return;
+        var res = results[0];
+        var options = results[1];
+        _monKorlaps = new Map(((options && options.data) || []).map(function(k) { return [k.id, k]; }));
+        if (options && options.error) notifyMonitorError('Gagal memuat Korlap. Periksa migrasi monitoring Per Korlap.');
+        var create = document.getElementById('mon-create');
+        if (create) create.disabled = false;
         if (res && res.error) {
           var errMsg = res.error.message || 'Gagal memuat tabel os_monitoring_links.';
           var elErr = document.getElementById('mon-link-list');
@@ -4409,12 +4421,12 @@ function renderMonitoringLinksList() {
       ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
       : 'bg-blue-50 text-[#0F2942] border-blue-200 dark:bg-blue-500/15 dark:text-blue-200 dark:border-blue-500/30';
 
-    var locIds = Array.isArray(item.location_ids) ? item.location_ids : [];
-    var locBadges = locIds.length
-      ? locIds.map(function(id) {
-          return '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F7F9FC] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">' + escapeHtml(locMap[id] || 'Lokasi') + '</span>';
-        }).join('')
-      : '<span class="text-[11px] text-rose-600 dark:text-rose-400">Belum ada lokasi dipilih</span>';
+    var byKorlap = item.scope_type === 'korlap';
+    var scopeBadges = (byKorlap ? item.korlap_ids : item.location_ids).map(function(id) {
+      var leader = _monKorlaps.get(id);
+      var name = byKorlap ? 'Korlap · ' + (leader ? leader.nama_lengkap : 'Tidak tersedia') : 'Lokasi · ' + locMap[id];
+      return '<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F7F9FC] dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700">' + escapeHtml(name) + '</span>';
+    }).join('');
 
     var isExpired = !!(item.expires_at && new Date(item.expires_at).getTime() < nowMs);
     var expText = item.expires_at
@@ -4444,7 +4456,7 @@ function renderMonitoringLinksList() {
           '</button>' +
         '</div>' +
       '</div>' +
-      '<div class="flex flex-wrap gap-1.5">' + locBadges + '</div>' +
+      '<div class="flex flex-wrap gap-1.5">' + scopeBadges + '</div>' +
       '<div class="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">' +
         '<span class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[260px] sm:max-w-[320px]" title="' + escapeHtml(url) + '">' + escapeHtml(url) + '</span>' +
         '<div class="inline-flex items-center gap-1.5 shrink-0">' +
@@ -4475,6 +4487,15 @@ function openMonitorLinkForm(editId) {
   var expVal = (existing && existing.expires_at) ? String(existing.expires_at).slice(0, 10) : '';
   var roleVal = (existing && existing.role_type) ? existing.role_type : 'korlap';
 
+  var byKorlap = existing && existing.scope_type === 'korlap';
+  var selectedKorlaps = new Set(byKorlap ? existing.korlap_ids : []);
+  var korlapCheckboxes = Array.from(_monKorlaps.values()).map(function(k) {
+    return '<label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer text-xs text-[#0F2942] dark:text-slate-200">' +
+      '<input type="checkbox" name="mon-korlap-cb" value="' + escapeHtml(k.id) + '"' + (selectedKorlaps.has(k.id) ? ' checked' : '') + ' class="w-4 h-4 accent-[#0F2942]">' +
+      '<span class="font-semibold">' + escapeHtml(k.nama_lengkap) + '</span>' +
+      '<span class="ml-auto whitespace-nowrap text-slate-500 dark:text-slate-400">' + escapeHtml(String(k.member_count)) + ' anggota</span></label>';
+  }).join('');
+
   var locCheckboxes = locs.length
     ? locs.map(function(l) {
         var checked = selectedSet[l.id] ? ' checked' : '';
@@ -4504,7 +4525,17 @@ function openMonitorLinkForm(editId) {
           '</select>' +
         '</div>' +
       '</div>' +
-      '<div>' +
+      '<label class="block text-xs font-bold text-[#0F2942] dark:text-slate-200">Mode Cakupan' +
+        '<select id="mon-f-scope" onchange="setMonitorScope(this.value)" class="block w-full mt-1 h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">' +
+          '<option value="location">Per Lokasi</option>' +
+          '<option value="korlap"' + (byKorlap ? ' selected' : '') + (window.hrGetAllowedLocationIds() ? ' disabled' : '') + '>Per Korlap</option>' +
+        '</select>' +
+      '</label>' +
+      '<div id="mon-korlaps"' + (byKorlap ? '' : ' hidden') + '>' +
+        '<p class="mb-2 text-xs text-slate-600 dark:text-slate-300">Pilih Korlap untuk memantau seluruh anggota aktifnya di semua lokasi. Anggota yang sama dihitung sekali.</p>' +
+        '<div class="grid sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto">' + (korlapCheckboxes || '<p class="text-xs text-slate-500 dark:text-slate-400">Tidak ada Korlap aktif yang tersedia.</p>') + '</div>' +
+      '</div>' +
+      '<div id="mon-locations"' + (byKorlap ? ' hidden' : '') + '>' +
         '<div class="flex items-center justify-between gap-2 mb-1.5">' +
           '<label class="text-xs font-bold text-[#0F2942] dark:text-slate-200">Lokasi Penempatan Dipantau <span class="text-rose-600">*</span></label>' +
           '<button type="button" onclick="toggleAllMonitorLocCheckboxes()" class="text-[11px] font-bold text-[#0F2942] dark:text-blue-400 hover:underline">Pilih Semua</button>' +
@@ -4531,6 +4562,11 @@ function closeMonitorLinkForm() {
   if (wrap) wrap.innerHTML = '';
 }
 
+window.setMonitorScope = function(scope) {
+  document.getElementById('mon-locations').hidden = scope === 'korlap';
+  document.getElementById('mon-korlaps').hidden = scope !== 'korlap';
+};
+
 function toggleAllMonitorLocCheckboxes() {
   var cbs = document.querySelectorAll('input[name="mon-loc-cb"]');
   if (!cbs.length) return;
@@ -4547,38 +4583,36 @@ function saveMonitorLink(ev) {
   var roleType = String((document.getElementById('mon-f-role') || {}).value || 'korlap');
   var expDate = String((document.getElementById('mon-f-exp') || {}).value || '').trim();
 
-  var locIds = [];
-  document.querySelectorAll('input[name="mon-loc-cb"]:checked').forEach(function(cb) {
-    if (cb.value) locIds.push(cb.value);
-  });
-
-  if (!label) {
-    showToast('Label link wajib diisi.', true);
-    return;
-  }
-  if (!locIds.length) {
-    showToast('Pilih minimal 1 lokasi penempatan.', true);
+  var scope = document.getElementById('mon-f-scope').value;
+  var byKorlap = scope === 'korlap';
+  var selector = byKorlap ? 'input[name="mon-korlap-cb"]:checked' : 'input[name="mon-loc-cb"]:checked';
+  var ids = Array.from(document.querySelectorAll(selector), function(cb) { return cb.value; });
+  if (!label || !ids.length) {
+    showToast(!label ? 'Label link wajib diisi.' : (byKorlap ? 'Pilih minimal 1 Korlap.' : 'Pilih minimal 1 lokasi penempatan.'), true);
     return;
   }
 
-  if ((_monEditingId && !monitorLinkById(_monEditingId)) ||
-      !canManageMonitorLink({ company_id: activeCompany.id, location_ids: locIds })) {
-    notifyMonitorError('Lokasi yang dipilih berada di luar hak akses Anda.');
+  var payload = {
+    company_id: activeCompany.id,
+    label: label,
+    role_type: roleType,
+    scope_type: scope,
+    location_ids: byKorlap ? [] : ids,
+    korlap_ids: byKorlap ? ids : []
+  };
+  if ((_monEditingId && !monitorLinkById(_monEditingId)) || !canManageMonitorLink(payload) ||
+      (byKorlap && ids.some(function(id) { return !_monKorlaps.has(id); }))) {
+    notifyMonitorError('Cakupan yang dipilih berada di luar hak akses Anda.');
     return;
   }
 
-  var expiresAt = expDate ? (expDate + 'T23:59:59+07:00') : null;
+  payload.expires_at = expDate ? (expDate + 'T23:59:59+07:00') : null;
   var btn = document.getElementById('mon-f-submit');
   if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
 
   if (_monEditingId) {
     sb.from('os_monitoring_links')
-      .update({
-        label: label,
-        role_type: roleType,
-        location_ids: locIds,
-        expires_at: expiresAt
-      })
+      .update(payload)
       .eq('id', _monEditingId)
       .eq('company_id', activeCompany.id)
       .then(function(res) {
@@ -4598,14 +4632,7 @@ function saveMonitorLink(ev) {
   } else {
     // PostgreSQL generates the token with gen_random_bytes.
     sb.from('os_monitoring_links')
-      .insert([{
-        company_id: activeCompany.id,
-        label: label,
-        role_type: roleType,
-        location_ids: locIds,
-        is_active: true,
-        expires_at: expiresAt
-      }]).select('token').single()
+      .insert([payload]).select('token').single()
       .then(function(res) {
         if (res.error) {
           if (btn) { btn.disabled = false; btn.textContent = 'Buat & Salin Link'; }

@@ -240,6 +240,10 @@
     var roleLabel = d.role_type === 'pejabat' ? 'Pejabat Lokasi' : 'Korlap';
     document.getElementById('mon-role-badge').textContent = roleLabel;
     document.getElementById('mon-label').textContent = d.label || roleLabel;
+    var scope = document.getElementById('mon-scope');
+    var names = d.scope_type === 'korlap' && Array.isArray(d.korlap_names) ? d.korlap_names : [];
+    scope.classList.toggle('hidden', !names.length);
+    scope.innerHTML = names.length ? 'Korlap · ' + escapeHtml(names.join(', ')) : '';
 
     var nowWib = new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
     document.getElementById('mon-updated').textContent = 'Diperbarui ' + nowWib + ' WIB';
