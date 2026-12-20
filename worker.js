@@ -340,18 +340,24 @@ async function findAuthUser(email, fetchPage) {
   }
 }
 
+function supabasePublicKey(env) {
+  return env?.SUPABASE_PUBLISHABLE_KEY?.trim() || env?.SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY;
+}
+
 async function handleProvisionUser(request, env) {
   const fail = (status, message) => jsonResponse({ ok: false, message }, status);
   const authorization = request.headers.get('Authorization') || '';
   if (!/^Bearer\s+\S+$/i.test(authorization)) return fail(401, 'Token autentikasi admin diperlukan.');
-  const secret = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!secret) return fail(503, 'Layanan pembuatan akun otomatis belum dikonfigurasi (SUPABASE_SERVICE_ROLE_KEY belum diatur di Cloudflare Worker).');
+  const secret = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!secret) return fail(503, 'Layanan pembuatan akun otomatis belum dikonfigurasi (SUPABASE_SECRET_KEY atau SUPABASE_SERVICE_ROLE_KEY belum diatur di Cloudflare Worker).');
   const base = (env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
   const callerHeaders = {
-    apikey: env.SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY,
+    apikey: supabasePublicKey(env),
     Authorization: authorization, 'Content-Type': 'application/json'
   };
-  const headers = { apikey: secret, Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' };
+  const headers = { apikey: secret, 'Content-Type': 'application/json' };
+  // Only legacy service_role keys are JWTs. Supabase handles sb_secret_ via apikey.
+  if (secret.startsWith('eyJ')) headers.Authorization = 'Bearer ' + secret;
 
   // Keep diagnostics local to this request. Never forward upstream text or exceptions.
   let stage = 'auth_user';
@@ -365,7 +371,10 @@ async function handleProvisionUser(request, env) {
     if (status >= 300 && status < 400) throw new Error('Unexpected Supabase redirect');
     return response;
   }
-  const unavailable = () => fail(502, `Gagal memproses akun login di Supabase. Silakan coba lagi. [${stage}:${status}]`);
+  const unavailable = () => {
+    console.error({ stage, status, message: 'Supabase user provisioning failed' });
+    return fail(502, `Gagal memproses akun login di Supabase. Silakan coba lagi. [${stage}:${status}]`);
+  };
   try {
     const auth = await upstream('auth_user', base + '/auth/v1/user', { headers: callerHeaders });
     if (auth.status === 401 || auth.status === 403) return fail(401, `Sesi login admin tidak valid. [auth_user:${auth.status}]`);
@@ -442,9 +451,8 @@ async function verifyAdminSession(request, env, companyIdRaw) {
   }
 
   const sbUrl = String((env && env.SUPABASE_URL) || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
-  const sbAnon = String((env && env.SUPABASE_ANON_KEY) || DEFAULT_SUPABASE_ANON_KEY).trim();
   const baseHeaders = {
-    apikey: sbAnon,
+    apikey: supabasePublicKey(env),
     Authorization: `Bearer ${token}`,
     Accept: 'application/json'
   };
@@ -453,6 +461,7 @@ async function verifyAdminSession(request, env, companyIdRaw) {
   try {
     const accResp = await fetch(`${sbUrl}/rest/v1/rpc/hr_admin_get_my_access`, {
       method: 'POST',
+      redirect: 'manual',
       headers: { ...baseHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_company_id: companyId })
     });
@@ -484,7 +493,7 @@ async function verifyAdminSession(request, env, companyIdRaw) {
   try {
     const compResp = await fetch(
       `${sbUrl}/rest/v1/companies?id=eq.${encodeURIComponent(companyId)}&select=slug`,
-      { method: 'GET', headers: baseHeaders }
+      { method: 'GET', headers: baseHeaders, redirect: 'manual' }
     );
     if (!compResp.ok) {
       return { ok: false, status: 403, message: 'Gagal membaca identitas perusahaan dari Supabase.' };

@@ -91,7 +91,7 @@ test('quick evaluation serves both public paths without forwarding the token to 
 });
 
 const provisionPath = '/api/admin/provision-user';
-const provisionEnv = { SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'mock-anon', SUPABASE_SERVICE_ROLE_KEY: 'mock-server-only' };
+const provisionEnv = { SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'eyJ.mock-anon.signature', SUPABASE_SERVICE_ROLE_KEY: 'eyJ.mock-server-only.signature' };
 const callerId = '00000000-0000-4000-8000-000000000003';
 const target = { id: '00000000-0000-4000-8000-000000000004', email: 'admin@example.test' };
 const provisionBody = { company_id, email: '  ADMIN@Example.test ', display_name: 'Rina' };
@@ -102,7 +102,11 @@ test('Worker avoids the unsupported redirect error mode', () => {
   assert.doesNotMatch(source, /\bredirect\b['"]?\s*:\s*['"`]error['"`]/);
 });
 
-function mockProvision(t, { access = manager, authStatus = 200, checkStatus = 200, findStatus = 200, users = [], createStatus = 200 } = {}) {
+function mockProvision(t, {
+  publicKey = provisionEnv.SUPABASE_ANON_KEY,
+  secret = provisionEnv.SUPABASE_SERVICE_ROLE_KEY,
+  adminAuthorization = 'Bearer ' + provisionEnv.SUPABASE_SERVICE_ROLE_KEY,
+  access = manager, authStatus = 200, checkStatus = 200, findStatus = 200, users = [], createStatus = 200 } = {}) {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(options.redirect, 'manual');
@@ -111,15 +115,15 @@ function mockProvision(t, { access = manager, authStatus = 200, checkStatus = 20
     const headers = new Headers(options.headers);
     calls.push({ pathname, method: options.method || 'GET', body: options.body && JSON.parse(options.body) });
     if (pathname === '/auth/v1/user' || pathname === '/rest/v1/rpc/hr_admin_get_my_access') {
-      assert.equal(headers.get('apikey'), provisionEnv.SUPABASE_ANON_KEY);
+      assert.equal(headers.get('apikey'), publicKey);
       assert.equal(headers.get('authorization'), 'Bearer test');
       if (pathname === '/auth/v1/user') return Response.json({ id: callerId }, { status: authStatus });
       assert.equal(options.method, 'POST');
       assert.deepEqual(JSON.parse(options.body), { p_company_id: company_id });
       return Response.json(access, { status: checkStatus });
     }
-    assert.equal(headers.get('apikey'), provisionEnv.SUPABASE_SERVICE_ROLE_KEY);
-    assert.equal(headers.get('authorization'), 'Bearer ' + provisionEnv.SUPABASE_SERVICE_ROLE_KEY);
+    assert.equal(headers.get('apikey'), secret);
+    assert.equal(headers.get('authorization'), adminAuthorization);
     assert.equal(pathname, '/auth/v1/admin/users');
     if (options.method === 'POST') return Response.json(createStatus === 200 ? target : { message: options.body }, { status: createStatus });
     if (findStatus === 'network') throw new Error('mock-server-only');
@@ -129,6 +133,52 @@ function mockProvision(t, { access = manager, authStatus = 200, checkStatus = 20
     return Response.json({ users: users.slice(start, start + 100) });
   });
   return calls;
+}
+
+const newKeys = {
+  SUPABASE_PUBLISHABLE_KEY: '  sb_publishable_mock  ',
+  SUPABASE_SECRET_KEY: '  sb_secret_mock  '
+};
+
+test('new keys take precedence and the secret is never a bearer token', async t => {
+  const calls = mockProvision(t, {
+    publicKey: 'sb_publishable_mock', secret: 'sb_secret_mock', adminAuthorization: null
+  });
+  const response = await request({ ...provisionEnv, ...newKeys }, provisionPath, provisionBody);
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'POST', 'GET', 'POST']);
+});
+
+test('blank new keys fall back to trimmed legacy JWTs', async t => {
+  mockProvision(t);
+  const env = {
+    SUPABASE_URL: provisionEnv.SUPABASE_URL,
+    SUPABASE_SECRET_KEY: ' ', SUPABASE_PUBLISHABLE_KEY: ' ',
+    SUPABASE_SERVICE_ROLE_KEY: ' ' + provisionEnv.SUPABASE_SERVICE_ROLE_KEY + ' ',
+    SUPABASE_ANON_KEY: ' ' + provisionEnv.SUPABASE_ANON_KEY + ' '
+  };
+  assert.equal((await request(env, provisionPath, provisionBody)).status, 200);
+});
+
+for (const [format, keys, expected] of [
+  ['publishable', newKeys, 'sb_publishable_mock'],
+  ['legacy', {}, provisionEnv.SUPABASE_ANON_KEY]
+]) {
+  test('storage verifies the caller with the ' + format + ' key on both requests', async t => {
+    const env = { ...provisionEnv, ...keys, PHOTOS_BUCKET: { list: () => ({ objects: [] }) } };
+    t.mock.method(globalThis, 'fetch', async url => Response.json(url.includes('/rpc/')
+      ? { ...manager, permissions: { menus: ['pengaturan'] } }
+      : [{ slug: 'demo' }]));
+    const response = await request(env, '/api/storage-list', { company_id, category: 'presensi' });
+    assert.equal(response.status, 200);
+    assert.equal(fetch.mock.callCount(), 2);
+    for (const { arguments: [, options] } of fetch.mock.calls) {
+      const headers = new Headers(options.headers);
+      assert.equal(headers.get('apikey'), expected);
+      assert.equal(headers.get('authorization'), 'Bearer test');
+      assert.equal(options.redirect, 'manual');
+    }
+  });
 }
 
 test('provision requires POST, bearer token and configured secret', async t => {
@@ -215,9 +265,14 @@ for (const [options, code, status = 502] of [
   [{ createStatus: 422 }, 'create_user:422', 400]
 ]) {
   test('provision reports only safe diagnostics for ' + code, async t => {
+    const log = t.mock.method(console, 'error', () => {});
     mockProvision(t, options);
     const response = await request(provisionEnv, provisionPath, { ...provisionBody, custom_password: 'Example234' });
     assert.equal(response.status, status);
+    const [stage, upstreamStatus] = code.split(':');
+    assert.deepEqual(log.mock.calls.map(call => call.arguments), status === 502 ? [[{
+      stage, status: Number(upstreamStatus) || upstreamStatus, message: 'Supabase user provisioning failed'
+    }]] : []);
     const text = await response.text();
     assert.ok(JSON.parse(text).message.includes('[' + code + ']'));
     assert.doesNotMatch(text, /Example234|mock-server-only|Bearer test|mock-anon|admin@example/);
@@ -231,11 +286,13 @@ for (const [stage, status, step] of [
   ['create_user', 308, 4]
 ]) {
   test('provision rejects redirects at ' + stage, async t => {
+    const log = t.mock.method(console, 'error', () => {});
     mockProvision(t);
     fetch.mock.mockImplementationOnce(() => Response.redirect('https://redirect.test/', status), step - 1);
     const response = await request(provisionEnv, provisionPath, provisionBody);
     assert.equal(response.status, 502);
     assert.ok((await response.json()).message.includes(`[${stage}:${status}]`));
+    assert.deepEqual(log.mock.calls[0].arguments, [{ stage, status, message: 'Supabase user provisioning failed' }]);
     assert.equal(fetch.mock.callCount(), step);
     for (const call of fetch.mock.calls) assert.equal(call.arguments[1].redirect, 'manual');
   });
