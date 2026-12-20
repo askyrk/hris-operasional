@@ -10,6 +10,9 @@ var PAGE_FEATURE_MAP = {
   bpjs: 'people_bpjs'
 };
 
+document.getElementById('hr-sso-login').href = 'https://account.veropsa.com/?next=' +
+  encodeURIComponent(window.location.origin + '/admin');
+
 window.onload = function() {
   if (localStorage.getItem('hris_dark') === '1') {
     document.documentElement.classList.remove('light');
@@ -147,10 +150,18 @@ function loadBranding() {
   });
 }
 
-function checkHrSession() {
-  sb.auth.getSession().then(function(res) {
-    if (res.data && res.data.session) openHrDashboard(res.data.session.user);
-  });
+async function checkHrSession() {
+  try {
+    const { data, error } = await sb.auth.getSession();
+    if (error) throw error;
+    if (!data.session) return;
+    // Validate the identity with Auth before using any data from a shared cookie.
+    const result = await sb.auth.getUser(data.session.access_token);
+    if (result.error || !result.data.user) throw result.error;
+    openHrDashboard(result.data.user);
+  } catch {
+    showLoginErr('Sesi tidak dapat diverifikasi. Silakan masuk kembali.');
+  }
 }
 
 function handleHrLogin(e) {
@@ -175,7 +186,7 @@ function openHrDashboard(user) {
     var roles = (r.data || []).filter(function(x) { return !!x.company_id && x.is_active !== false; });
     if (!roles.length) {
       showLoginErr('Akun Anda belum terhubung atau sedang dinonaktifkan pada perusahaan operasional.');
-      sb.auth.signOut();
+      if (!adminSso.shared) sb.auth.signOut();
       return;
     }
     var myCompIds = roles.map(function(x) { return x.company_id; });
@@ -206,7 +217,7 @@ function setActiveCompany(comp) {
       document.getElementById('view-hr').classList.add('hidden');
       document.getElementById('view-login').classList.remove('hidden');
       showLoginErr('Akses admin tidak dapat diverifikasi atau tidak ada menu yang diizinkan. Coba lagi atau hubungi Super Admin.');
-      sb.auth.signOut();
+      if (!adminSso.shared) sb.auth.signOut();
       return;
     }
     applyFeatureVisibility();
@@ -268,8 +279,13 @@ function switchPresTab(tab) {
   if (tab === 'bulanan') loadMonthlyRecap();
 }
 
-function logoutHr() {
-  sb.auth.signOut().then(function() { location.reload(); });
+async function logoutHr() {
+  try {
+    await sb.auth.signOut({ scope: 'global' });
+  } finally {
+    adminSso.clearSession(SUPABASE_URL);
+    location.reload();
+  }
 }
 
 // Kalender reguler admin. Rekap dan evaluasi SHIFT mengikuti jadwal dinamis.
