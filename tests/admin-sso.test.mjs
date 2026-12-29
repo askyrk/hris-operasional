@@ -16,9 +16,9 @@ function portal(hostname = 'pamuja.veropsa.com', admin = true) {
     getElementById: () => link
   };
   const context = vm.createContext({
-    URL, document, location: { hostname, origin: 'https://' + hostname, reload() {} },
+    URL, URLSearchParams, document, location: { hostname, origin: 'https://' + hostname, reload() {} },
     localStorage: { removeItem: key => local.delete(key) },
-    supabase: { createClient: (url, anon, options) => ({ options, auth: {} }) }
+    supabase: { createClient: (url, anon, options) => ({ options, auth: {}, rpc: async () => ({ data: null }) }) }
   });
   context.window = context;
   for (const path of admin ? ['js/admin-sso.js', 'config.js', 'hr.js'] : ['config.js']) {
@@ -80,4 +80,48 @@ test('logout clears session, orphan chunks and legacy storage even on sign-out f
   assert.deepEqual([...jar.keys()], ['other']);
   assert.deepEqual([...local.keys()], ['hris_dark']);
   assert.ok(writes.every(line => line.includes('Max-Age=0')));
+});
+
+test('tenant selection requires a unique match even for a single account', () => {
+  const {context: c} = portal();
+  const a = { slug: 'first', domain: 'first.veropsa.com' };
+  const b = { slug: 'second', domains: ['Second.veropsa.com'] };
+  const tenant = { domain: 'second.veropsa.com' };
+  assert.equal(c.selectHrCompany([a,b], tenant), b);
+  assert.equal(c.selectHrCompany([a], tenant), null);
+  assert.equal(c.selectHrCompany([a,b], {...tenant,slug:'first'}), null);
+  assert.equal(c.selectHrCompany([a,b], {}), null);
+  assert.equal(c.selectHrCompany([a], {}), a);
+  assert.equal(c.selectHrCompany([a,b], {slug:'second'}), b);
+});
+
+test('auto-login waits for domain resolution and rejects a conflicting ?c with a switcher', async () => {
+  const { context: c, link } = portal();
+  c.location.search = '?c=other';
+  let resolve, called = false;
+  c.sb.rpc = (_, args) => {
+    assert.equal(args.p_slug, null);
+    assert.equal(args.p_domain, 'pamuja.veropsa.com');
+    return new Promise(done => { resolve = done; });
+  };
+  c.sb.auth.getSession = async () => {
+    called = true;
+    return { data: {session:{access_token:'token'}} };
+  };
+  c.sb.auth.getUser = async () => ({data:{user:{id:'user'}}});
+  c.sb.from = () => ({select: () => ({
+    eq: async () => ({data:[{company_id:'id',is_active:true}]}),
+    in: async () => ({data:[{id:'id',slug:'other'}]})
+  })});
+  c.document.createElement = () => ({});
+  link.classList = {remove() {}};
+  link.appendChild = node => { link.child = node; };
+  const login = c.checkHrSession();
+  await Promise.resolve();
+  assert.equal(called,false);
+  resolve({data:{ok:true,slug:'pamuja'}});
+  await login;
+  assert.equal(called,true);
+  assert.equal(c.activeCompany,null);
+  assert.equal(link.child.href,'https://account.veropsa.com/switcher');
 });

@@ -310,7 +310,7 @@
 
     var tbody = document.getElementById('mon-today-tbody');
     var cards = document.getElementById('mon-today-cards');
-    var colCount = multiLoc ? 5 : 4;
+    var colCount = multiLoc ? 4 : 3;
 
     if (!filtered.length) {
       var emptyMsg = recs.length ? 'Tidak ada personel yang cocok dengan filter.' : 'Belum ada personel aktif pada lokasi ini.';
@@ -328,7 +328,6 @@
         (multiLoc ? '<td class="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300">' + escapeHtml(r.location_name || '-') + '</td>' : '') +
         '<td class="py-3 px-4 whitespace-nowrap">' + formatJamPairHtml(r) + sessionHtml(r) + '</td>' +
         '<td class="py-3 px-4 whitespace-nowrap">' + statusBadgeHtml(r.status) + '</td>' +
-        '<td class="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(r.keterangan || '—') + '</td>' +
       '</tr>';
     }).join('');
 
@@ -347,7 +346,6 @@
             '<div><span class="text-slate-400">Pulang:</span> <span class="font-mono tabular-nums font-bold text-[#0F2942] dark:text-slate-100">' + formatPulangHtml(r) + sessionHtml(r) + '</span></div>' +
           '</div>' +
         '</div>' +
-        (r.keterangan ? '<p class="text-xs text-slate-600 dark:text-slate-300">' + escapeHtml(r.keterangan) + '</p>' : '') +
       '</div>';
     }).join('');
   };
@@ -364,7 +362,6 @@
             '<th class="py-2 px-3">Status</th>' +
             '<th class="py-2 px-3">Jam Masuk</th>' +
             '<th class="py-2 px-3">Jam Pulang</th>' +
-            '<th class="py-2 px-3">Keterangan</th>' +
           '</tr>' +
         '</thead>' +
         '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
@@ -374,7 +371,6 @@
               '<td class="py-2 px-3 whitespace-nowrap">' + statusBadgeHtml(log.status) + '</td>' +
               '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + escapeHtml(log.jam_masuk || '—') + '</td>' +
               '<td class="py-2 px-3 font-mono font-bold tabular-nums text-[#0F2942] dark:text-slate-100 whitespace-nowrap">' + formatPulangHtml(log) + sessionHtml(log) + '</td>' +
-              '<td class="py-2 px-3 text-slate-600 dark:text-slate-300">' + escapeHtml(log.keterangan || '—') + '</td>' +
             '</tr>';
           }).join('') +
         '</tbody>' +
@@ -397,7 +393,6 @@
             '<span><span class="text-slate-400">Masuk:</span> <strong class="font-mono tabular-nums text-[#0F2942] dark:text-slate-100">' + escapeHtml(log.jam_masuk || '—') + '</strong></span>' +
             '<span><span class="text-slate-400">Pulang:</span> <strong class="font-mono tabular-nums text-[#0F2942] dark:text-slate-100">' + formatPulangHtml(log) + sessionHtml(log) + '</strong></span>' +
           '</div>' +
-          (log.keterangan ? '<p class="text-[11px] text-slate-600 dark:text-slate-300">' + escapeHtml(log.keterangan) + '</p>' : '') +
         '</div>';
       }).join('') +
     '</div>';
