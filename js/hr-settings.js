@@ -605,21 +605,19 @@
   };
 
   // ----- TAB 2: KELOLA ADMIN & HAK AKSES (RBAC) -----
+  function locationScopeMode(ids) {
+    if (ids == null) return 'ALL';
+    return Array.isArray(ids) && ids.length ? 'SELECTED' : 'NONE';
+  }
+
   function summarizeAdminAccess(u) {
-    var perms = u.permissions || {};
-    var isLegacy = !perms || Object.keys(perms).length === 0;
-    if (isLegacy || u.is_super_admin) {
-      var locCnt = (perms && Array.isArray(perms.allowed_location_ids) && perms.allowed_location_ids.length)
-        ? (perms.allowed_location_ids.length + ' Lokasi')
-        : 'Semua Lokasi';
-      return '<span class="font-semibold text-[#0F2942] dark:text-slate-100">Akses Penuh (8 Menu)</span> • <span class="text-slate-500">' + locCnt + '</span>';
-    }
-    var mCount = Array.isArray(perms.menus) ? perms.menus.length : 0;
-    var aCount = Array.isArray(perms.actions) ? perms.actions.length : 0;
-    var locText = (Array.isArray(perms.allowed_location_ids) && perms.allowed_location_ids.length)
-      ? (perms.allowed_location_ids.length + ' Lokasi Terbatas')
-      : 'Semua Lokasi';
-    return '<span class="font-semibold">' + mCount + ' Menu</span> • ' + aCount + ' Aksi • <span class="text-slate-500">' + locText + '</span>';
+    const perms = u.permissions || {};
+    const ids = perms.allowed_location_ids;
+    const mode = locationScopeMode(ids);
+    const scope = mode === 'ALL' ? 'Semua Lokasi' : mode === 'NONE' ? 'Tanpa Lokasi' : ids.length + ' Lokasi Pilihan';
+    const summary = Object.keys(perms).length === 0 ? 'Akses Penuh (8 Menu)' :
+      (perms.menus || []).length + ' Menu • ' + (perms.actions || []).length + ' Aksi';
+    return '<span class="font-semibold">' + escapeHtml(summary) + '</span> • <span class="text-slate-500">' + escapeHtml(scope) + '</span>';
   }
 
   function renderTabAdmins() {
@@ -714,7 +712,7 @@
     var curMenus = Array.isArray(curPerms.menus) ? curPerms.menus : [];
     var curActions = Array.isArray(curPerms.actions) ? curPerms.actions : [];
     var curLocIds = Array.isArray(curPerms.allowed_location_ids) && curPerms.allowed_location_ids.length ? curPerms.allowed_location_ids : [];
-    var scopeRestricted = curLocIds.length > 0;
+    var scopeMode = locationScopeMode(curPerms.allowed_location_ids);
     var allLocs = (hrCache && (hrCache.allLocations || hrCache.locations)) || [];
 
     var presetBtns = Object.keys(ROLE_PRESETS).map(function(k) {
@@ -738,6 +736,9 @@
       '</label>';
     }).join('');
 
+    // Pertahankan ID yang belum termuat agar edit nama tidak mengubah cakupan.
+    var missing = curLocIds.filter(id => !allLocs.some(l => l.id === id));
+    allLocs = allLocs.concat(missing.map(id => ({ id, nama_lokasi: 'Lokasi tidak tersedia (' + id + ')' })));
     var locChecks = allLocs.length
       ? allLocs.map(function(l) {
           var chk = curLocIds.indexOf(l.id) !== -1 ? 'checked' : '';
@@ -791,12 +792,13 @@
         '<div class="p-3.5 rounded-xl bg-[#F7F9FC] dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">' +
           '<div class="flex flex-wrap items-center justify-between gap-2">' +
             '<span class="text-xs font-bold text-[#0F2942] dark:text-white">Batasan Lokasi Penempatan</span>' +
-            '<div class="flex items-center gap-3 text-xs font-semibold">' +
-              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="ALL" ' + (!scopeRestricted ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Semua Lokasi</label>' +
-              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="SELECTED" ' + (scopeRestricted ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Pilih Lokasi Tertentu</label>' +
+            '<div class="flex flex-wrap items-center gap-3 text-xs font-semibold">' +
+              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="ALL" ' + (scopeMode === 'ALL' ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Semua Lokasi</label>' +
+              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="SELECTED" ' + (scopeMode === 'SELECTED' ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Lokasi Pilihan</label>' +
+              '<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="adm-loc-scope" value="NONE" ' + (scopeMode === 'NONE' ? 'checked' : '') + ' onchange="window._hrSettingsToggleLocScope()" /> Tanpa Lokasi</label>' +
             '</div>' +
           '</div>' +
-          '<div id="adm-loc-list" class="' + (scopeRestricted ? '' : 'hidden') + ' max-h-36 overflow-y-auto pt-1 border-t border-slate-200 dark:border-slate-700">' + locChecks + '</div>' +
+          '<div id="adm-loc-list" class="' + (scopeMode === 'SELECTED' ? '' : 'hidden') + ' max-h-36 overflow-y-auto pt-1 border-t border-slate-200 dark:border-slate-700">' + locChecks + '</div>' +
         '</div>' +
         '<div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-semibold border border-slate-200 dark:border-slate-700">Batal</button>' +
@@ -819,6 +821,8 @@
     document.querySelectorAll('.rbac-act-chk').forEach(function(cb) {
       cb.checked = p.actions.indexOf(cb.value) !== -1;
     });
+    // Pada akun lama, mengganti preset menu tidak boleh mengubah cakupan tersimpan.
+    if (document.getElementById('adm-email')?.readOnly) return;
     var radios = document.querySelectorAll('input[name="adm-loc-scope"]');
     radios.forEach(function(r) { r.checked = (p.scopeAll ? r.value === 'ALL' : r.value === 'SELECTED'); });
     window._hrSettingsToggleLocScope();
@@ -882,12 +886,15 @@
     document.querySelectorAll('.rbac-act-chk:checked').forEach(function(cb) { actions.push(cb.value); });
 
     var scopeEl = document.querySelector('input[name="adm-loc-scope"]:checked');
-    var allowedLocs = null;
-    if (scopeEl && scopeEl.value === 'SELECTED') {
-      allowedLocs = [];
+    if (!scopeEl || !['ALL', 'NONE', 'SELECTED'].includes(scopeEl.value)) {
+      showToast('Pilih cakupan lokasi.', true);
+      return;
+    }
+    var allowedLocs = scopeEl.value === 'ALL' ? null : [];
+    if (scopeEl.value === 'SELECTED') {
       document.querySelectorAll('.rbac-loc-chk:checked').forEach(function(cb) { allowedLocs.push(cb.value); });
       if (!allowedLocs.length) {
-        showToast('Pilih minimal 1 lokasi atau ubah ke "Semua Lokasi".', true);
+        showToast('Pilih minimal satu lokasi atau ubah mode cakupan.', true);
         return;
       }
     }

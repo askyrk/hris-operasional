@@ -14,16 +14,16 @@ document.getElementById('hr-sso-login').href = 'https://account.veropsa.com/?nex
   encodeURIComponent(window.location.origin + '/admin');
 
 window.onload = function() {
-  if (localStorage.getItem('hris_dark') === '1') {
+  let dark = false;
+  try { dark = localStorage.getItem('hris_dark') === '1'; } catch { /* Storage diblokir. */ }
+  if (dark) {
     document.documentElement.classList.remove('light');
     document.documentElement.classList.add('dark');
   }
-  detectTenant();
   var today = getTodayWIB();
   document.getElementById('filter-date').value = today;
   document.getElementById('filter-month').value = today.slice(0, 7);
-  loadBranding();
-  checkHrSession();
+  if (!loginAttempt) checkHrSession();
 };
 
 function hasFeature(key) { return !!(activeFeatures && activeFeatures[key] === true); }
@@ -141,67 +141,117 @@ function applyBranding(b, customWhiteLabel) {
   });
 }
 
-function loadBranding() {
-  sb.rpc('hris_get_public_branding', { p_slug: tenantContext.slug, p_domain: tenantContext.domain }).then(function(r) {
-    if (r.data && r.data.ok) {
-      if (!tenantContext.slug && r.data.slug) tenantContext.slug = r.data.slug;
-      applyBranding(r.data, r.data.custom_whitelabel);
-    }
+var loginAttempt = 0;
+var tenantReady;
+
+function prepareTenant() {
+  if (!tenantReady) {
+    detectTenant();
+    tenantReady = loadBranding().catch(function() {
+      tenantReady = null;
+      throw new Error('Gagal memuat identitas perusahaan.');
+    });
+  }
+  return tenantReady;
+}
+
+async function loadBranding() {
+  const { slug, domain } = tenantContext;
+  if (!domain && !slug) return;
+  // Pada domain tenant, parameter ?c tidak boleh menggantikan hasil resolusi domain.
+  const { data, error } = await sb.rpc('hris_get_public_branding', {
+    p_slug: domain ? null : slug, p_domain: domain
   });
+  if (error) throw error;
+  if (!data?.ok) return;
+  const resolved = String(data.slug || '').trim().toLowerCase();
+  if (resolved && slug && resolved !== slug) {
+    tenantContext.conflict = true;
+    return;
+  }
+  tenantContext.slug = resolved || slug;
+  tenantContext.domainSlug = domain ? resolved : null;
+  applyBranding(data, data.custom_whitelabel);
+}
+
+function selectHrCompany(companies, tenant) {
+  if (tenant.conflict) return null;
+  const matches = companies.filter(function(c) {
+    const slug = String(c.slug || '').trim().toLowerCase();
+    if (tenant.slug && slug !== tenant.slug) return false;
+    if (!tenant.domain) return true;
+    if (tenant.domainSlug) return slug === tenant.domainSlug;
+    const domains = [c.domain].concat(Array.isArray(c.domains) ? c.domains : []);
+    return domains.some(d => String(d || '').trim().toLowerCase() === tenant.domain);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function showTenantMismatch(message) {
+  showLoginErr(message || 'Akun tidak memiliki akses aktif ke perusahaan di portal ini atau perusahaan belum dapat ditentukan. ');
+  const link = document.createElement('a');
+  link.href = 'https://account.veropsa.com/switcher';
+  link.textContent = 'Pilih perusahaan di Veropsa Account';
+  link.className = 'font-bold underline';
+  document.getElementById('login-msg').appendChild(link);
 }
 
 async function checkHrSession() {
+  const attempt = ++loginAttempt;
   try {
+    await prepareTenant();
+    if (attempt !== loginAttempt) return;
     const { data, error } = await sb.auth.getSession();
     if (error) throw error;
     if (!data.session) return;
-    // Validate the identity with Auth before using any data from a shared cookie.
     const result = await sb.auth.getUser(data.session.access_token);
     if (result.error || !result.data.user) throw result.error;
-    openHrDashboard(result.data.user);
+    if (attempt === loginAttempt) await openHrDashboard(result.data.user, attempt);
   } catch {
-    showLoginErr('Sesi tidak dapat diverifikasi. Silakan masuk kembali.');
+    if (attempt === loginAttempt) showLoginErr('Sesi atau perusahaan tidak dapat diverifikasi. Silakan coba lagi.');
   }
 }
 
-function handleHrLogin(e) {
+async function handleHrLogin(e) {
   e.preventDefault();
+  const btn = document.getElementById('btn-hr-login');
+  if (btn.disabled) return;
+  const attempt = ++loginAttempt;
   document.getElementById('login-msg').classList.add('hidden');
-  var btn = document.getElementById('btn-hr-login');
   btn.disabled = true; btn.textContent = 'Memeriksa...';
-  sb.auth.signInWithPassword({
-    email: document.getElementById('hr-email').value.trim(),
-    password: document.getElementById('hr-pass').value
-  }).then(function(res) {
+  try {
+    await prepareTenant();
+    const res = await sb.auth.signInWithPassword({
+      email: document.getElementById('hr-email').value.trim(),
+      password: document.getElementById('hr-pass').value
+    });
+    if (attempt !== loginAttempt) return;
+    if (res.error) return showLoginErr(res.error.message);
+    await openHrDashboard(res.data.user, attempt);
+  } catch {
+    if (attempt === loginAttempt) showLoginErr('Login atau perusahaan tidak dapat diverifikasi. Silakan coba lagi.');
+  } finally {
     btn.disabled = false; btn.textContent = 'MASUK';
-    if (res.error) { showLoginErr(res.error.message); return; }
-    openHrDashboard(res.data.user);
-  });
+  }
 }
 
-function openHrDashboard(user) {
+async function openHrDashboard(user, attempt) {
+  const roles = await sb.from('user_roles').select('company_id, is_active').eq('user_id', user.id);
+  if (attempt !== loginAttempt) return;
+  if (roles.error) throw roles.error;
+  const ids = roles.data.filter(r => r.company_id && r.is_active === true).map(r => r.company_id);
+  if (!ids.length) return showTenantMismatch();
+  const companies = await sb.from('companies').select('*').in('id', ids);
+  if (attempt !== loginAttempt) return;
+  if (companies.error) throw companies.error;
+  const picked = selectHrCompany(companies.data, tenantContext);
+  if (!picked) return showTenantMismatch();
   currentAuthUser = user;
   document.getElementById('hr-user-email').textContent = user.email;
-  sb.from('user_roles').select('role, company_id, is_active').eq('user_id', user.id).then(function(r) {
-    var roles = (r.data || []).filter(function(x) { return !!x.company_id && x.is_active !== false; });
-    if (!roles.length) {
-      showLoginErr('Akun Anda belum terhubung atau sedang dinonaktifkan pada perusahaan operasional.');
-      if (!adminSso.shared) sb.auth.signOut();
-      return;
-    }
-    var myCompIds = roles.map(function(x) { return x.company_id; });
-    sb.from('companies').select('*').in('id', myCompIds).then(function(cRes) {
-      var myComps = cRes.data || [];
-      if (!myComps.length) { showLoginErr('Data perusahaan tidak ditemukan.'); return; }
-      var picked = (tenantContext.slug ? myComps.find(function(c) { return c.slug === tenantContext.slug; }) : null) || myComps[0];
-      document.getElementById('view-login').classList.add('hidden');
-      document.getElementById('view-hr').classList.remove('hidden');
-      setActiveCompany(picked);
-    });
-  });
+  return setActiveCompany(picked, attempt);
 }
 
-function setActiveCompany(comp) {
+function setActiveCompany(comp, attempt) {
   activeCompany = comp;
   activeFeatures = comp.features || {};
   tenantContext.slug = comp.slug;
@@ -211,15 +261,17 @@ function setActiveCompany(comp) {
     ? window.hrLoadMyAccess(comp.id, currentAuthUser)
     : Promise.resolve(null);
 
-  accessP.then(function(acc) {
-    if (activeCompany !== comp || (acc && window.HR_ACCESS !== acc)) return;
+  return accessP.then(function(acc) {
+    if (attempt !== loginAttempt || activeCompany !== comp || (acc && window.HR_ACCESS !== acc)) return;
     if (!acc || !acc.is_active || !window.hrGetFirstAllowedPage()) {
       document.getElementById('view-hr').classList.add('hidden');
       document.getElementById('view-login').classList.remove('hidden');
-      showLoginErr('Akses admin tidak dapat diverifikasi atau tidak ada menu yang diizinkan. Coba lagi atau hubungi Super Admin.');
-      if (!adminSso.shared) sb.auth.signOut();
+      showTenantMismatch('Akses admin tidak dapat diverifikasi atau tidak ada menu yang diizinkan. Hubungi Super Admin. ');
+      if (!adminSso.shared) sb.auth.signOut().catch(() => {});
       return;
     }
+    document.getElementById('view-login').classList.add('hidden');
+    document.getElementById('view-hr').classList.remove('hidden');
     applyFeatureVisibility();
     if (typeof window.hrSettingsInitCompany === 'function') window.hrSettingsInitCompany(comp);
     var firstPage = window.hrGetFirstAllowedPage();
@@ -1039,7 +1091,7 @@ function openManualAttModal(preEmpId) {
     var loc = e.hris_locations ? (' — ' + e.hris_locations.nama_lokasi) : '';
     return '<option value="' + escapeHtml(e.id) + '" ' + (preEmpId === e.id ? 'selected' : '') + '>' + escapeHtml(e.nama_lengkap) + escapeHtml(loc) + '</option>';
   }).join('');
-  var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + hrCache.locations.map(function(l) {
+  var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + activeLocations().map(function(l) {
     return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
 
@@ -1122,7 +1174,7 @@ function openAttModal(attId) {
   var emp = a.hris_employees || {};
   var st = a.status;
   var isNextDay = !!(a.jam_pulang && a.tanggal && getDateWIB(a.jam_pulang) > a.tanggal);
-  var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + hrCache.locations.map(function(l) {
+  var locOpts = '<option value="">-- Sesuai Penempatan Utama --</option>' + hrCache.locations.filter(l => l.is_active !== false || a.location_id === l.id).map(function(l) {
     return '<option value="' + escapeHtml(l.id) + '" ' + (a.location_id === l.id ? 'selected' : '') + '>' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   var choices = ['HADIR', 'TERLAMBAT', 'DINAS_LUAR', 'IZIN', 'CUTI', 'SAKIT'];
@@ -2187,7 +2239,7 @@ function toggleBpjsIdentity() {
 function bpjsIdentityHtml(value) {
   if (!value) return '-';
   var digits = String(value).trim();
-  if (bpjsIdentityVisible) return escapeHtml(digits);
+  if (bpjsIdentityVisible && window.hrCanAccess('bpjs', 'export_sensitive')) return escapeHtml(digits);
   return escapeHtml(/^\d{16}$/.test(digits) ? digits.slice(0, 4) + '••••••••' + digits.slice(-4) : '••••');
 }
 
@@ -2222,7 +2274,7 @@ function renderBpjs() {
     var isAlert = (b.status_jkn === 'BELUM_DAFTAR' || b.status_jkn === 'PERLU_NONAKTIF' || b.status_kpj === 'BELUM_DAFTAR' || b.status_kpj === 'PERLU_NONAKTIF');
     if (isAlert) {
       alertCount++;
-      dashHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors"><td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold">' + escapeHtml(emp.nik_ktp || emp.nik_karyawan || '-') + '</td><td class="py-3 px-4 font-medium">' + escapeHtml(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + escapeHtml(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
+      dashHtml += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors"><td class="py-3 px-4 font-mono tabular-nums text-xs font-semibold">' + bpjsIdentityHtml(emp.nik_ktp || emp.nik_karyawan) + '</td><td class="py-3 px-4 font-medium">' + escapeHtml(emp.nama_lengkap || '-') + '</td><td class="py-3 px-4 text-xs">' + escapeHtml(emp.status_kerja || '-') + '</td><td class="py-3 px-4">' + badgeStatus(b.status_jkn) + '</td><td class="py-3 px-4">' + badgeStatus(b.status_kpj) + '</td></tr>';
     }
     if (locId && emp.location_id !== locId) return;
     if (q) {
@@ -2840,7 +2892,7 @@ function autoPinFromKtp() {
 
 function openAddEmpModal() {
   if (!window.hrCanAccess('emp')) return;
-  var locOpts = '<option value="">-- Pilih Lokasi --</option>' + hrCache.locations.map(function(l) {
+  var locOpts = '<option value="">-- Pilih Lokasi --</option>' + activeLocations().map(function(l) {
     return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   var korlaps = hrCache.employees.filter(function(e) { return e.status_kerja === 'AKTIF' && !!e.is_korlap; });
@@ -2937,7 +2989,7 @@ function openPasteNames() {
   const save = form.querySelector('[type=submit]');
   const summary = document.getElementById('paste-summary');
   const list = document.getElementById('paste-preview');
-  const locations = hrCache.locations.filter(l => l.company_id === company && window.hrIsLocationAllowed(l.id));
+  const locations = activeLocations().filter(l => l.company_id === company && window.hrIsLocationAllowed(l.id));
   const valid = () => allowed() && locations.some(l => l.id === placement.value) &&
     window.hrIsLocationAllowed(placement.value);
   form.reset();
@@ -3073,10 +3125,10 @@ function openEmpModal(empId) {
   var curPattern = e.work_pattern || '5_HARI';
   var isAktif = e.status_kerja === 'AKTIF';
   var extraArr = e.extra_location_ids || [];
-  var locOpts = '<option value="">-- Belum Diatur --</option>' + hrCache.locations.map(function(l) {
+  var locOpts = '<option value="">-- Belum Diatur --</option>' + hrCache.locations.filter(l => l.is_active !== false || e.location_id === l.id).map(function(l) {
     return '<option value="' + escapeHtml(l.id) + '" ' + (e.location_id === l.id ? 'selected' : '') + '>' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
-  var extraChks = hrCache.locations.map(function(l) {
+  var extraChks = hrCache.locations.filter(l => l.is_active !== false || extraArr.includes(l.id)).map(function(l) {
     var checked = extraArr.indexOf(l.id) !== -1 ? 'checked' : '';
     return '<label class="flex items-center gap-2 text-xs py-0.5 cursor-pointer"><input type="checkbox" class="me-extra-loc" value="' + escapeHtml(l.id) + '" ' + checked + ' /> ' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</label>';
   }).join('');
@@ -3103,8 +3155,8 @@ function openEmpModal(empId) {
   var toggleStatusBtn = !canDeactModal ? '' : (isAktif
     ? '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + escapeHandlerString(e.id) + '\', false)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 hover:opacity-90">Nonaktifkan</button>'
     : '<button type="button" onclick="toggleEmployeeActiveStatus(\'' + escapeHandlerString(e.id) + '\', true)" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">Aktifkan Kembali</button>');
-  var deleteBtnHtml = canDeactModal
-    ? '<button type="button" onclick="deleteEmployee(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hapus baris permanen beserta seluruh riwayat">Hapus Permanen</button>'
+  var deleteBtnHtml = canDeactModal && e.status_kerja === 'NONAKTIF' && canPermanentlyDelete()
+    ? '<button type="button" onclick="deleteEmployee(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10" title="Hanya untuk karyawan nonaktif tanpa riwayat">Hapus Permanen</button>'
     : '';
 
   openModal(
@@ -3190,6 +3242,9 @@ function saveEmpModal(ev, id) {
     payload.allow_all_locations = document.getElementById('me-all-loc').checked;
     payload.extra_location_ids = extraIds;
   }
+  if (stBaru === 'AKTIF' && hasInactiveAssignment(mainLoc, payload.extra_location_ids || prevEmp.extra_location_ids)) {
+    return showToast('Pilih lokasi aktif sebelum mengaktifkan karyawan.', true);
+  }
   sb.from('hris_employees').update(payload).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) { showToast(r.error.message, true); return; }
     if (prevEmp && isKorlapEl) prevEmp.is_korlap = isKorlapEl.checked;
@@ -3213,6 +3268,9 @@ function toggleEmployeeActiveStatus(id, activate) {
   if (!window.hrCanAccess('emp', 'deactivate_emp')) { showToast('Anda tidak memiliki izin mengubah status aktif/nonaktif karyawan.', true); return; }
   var e = hrCache.employees.find(function(x) { return x.id === id; });
   var nm = e ? e.nama_lengkap : 'karyawan ini';
+  if (activate && hasInactiveAssignment(e.location_id, e.extra_location_ids)) {
+    return showToast('Pilih lokasi aktif pada biodata sebelum mengaktifkan karyawan.', true);
+  }
   var msg = activate
     ? ('Aktifkan kembali "' + nm + '"?')
     : ('Nonaktifkan "' + nm + '"?\nData presensi & riwayat evaluasi tetap tersimpan aman (tidak dihapus permanen).');
@@ -3424,7 +3482,7 @@ function applyBulkPattern(ev) {
 function openBulkLocationModal() {
   var ids = Array.from(empSelectedIds);
   if (!ids.length) return;
-  var opts = '<option value="">-- Pilih Lokasi Tujuan --</option>' + hrCache.locations.map(function(l) {
+  var opts = '<option value="">-- Pilih Lokasi Tujuan --</option>' + activeLocations().map(function(l) {
     return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
   }).join('');
   openModal(
@@ -3449,7 +3507,8 @@ function applyBulkLocation(ev) {
   if (!ids.length) return;
   var locId = document.getElementById('bl-loc').value;
   if (!locId) { showToast('Pilih lokasi penempatan terlebih dahulu.', true); return; }
-  var locObj = hrCache.locations.find(function(l) { return l.id === locId; });
+  var locObj = activeLocations().find(function(l) { return l.id === locId; });
+  if (!locObj || !window.hrIsLocationAllowed(locId)) return;
   sb.from('hris_employees').update({ location_id: locId }).in('id', ids).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) { showToast(r.error.message, true); return; }
     if (typeof window.hrLogAudit === 'function') {
@@ -3524,40 +3583,57 @@ function resetEmpPin(id, nik) {
   });
 }
 
-function deleteEmployee(id) {
-  if (!canAccessCachedRow('emp', hrCache.employees, id)) return;
-  if (!window.hrCanAccess('emp', 'deactivate_emp')) { showToast('Anda tidak memiliki izin menghapus karyawan.', true); return; }
-  var e = hrCache.employees.find(function(x) { return x.id === id; });
-  var nm = e ? e.nama_lengkap : 'karyawan ini';
+function canPermanentlyDelete() {
+  const acc = window.HR_ACCESS;
+  return acc?.is_super_admin === true && !acc.is_legacy_full &&
+    window.hrCanAction('manage_admins') && window.hrGetAllowedLocationIds() === null;
+}
+
+function confirmMasterAction(kind, row, action) {
+  const companyId = activeCompany.id;
+  const employee = kind === 'employee';
+  const permanent = action === 'delete';
+  const title = permanent ? 'Hapus permanen' : action === 'activate' ? 'Aktifkan lokasi' : 'Nonaktifkan lokasi';
+  const label = employee ? row.nama_lengkap : row.nama_lokasi;
   hrConfirmAction({
-    title: 'Hapus Permanen Karyawan',
-    message: 'Hapus permanen "' + nm + '" beserta seluruh riwayat presensi & BPJS-nya?\n(Gunakan "Nonaktifkan" jika ingin mempertahankan riwayat)',
-    confirmText: 'Ya, Hapus Permanen',
-    danger: true
-  }, function() {
-    var cid = activeCompany.id;
-    Promise.all([
-      sb.from('hris_attendance').delete().eq('employee_id', id).eq('company_id', cid),
-      sb.from('hris_requests').delete().eq('employee_id', id).eq('company_id', cid),
-      sb.from('hris_bpjs').delete().eq('employee_id', id).eq('company_id', cid)
-    ]).then(function() {
-      return sb.from('hris_employees').delete().eq('id', id).eq('company_id', cid);
-    }).then(function(r) {
-      if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-      else {
-        if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'DELETE_EMP_PERMANENT', nm, { employee_id: id });
-        empSelectedIds.delete(id);
+    title: title,
+    message: title + ' “' + label + '”? ' + (permanent
+      ? 'Hanya data nonaktif tanpa riwayat atau referensi terkait yang dapat dihapus. Tindakan ini tidak dapat dibatalkan.'
+      : 'Riwayat penempatan dan presensi tetap tersimpan.'),
+    confirmText: title,
+    danger: permanent
+  }, async function() {
+    if (activeCompany?.id !== companyId || (permanent && !canPermanentlyDelete())) return;
+    if (employee ? !window.hrCanAccess('emp', 'deactivate_emp') : !canManageLocations(row.id)) return;
+    try {
+      const { data, error } = await sb.rpc('hr_admin_manage_master', {
+        p_company_id: companyId, p_kind: kind, p_id: row.id, p_action: action
+      });
+      if (activeCompany?.id !== companyId) return;
+      if (error) throw error;
+      if (!data?.ok) return showToast(data?.message || 'Perubahan ditolak.', true);
+      if (employee) {
+        empSelectedIds.delete(row.id);
         closeModal();
-        loadHrData();
-        showToast('Karyawan dihapus permanen');
       }
-    });
+      if (!await loadHrData()) return;
+      showToast(permanent ? 'Data tanpa riwayat berhasil dihapus.' : 'Status lokasi diperbarui.');
+    } catch {
+      showToast('Perubahan belum terkonfirmasi. Muat ulang dan periksa kembali.', true);
+    }
   });
+}
+
+function deleteEmployee(id) {
+  const row = hrCache.employees.find(e => e.id === id);
+  if (!canAccessRow('emp', row) || !window.hrCanAction('deactivate_emp') || !canPermanentlyDelete()) return;
+  if (row.status_kerja !== 'NONAKTIF') return showToast('Nonaktifkan karyawan terlebih dahulu.', true);
+  confirmMasterAction('employee', row, 'delete');
 }
 
 // ===== CSV IMPORT / TEMPLATE =====
 function downloadEmpTemplate() {
-  var sampleKode = hrCache.locations.length ? hrCache.locations[0].kode_lokasi : 'LOC-01';
+  var sampleKode = activeLocations()[0]?.kode_lokasi || 'LOC-01';
   var rows = [
     ['nik_ktp', 'no_kk', 'nama_lengkap', 'tanggal_lahir', 'kategori', 'jabatan', 'kode_lokasi', 'no_hp', 'alamat', 'nama_bank', 'no_rekening', 'shift_24_jam', 'no_jkn', 'faskes_tk1', 'no_kpj'],
     ['3515012345670001', '3515019999990001', 'Budi Santoso', '1995-08-17', 'OS', 'Security', sampleKode, '081234567890', 'Jl. Merdeka No 1', 'BRI', '123401000123501', 'YA', '', '', ''],
@@ -3623,7 +3699,7 @@ function csvEmployeeKey(row) {
 var csvImportState = { rows: [], onlyBad: false, uid: 0, importing: false };
 
 function csvAllowedLocations() {
-  return (hrCache.locations || []).filter(function(l) {
+  return activeLocations().filter(function(l) {
     return l.company_id === activeCompany.id && window.hrIsLocationAllowed(l.id);
   });
 }
@@ -4053,10 +4129,62 @@ async function csvCommit() {
 }
 
 // ===== 06 / LOKASI PENEMPATAN =====
+function canManageLocations(id) {
+  return window.hrCanAccess('loc') && window.hrGetAllowedLocationIds() === null &&
+    (id === undefined || hrCache.locations.some(l => l.id === id && l.company_id === activeCompany.id));
+}
+
+function locationActions(l) {
+  if (!canManageLocations() || l.company_id !== activeCompany.id) return '';
+  const id = escapeHandlerString(l.id);
+  const inactive = l.is_active === false;
+  const cls = 'px-2 py-1 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800';
+  const edit = '<button type="button" onclick="openLocModal(\'' + id + '\')" class="' + cls + '">Edit</button>';
+  const toggle = '<button type="button" onclick="toggleLocationActive(\'' + id + '\')" class="' + cls + '">' +
+    (inactive ? 'Aktifkan kembali' : 'Nonaktifkan') + '</button>';
+  const remove = inactive && canPermanentlyDelete()
+    ? '<button type="button" onclick="deleteLocation(\'' + id + '\')" class="' + cls + ' text-rose-700 dark:text-rose-300">Hapus permanen</button>' : '';
+  return edit + ' ' + toggle + ' ' + remove;
+}
+
+function hasInactiveAssignment(main, extra) {
+  return hrCache.locations.some(l => l.is_active === false &&
+    (main === l.id || (Array.isArray(extra) && extra.includes(l.id))));
+}
+
+function activeLocations() {
+  return hrCache.locations.filter(l => l.is_active !== false);
+}
+
+function locationGeometry(lat, lng, radius) {
+  const decimal = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+  if (![lat, lng, radius].every(v => decimal.test(String(v).trim()))) return null;
+  const latitude = Number(lat), longitude = Number(lng), radius_meter = Number(radius);
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+      !Number.isInteger(radius_meter) || radius_meter < 10 || radius_meter > 50000) return null;
+  return { latitude, longitude, radius_meter };
+}
+
+function readLocationForm(prefix) {
+  const field = name => document.getElementById(prefix + name).value.trim();
+  const geometry = locationGeometry(field('lat'), field('lng'), field('rad'));
+  if (!geometry) {
+    showToast('Latitude harus −90 hingga 90, longitude −180 hingga 180, dan radius 10–50.000 meter bulat.', true);
+    return null;
+  }
+  if (!field('kode') || !field('nama') || !field('kota')) {
+    showToast('Lengkapi kode, nama dan kota lokasi.', true);
+    return null;
+  }
+  return { kode_lokasi: field('kode').toUpperCase(), nama_lokasi: field('nama'), kota: field('kota'), ...geometry };
+}
+
 function renderLocations() {
-  var opts = hrCache.locations.map(function(l) { return '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>'; }).join('');
-  var fLoc = document.getElementById('f-loc');
-  if (fLoc) fLoc.innerHTML = '<option value="">-- Pilih Lokasi --</option>' + opts;
+  const option = l => '<option value="' + escapeHtml(l.id) + '">' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</option>';
+  const fLoc = document.getElementById('f-loc');
+  if (fLoc) fLoc.innerHTML = '<option value="">-- Pilih Lokasi --</option>' + activeLocations().map(option).join('');
+  // Lokasi lama tetap dapat dipakai untuk menelusuri riwayat.
+  const opts = hrCache.locations.map(option).join('');
   ['filter-pres-loc', 'filter-recap-loc', 'filter-bpjs-loc', 'filter-emp-loc'].forEach(function(id) {
     var el = document.getElementById(id);
     if (!el) return;
@@ -4072,11 +4200,12 @@ function renderLocations() {
       : '<span class="text-slate-400">—</span>';
     html += '<tr class="hover:bg-[#F7F9FC] dark:hover:bg-slate-800/60 transition-colors">' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs font-bold text-[#0F2942] dark:text-white">' + escapeHtml(l.kode_lokasi) + '</td>' +
-      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(l.nama_lokasi) + '</td>' +
+      '<td class="py-3 px-4 font-semibold text-[#0F2942] dark:text-white">' + escapeHtml(l.nama_lokasi) +
+        (l.is_active === false ? ' <span class="text-xs text-slate-500 dark:text-slate-400">(Nonaktif)</span>' : '') + '</td>' +
       '<td class="py-3 px-4 text-slate-600 dark:text-slate-300">' + escapeHtml(l.kota) + '</td>' +
       '<td class="py-3 px-4 whitespace-nowrap">' + coordHtml + '</td>' +
       '<td class="py-3 px-4 font-mono tabular-nums text-xs">' + escapeHtml(l.radius_meter) + ' m</td>' +
-      '<td class="py-3 px-4 text-right whitespace-nowrap"><button type="button" onclick="openLocModal(\'' + escapeHandlerString(l.id) + '\')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 mr-1.5">Edit</button><button type="button" onclick="deleteLocation(\'' + escapeHandlerString(l.id) + '\')" title="Hapus" class="px-2 py-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">✕</button></td></tr>';
+      '<td class="py-3 px-4 text-right whitespace-nowrap">' + locationActions(l) + '</td></tr>';
   });
   var emptyLocHtml = (typeof window.hrEmptyStateHtml === 'function')
     ? window.hrEmptyStateHtml({
@@ -4089,7 +4218,7 @@ function renderLocations() {
 }
 
 function openAddLocModal() {
-  if (!window.hrCanAccess('loc') || window.hrGetAllowedLocationIds()) return;
+  if (!canManageLocations()) return;
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
       '<div>' +
@@ -4103,9 +4232,9 @@ function openAddLocModal() {
         '<div><label class="' + LBL_CLS + '">Kode Lokasi</label><input id="l-kode" required placeholder="Contoh: SBY-01" class="' + INP_CLS + ' font-mono uppercase" /></div>' +
         '<div><label class="' + LBL_CLS + '">Nama Lokasi</label><input id="l-nama" required placeholder="Contoh: Kantor Pusat" class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Kota</label><input id="l-kota" required placeholder="Contoh: Surabaya" class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="l-rad" type="number" min="10" value="100" required class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="l-lat" type="number" step="any" required placeholder="-7.257472" class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="l-lng" type="number" step="any" required placeholder="112.752088" class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="l-rad" type="number" min="10" max="50000" value="100" required class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="l-lat" type="number" min="-90" max="90" step="any" required placeholder="-7.257472" class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="l-lng" type="number" min="-180" max="180" step="any" required placeholder="112.752088" class="' + INP_CLS + ' font-mono tabular-nums" /></div>' +
       '</div>' +
       '<div class="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">' +
         '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Batal</button>' +
@@ -4117,22 +4246,17 @@ function openAddLocModal() {
 
 function addLocation(e) {
   e.preventDefault();
-  if (!window.hrCanAccess('loc') || window.hrGetAllowedLocationIds()) return;
-  sb.from('hris_locations').insert([{
-    company_id: activeCompany.id,
-    kode_lokasi: document.getElementById('l-kode').value.trim().toUpperCase(),
-    nama_lokasi: document.getElementById('l-nama').value.trim(),
-    kota: document.getElementById('l-kota').value.trim(),
-    latitude: parseFloat(document.getElementById('l-lat').value),
-    longitude: parseFloat(document.getElementById('l-lng').value),
-    radius_meter: parseInt(document.getElementById('l-rad').value, 10)
-  }]).then(function(r) {
+  if (!canManageLocations()) return;
+  const fields = readLocationForm('l-');
+  if (!fields) return;
+  sb.from('hris_locations').insert([{ company_id: activeCompany.id, ...fields }]).then(function(r) {
     if (r.error) showToast(r.error.message, true);
     else { e.target.reset(); closeModal(); loadHrData(); showToast('Lokasi ditambahkan'); }
   });
 }
 
 function openLocModal(locId) {
+  if (!canManageLocations(locId)) return;
   var l = hrCache.locations.find(function(x) { return x.id === locId; });
   if (!l) return;
   openModal(
@@ -4142,9 +4266,9 @@ function openLocModal(locId) {
         '<div><label class="' + LBL_CLS + '">Kode Lokasi</label><input id="ml-kode" value="' + escapeHtml(l.kode_lokasi || '') + '" required class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Nama Lokasi</label><input id="ml-nama" value="' + escapeHtml(l.nama_lokasi || '') + '" required class="' + INP_CLS + '" /></div>' +
         '<div><label class="' + LBL_CLS + '">Kota</label><input id="ml-kota" value="' + escapeHtml(l.kota || '') + '" required class="' + INP_CLS + '" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="ml-rad" type="number" value="' + escapeHtml(l.radius_meter || 100) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="ml-lat" type="number" step="any" value="' + escapeHtml(l.latitude) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="ml-lng" type="number" step="any" value="' + escapeHtml(l.longitude) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Radius (Meter)</label><input id="ml-rad" type="number" min="10" max="50000" value="' + escapeHtml(l.radius_meter || 100) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Latitude</label><input id="ml-lat" type="number" min="-90" max="90" step="any" value="' + escapeHtml(l.latitude) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<div><label class="' + LBL_CLS + '">Longitude</label><input id="ml-lng" type="number" min="-180" max="180" step="any" value="' + escapeHtml(l.longitude) + '" required class="' + INP_CLS + ' font-mono" /></div>' +
       '</div>' +
       '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan Lokasi</button></div>' +
     '</form>'
@@ -4153,38 +4277,26 @@ function openLocModal(locId) {
 
 function saveLocModal(ev, id) {
   ev.preventDefault();
-  sb.from('hris_locations').update({
-    kode_lokasi: document.getElementById('ml-kode').value.trim().toUpperCase(),
-    nama_lokasi: document.getElementById('ml-nama').value.trim(),
-    kota: document.getElementById('ml-kota').value.trim(),
-    latitude: parseFloat(document.getElementById('ml-lat').value),
-    longitude: parseFloat(document.getElementById('ml-lng').value),
-    radius_meter: parseInt(document.getElementById('ml-rad').value, 10)
-  }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+  if (!canManageLocations(id)) return;
+  const fields = readLocationForm('ml-');
+  if (!fields) return;
+  sb.from('hris_locations').update(fields).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) showToast(r.error.message, true);
     else { closeModal(); loadHrData(); showToast('Lokasi diperbarui'); }
   });
 }
 
+function toggleLocationActive(id) {
+  if (!canManageLocations(id)) return;
+  const row = hrCache.locations.find(l => l.id === id);
+  confirmMasterAction('location', row, row.is_active === false ? 'activate' : 'deactivate');
+}
+
 function deleteLocation(id) {
-  var l = hrCache.locations.find(function(x) { return x.id === id; });
-  hrConfirmAction({
-    title: 'Hapus Lokasi Penempatan',
-    message: 'Hapus lokasi "' + (l ? l.nama_lokasi : 'ini') + '"?\nKaryawan di lokasi ini akan dilepas dari penempatan tersebut.',
-    confirmText: 'Ya, Hapus Lokasi',
-    danger: true
-  }, function() {
-    var cid = activeCompany.id;
-    Promise.all([
-      sb.from('hris_employees').update({ location_id: null }).eq('location_id', id).eq('company_id', cid),
-      sb.from('hris_attendance').update({ location_id: null }).eq('location_id', id).eq('company_id', cid)
-    ]).then(function() {
-      return sb.from('hris_locations').delete().eq('id', id).eq('company_id', cid);
-    }).then(function(r) {
-      if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-      else { loadHrData(); showToast('Lokasi dihapus'); }
-    });
-  });
+  if (!canManageLocations(id) || !canPermanentlyDelete()) return;
+  const row = hrCache.locations.find(l => l.id === id);
+  if (row.is_active !== false) return showToast('Nonaktifkan lokasi terlebih dahulu.', true);
+  confirmMasterAction('location', row, 'delete');
 }
 
 // ===== 07 / PENGATURAN & EXPORTS =====
