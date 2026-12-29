@@ -7,8 +7,8 @@
 //     revokeObjectURL + fallback FileReader untuk iOS Safari).
 //   - Penyesuaian kualitas otomatis bila ukuran melebihi batas Worker
 //     (300 KB umum; 200 KB khusus saran_publik).
-//   - Upload utama ke Cloudflare R2 via Worker (POST /api/upload-photo).
-//   - Fallback otomatis ke Google Apps Script HANYA untuk kategori non-publik
+//   - Upload privat melalui penyedia yang dipilih server via Worker (POST /api/upload-photo).
+//   - Fallback di Worker ke Google Apps Script HANYA untuk kategori non-publik
 //     (presensi, pengajuan, insiden, evaluasi) bila R2 gangguan & webhook tersedia.
 //   - Kategori `saran_publik` TIDAK PERNAH memakai fallback Google Apps Script.
 // =============================================================================
@@ -77,7 +77,7 @@
       }
       return u;
     }
-    if (/^https?:\/\//i.test(u)) return u;
+    if (/^https:\/\//i.test(u)) return u;
     return '';
   }
 
@@ -201,24 +201,31 @@
     });
   }
 
-  function uploadPhotoToR2(dataUrl, opts) {
+  async function uploadViaWorker(dataUrl, opts) {
     opts = opts || {};
     var category = String(opts.category || 'presensi').trim().toLowerCase();
     var companySlug = resolveCompanySlug(opts.companySlug);
     var timeoutMs = opts.timeoutMs || DEFAULT_TIMEOUT_MS;
     var maxAttempts = opts.maxAttempts || 2;
 
+    const headers = { 'Content-Type': 'application/json' };
+    if (category === 'insiden') {
+      const session = await sb.auth.getSession();
+      const token = session.data?.session?.access_token;
+      if (!token) throw new Error('Sesi admin tidak tersedia.');
+      headers.Authorization = 'Bearer ' + token;
+    }
     function attempt(n) {
       var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, timeoutMs);
 
       return fetch('/api/upload-photo', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers, redirect: 'error',
         body: JSON.stringify({
           company_slug: companySlug,
           category: category,
-          imageBase64: dataUrl
+          proof: opts.proof, labels: opts.labels, imageBase64: dataUrl
         }),
         signal: ctrl ? ctrl.signal : undefined
       }).then(function(resp) {
@@ -230,7 +237,7 @@
               url: body.url,
               key: body.key || '',
               size: body.size || 0,
-              provider: 'cloudflare_r2'
+              provider: body.provider || 'cloudflare_r2'
             };
           }
           var errMsg = (body && body.message) || ('Gagal upload ke Cloudflare R2 (HTTP ' + resp.status + ').');
@@ -256,70 +263,11 @@
     return attempt(1);
   }
 
-  function uploadPhotoToGas(dataUrl, gasOpts) {
-    gasOpts = gasOpts || {};
-    var webhook = String(gasOpts.webhook || '').trim();
-    if (!webhook || webhook.indexOf('script.google.com') === -1) {
-      return Promise.reject(new Error('Webhook Google Apps Script belum terkonfigurasi.'));
-    }
-
-    var timeoutMs = gasOpts.timeoutMs || DEFAULT_TIMEOUT_MS;
-    var maxAttempts = gasOpts.maxAttempts || 3;
-    var payload = {
-      secret: String(gasOpts.secret || ''),
-      lokasi: String(gasOpts.lokasi || 'UMUM'),
-      tipe: String(gasOpts.tipe || 'BUKTI'),
-      namaKaryawan: String(gasOpts.namaKaryawan || 'Foto'),
-      imageBase64: dataUrl
-    };
-
-    function attempt(n) {
-      var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, timeoutMs);
-
-      return fetch(webhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-        signal: ctrl ? ctrl.signal : undefined
-      }).then(function(r) {
-        clearTimeout(timer);
-        return r.json();
-      }).then(function(res) {
-        if (res && res.status === 'success' && res.url) {
-          return {
-            ok: true,
-            url: res.url,
-            provider: 'google_apps_script'
-          };
-        }
-        throw new Error((res && res.message) || 'Gagal upload foto ke Google Apps Script.');
-      }).catch(function(err) {
-        clearTimeout(timer);
-        if (n < maxAttempts) {
-          return new Promise(function(res) { setTimeout(res, 2000); }).then(function() {
-            return attempt(n + 1);
-          });
-        }
-        throw err;
-      });
-    }
-
-    return attempt(1);
-  }
-
-  function hasValidGasWebhook(gasOpts) {
-    return !!(gasOpts && gasOpts.webhook && String(gasOpts.webhook).indexOf('script.google.com') !== -1);
-  }
-
   function uploadPhoto(opts) {
     opts = opts || {};
     var category = String(opts.category || 'presensi').trim().toLowerCase();
     var isPublic = (category === 'saran_publik');
     var maxBytes = opts.maxBytes || (isPublic ? MAX_BYTES_PUBLIC : MAX_BYTES_GENERAL);
-    var provider = isPublic
-      ? 'cloudflare_r2'
-      : String(opts.provider || 'cloudflare_r2').trim().toLowerCase();
     var source = opts.canvas || opts.file;
 
     if (!source) {
@@ -333,43 +281,50 @@
       maxBytes: maxBytes,
       watermarkFn: opts.watermarkFn
     }).then(function(comp) {
-      var r2Opts = {
-        category: category,
-        companySlug: opts.companySlug,
-        timeoutMs: opts.timeoutMs
-      };
-
-      // Kategori saran_publik: selalu Cloudflare R2, TANPA fallback Apps Script
-      if (isPublic) {
-        return uploadPhotoToR2(comp.dataUrl, r2Opts);
-      }
-
-      if (provider === 'cloudflare_r2') {
-        return uploadPhotoToR2(comp.dataUrl, r2Opts).catch(function(r2Err) {
-          // Fallback otomatis ke Apps Script hanya untuk kategori non-publik bila webhook tersedia
-          if (hasValidGasWebhook(opts.fallbackGas)) {
-            return uploadPhotoToGas(comp.dataUrl, opts.fallbackGas).then(function(gasRes) {
-              gasRes.fallbackUsed = true;
-              return gasRes;
-            });
-          }
-          throw r2Err;
-        });
-      }
-
-      // Provider = google_apps_script
-      if (hasValidGasWebhook(opts.fallbackGas)) {
-        return uploadPhotoToGas(comp.dataUrl, opts.fallbackGas);
-      }
-
-      // Bila webhook GAS kosong tapi pemanggil mengizinkan R2 (misal form bukti foto admin/evaluasi)
-      if (opts.allowR2WhenNoGas) {
-        return uploadPhotoToR2(comp.dataUrl, r2Opts);
-      }
-
-      return Promise.reject(new Error('Penyimpanan foto belum dikonfigurasi.'));
+      return uploadViaWorker(comp.dataUrl, opts);
     });
   }
+
+  // Cookie HttpOnly singkat untuk gambar, tautan cetak dan unduhan ZIP.
+  let refreshTimer;
+  let photoCompany;
+  async function renewPhotos() {
+    const id = photoCompany;
+    if (!id) return;
+    clearTimeout(refreshTimer);
+    let ok = false;
+    try {
+      const session = await sb.auth.getSession();
+      if (id !== photoCompany) return;
+      const token = session.data?.session?.access_token;
+      if (!token) return;
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 6000);
+      const response = await fetch('/api/photo-session', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        redirect: 'error', signal: ctrl.signal, body: JSON.stringify({ company_id: id })
+      }).finally(() => clearTimeout(timeout));
+      ok = response.ok;
+    } catch { /* Gangguan foto tidak boleh menghentikan login. */ }
+    finally {
+      if (photoCompany === id) refreshTimer = setTimeout(renewPhotos, ok ? 210000 : 30000);
+    }
+  }
+  window.hrStartPhotos = function(id) {
+    photoCompany = id;
+    return renewPhotos();
+  };
+  window.hrStopPhotos = function() {
+    photoCompany = null;
+    clearTimeout(refreshTimer);
+    return fetch('/api/photo-session', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ logout: true })
+    }).catch(() => {});
+  };
+  document.addEventListener('visibilitychange', function() {
+    if (photoCompany && !document.hidden) renewPhotos();
+  });
 
   function checkR2Health(timeoutMs) {
     var ms = timeoutMs || 8000;
@@ -417,8 +372,6 @@
   window.hrisGetActiveStorageProvider = getActiveStorageProvider;
   window.hrisResolvePhotoUrl = resolvePhotoUrl;
   window.hrisCompressPhoto = compressPhoto;
-  window.hrisUploadPhotoToR2 = uploadPhotoToR2;
-  window.hrisUploadPhotoToGas = uploadPhotoToGas;
   window.hrisUploadPhoto = uploadPhoto;
   window.hrisCheckR2Health = checkR2Health;
 })();

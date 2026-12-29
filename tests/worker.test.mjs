@@ -11,7 +11,7 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQU
 async function request(env, path, body) {
   const options = body && {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' },
+    headers: { Origin: 'https://local.test', 'Content-Type': 'application/json', Authorization: 'Bearer test' },
     body: JSON.stringify(body)
   };
   const response = await worker.fetch(new Request('https://local.test' + path, options), env);
@@ -29,10 +29,11 @@ test('internal paths never reach the assets binding', async () => {
   }
 });
 
-test('only size and MIME compliant uploads reach R2', async () => {
+test('only size and MIME compliant uploads reach R2', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({company_id, provider:'cloudflare_r2'}));
   const writes = [];
   const env = { PHOTOS_BUCKET: { put: (...args) => writes.push(args) } };
-  const data = { company_slug: 'demo', category: 'presensi', imageBase64: 'data:image/png;base64,' + png };
+  const data = { company_slug: 'demo', proof: { nik:'sample',pin:'sample' }, category: 'presensi', imageBase64: 'data:image/png;base64,' + png };
   const upload = async changes => (await request(env, '/api/upload-photo', { ...data, ...changes })).status;
   assert.equal(await upload({}), 200);
   assert.equal(await upload({ mimeType: 'image/jpeg' }), 415);
@@ -69,7 +70,7 @@ test('archive listing, photo and batch deletion use the same key format', async 
     assert.equal(await remove([key, value]), 400);
   }
   assert.equal(await remove([key.replace('demo', 'other')]), 403);
-  permissions.allowed_location_ids = ['one-site'];
+  permissions.allowed_location_ids = [callerId];
   assert.equal(await remove([key]), 403);
   assert.deepEqual(deleted, []);
   permissions.allowed_location_ids = null;
@@ -95,7 +96,7 @@ const provisionEnv = { SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'ey
 const callerId = '00000000-0000-4000-8000-000000000003';
 const target = { id: '00000000-0000-4000-8000-000000000004', email: 'admin@example.test' };
 const provisionBody = { company_id, email: '  ADMIN@Example.test ', display_name: 'Rina' };
-const manager = { ok: true, user_id: callerId, is_active: true, permissions: { actions: ['manage_admins'] } };
+const manager = { ok: true, user_id: callerId, is_active: true, permissions: { actions: ['manage_admins'], menus: ['pengaturan'], allowed_location_ids: null } };
 
 test('Worker avoids the unsupported redirect error mode', () => {
   const source = readFileSync(new URL('../worker.js', import.meta.url), 'utf8');
@@ -167,7 +168,7 @@ for (const [format, keys, expected] of [
   test('storage verifies the caller with the ' + format + ' key on both requests', async t => {
     const env = { ...provisionEnv, ...keys, PHOTOS_BUCKET: { list: () => ({ objects: [] }) } };
     t.mock.method(globalThis, 'fetch', async url => Response.json(url.includes('/rpc/')
-      ? { ...manager, permissions: { menus: ['pengaturan'] } }
+      ? { ...manager, permissions: { menus: ['pengaturan'], allowed_location_ids: null } }
       : [{ slug: 'demo' }]));
     const response = await request(env, '/api/storage-list', { company_id, category: 'presensi' });
     assert.equal(response.status, 200);
@@ -184,7 +185,7 @@ for (const [format, keys, expected] of [
 test('provision requires POST, bearer token and configured secret', async t => {
   const calls = mockProvision(t);
   assert.equal((await request(provisionEnv, provisionPath)).status, 405);
-  const missing = await worker.fetch(new Request('https://local.test' + provisionPath, { method: 'POST' }), provisionEnv);
+  const missing = await worker.fetch(new Request('https://local.test' + provisionPath, { method: 'POST', headers: {Origin:'https://local.test','Content-Type':'application/json'},body:'{}' }), provisionEnv);
   assert.equal(missing.status, 401);
   const response = await request({}, provisionPath, provisionBody);
   assert.equal(response.status, 503);
@@ -204,6 +205,8 @@ for (const [reason, access] of Object.entries({
   'other company': { ...manager, company_id: target.id },
   'other caller': { ...manager, user_id: target.id },
   'label without permission': { ...manager, role: 'super_admin', permissions: { actions: [] } },
+  'empty scope': { ...manager, permissions:{...manager.permissions, allowed_location_ids:[]} },
+  'super label without permission': { ...manager, is_super_admin:true, permissions:{} },
   'unnormalized permissions': { ...manager, permissions: {} }
 })) {
   test('provision denies ' + reason, async t => {
@@ -232,7 +235,7 @@ test('existing account on later page keeps password unchanged', async t => {
 
 for (const custom of [false, true]) {
   test('creates new admin with ' + (custom ? 'custom' : 'generated') + ' password', async t => {
-    const calls = mockProvision(t, { access: custom ? { ...manager, is_super_admin: true, permissions: {} } : manager });
+    const calls = mockProvision(t, { access: custom ? { ...manager, is_super_admin: true } : manager });
     const body = custom ? { ...provisionBody, display_name: '', custom_password: 'Example234' } : provisionBody;
     const response = await request(provisionEnv, provisionPath, body);
     assert.equal(response.status, 200);
@@ -297,3 +300,116 @@ for (const [stage, status, step] of [
     for (const call of fetch.mock.calls) assert.equal(call.arguments[1].redirect, 'manual');
   });
 }
+
+test('archive filters tenant, scope, optional location and unmapped legacy keys before counting', async t => {
+  const scope = [callerId];
+  const legacy = key.replace('0002.png','0008.png');
+  const other = key.replace('0002.png','0009.png');
+  const objects = [
+    {key, size:10, customMetadata:{company_id,location_id:callerId}},
+    {key:other, size:40, customMetadata:{company_id,location_id:target.id}},
+    {key:key.replace('0002.png','0010.png'), size:100, customMetadata:{company_id:target.id,location_id:callerId}},
+    {key:legacy, size:30}, {key:key.replace('0002.png','0006.png'), size:50}
+  ];
+  const env = {PHOTOS_BUCKET:{list:opts=>{
+    assert.deepEqual(opts.include,['customMetadata']);
+    return {objects};
+  }}};
+  t.mock.method(globalThis,'fetch', async (url,opts)=>{
+    if(url.endsWith('/hr_photo_legacy_map')){
+      assert.equal(opts.headers.Authorization,'Bearer test');
+      return Response.json({[legacy]:callerId});
+    }
+    if(url.includes('/rpc/'))return Response.json({ok:true,is_active:true,company_id,
+      permissions:{menus:['pengaturan'],allowed_location_ids:scope}});
+    return Response.json([{slug:'demo'}]);
+  });
+  const list = location_id=>request(env,'/api/storage-list',{company_id,category:'presensi',location_id});
+  for(const filter of ['',callerId]){
+    const data=await (await list(filter)).json();
+    assert.deepEqual(data.files.map(x=>x.key),[key,legacy]);
+    assert.equal(data.total_bytes,40);
+    assert.equal(data.by_category.presensi.count,2);
+    assert.equal(JSON.stringify(data).includes(other),false);
+  }
+  assert.equal((await list(target.id)).status,403);
+  scope.length=0;
+  assert.equal((await list('')).status,403);
+});
+
+test('photo reads require an unexpired scoped ticket or matching employee ownership',async t=>{
+  let reads=0, valid=true;
+  const env={PHOTOS_BUCKET:{
+    head:()=>({customMetadata:{company_id,company_slug:'demo',employee_id:callerId,location_id:target.id}}),
+    get:()=>{reads++;return {body:new Uint8Array([1])};}
+  }};
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    const body=JSON.parse(opts.body);
+    if(url.endsWith('/hr_photo_issue')) return Response.json(callerId);
+    if(url.endsWith('/hr_photo_context')) return Response.json({read_only:true,company_id,employee_id:valid?callerId:target.id});
+    assert.equal(body.p_key,key);
+    assert.equal(body.p_location,target.id);
+    assert.equal(body.p_company,company_id);
+    return Response.json(valid && body.p_ticket===callerId);
+  });
+  const path='/api/photo?key='+encodeURIComponent(key);
+  assert.equal((await request(env,path)).status,401);
+  const issued=await request(env,'/api/photo-session',{company_id});
+  const cookie=issued.headers.get('set-cookie');
+  assert.match(cookie,/HttpOnly; Secure; SameSite=Strict; Max-Age=300/);
+  const read=()=>worker.fetch(new Request('https://local.test'+path,{headers:{Cookie:cookie.split(';')[0]}}),env);
+  const ok=await read();
+  assert.equal(ok.status,200);
+  assert.match(ok.headers.get('cache-control'),/no-store/);
+  assert.equal((await request(env,path,{nik:'demo',pin:'test'})).status,200);
+  valid=false;
+  assert.equal((await read()).status,403);
+  assert.equal((await request(env,path,{nik:'demo',pin:'test'})).status,403);
+  assert.equal(reads,2);
+});
+
+test('upload fails closed on missing proof or unverified ownership',async t=>{
+  t.mock.method(globalThis,'fetch',async ()=>Response.json(null));
+  let puts=0;
+  const env={PHOTOS_BUCKET:{put:()=>{puts++;}}};
+  const body={company_slug:'demo',category:'presensi',imageBase64:png};
+  assert.equal((await request(env,'/api/upload-photo',body)).status,401);
+  assert.equal((await request(env,'/api/upload-photo',{...body,proof:{attendance:callerId}})).status,403);
+  assert.equal(puts,0);
+});
+
+test('Origin and streamed body limits are enforced before upstream calls',async t=>{
+  const outbound=t.mock.method(globalThis,'fetch',async ()=>{throw Error('Unexpected upstream');});
+  for(const path of ['/api/storage-list','/api/storage-delete','/api/photo-session','/api/photo','/api/upload-photo',provisionPath]){
+    const post=(origin,body='{}')=>worker.fetch(new Request('https://local.test'+path,{
+      method:'POST',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{})},body
+    }),{});
+    for(const origin of ['null',null,'http://demo.veropsa.com','https://veropsa.com.example.org','https://notveropsa.com']){
+      assert.equal((await post(origin)).status,403);
+    }
+    assert.equal((await post('https://demo.veropsa.com','x'.repeat(2097153))).status,413);
+  }
+  assert.equal(outbound.mock.callCount(),0);
+});
+
+test('Drive fallback keeps the secret on the server and validates the exact Apps Script host',async t=>{
+  let webhook='https://script.google.com.fake.test/macros/s/demo/exec';
+  const env={...provisionEnv,PHOTOS_BUCKET:{put(){throw Error('offline');}}};
+  const calls=t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    if(url.endsWith('/hr_photo_context'))return Response.json({company_id,provider:'cloudflare_r2'});
+    if(url.endsWith('/hr_drive_config'))return Response.json({webhook,secret:'server-only'});
+    assert.equal(url,'https://script.google.com/macros/s/demo/exec');
+    const payload=JSON.parse(opts.body);
+    assert.equal(payload.secret,'server-only');
+    assert.equal(payload.pin,undefined);
+    assert.equal(opts.redirect,'manual');
+    return Response.json({status:'success',url:'https://drive.google.com/image'});
+  });
+  const send=()=>request(env,'/api/upload-photo',{company_slug:'demo',category:'pengajuan',proof:{nik:'demo',pin:'test'},imageBase64:png});
+  assert.equal((await send()).status,500);
+  assert.equal(calls.mock.callCount(),2);
+  webhook='https://script.google.com/macros/s/demo/exec';
+  const response=await send();
+  assert.equal(response.status,200);
+  assert.doesNotMatch(await response.text(),/server-only|script.google.com/);
+});

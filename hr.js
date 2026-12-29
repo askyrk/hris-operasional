@@ -241,7 +241,7 @@ async function openHrDashboard(user, attempt) {
   if (roles.error) throw roles.error;
   const ids = roles.data.filter(r => r.company_id && r.is_active === true).map(r => r.company_id);
   if (!ids.length) return showTenantMismatch();
-  const companies = await sb.from('companies').select('*').in('id', ids);
+  const companies = await sb.from('companies').select('id,slug,domain,domains,features,branding,storage_provider:integrations->>storage_provider').in('id', ids);
   if (attempt !== loginAttempt) return;
   if (companies.error) throw companies.error;
   const picked = selectHrCompany(companies.data, tenantContext);
@@ -261,7 +261,7 @@ function setActiveCompany(comp, attempt) {
     ? window.hrLoadMyAccess(comp.id, currentAuthUser)
     : Promise.resolve(null);
 
-  return accessP.then(function(acc) {
+  return accessP.then(async function(acc) {
     if (attempt !== loginAttempt || activeCompany !== comp || (acc && window.HR_ACCESS !== acc)) return;
     if (!acc || !acc.is_active || !window.hrGetFirstAllowedPage()) {
       document.getElementById('view-hr').classList.add('hidden');
@@ -270,6 +270,8 @@ function setActiveCompany(comp, attempt) {
       if (!adminSso.shared) sb.auth.signOut().catch(() => {});
       return;
     }
+    await window.hrStartPhotos?.(comp.id);
+    if (attempt !== loginAttempt || activeCompany !== comp || window.HR_ACCESS !== acc) return;
     document.getElementById('view-login').classList.add('hidden');
     document.getElementById('view-hr').classList.remove('hidden');
     applyFeatureVisibility();
@@ -332,6 +334,7 @@ function switchPresTab(tab) {
 }
 
 async function logoutHr() {
+  window.hrStopPhotos?.();
   try {
     await sb.auth.signOut({ scope: 'global' });
   } finally {
@@ -2186,20 +2189,10 @@ function decideReq(id, decision) {
   }, function() {
     var reqObj = hrCache.requests.find(function(x) { return x.id === id; });
     if (!canAccessRow('req', reqObj) || reqObj.status !== 'PENDING') return;
-    var reqTarget = reqObj
-      ? (((reqObj.hris_employees && reqObj.hris_employees.nama_lengkap) || 'Karyawan') + ' (' + (reqObj.jenis || 'PENGAJUAN') + ')')
-      : id;
     sb.rpc('hris_hr_decide_request', { p_req_id: id, p_decision: decision }).then(function(res) {
       if (res.error || !res.data || !res.data.ok) showToast(res.data ? res.data.message : 'Gagal memproses.', true);
       else {
         if (window.hrDrawer && window.hrDrawer.isOpen()) window.hrDrawer.close();
-        if (typeof window.hrLogAudit === 'function') {
-          window.hrLogAudit('PENGAJUAN', decision === 'DISETUJUI' ? 'APPROVE_REQUEST' : 'REJECT_REQUEST', reqTarget, {
-            request_id: id,
-            decision: decision,
-            tanggal: reqObj ? reqObj.tanggal_mulai : null
-          });
-        }
         loadHrData();
         showToast('Pengajuan ' + decision.toLowerCase());
       }

@@ -25,7 +25,7 @@ function portal() {
   c.activeFeatures = {people_bpjs:true};
   c.HR_ACCESS = {
     loaded:true, is_active:true, is_super_admin:true, company_id:'company',
-    permissions:{menus:['lokasi','pengaturan','bpjs','karyawan'],actions:['manage_admins','deactivate_emp'],allowed_location_ids:null}
+    permissions:{menus:['dashboard','lokasi','pengaturan','bpjs','karyawan'],actions:['manage_admins','deactivate_emp'],allowed_location_ids:null}
   };
   c.showToast = () => {};
   c.hrCache.locations = [{id:'loc',company_id:'company',nama_lokasi:'<Kantor>'}];
@@ -181,4 +181,44 @@ test('attendance corrections keep the original archived location selected', () =
   c.openAttModal('att');
   assert.match(html,/value="loc" selected/);
   assert.doesNotMatch(html,/value="other"/);
+});
+
+test('evaluation snapshots validate numbers, structure and text for summary, details and print', () => {
+  const {c} = portal();
+  const source = readFileSync(new URL('../js/hr-eval.js',import.meta.url),'utf8');
+  // Expose private renderers inside the test VM only.
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/, [
+    'window.testEval = {evalCache,evalMetadata,buildEvaluationRows,renderSubTabRingkasan};',
+    'openPrintWindow = (_,html) => window.printed = html;',
+    '})();'
+  ].join('\n')),c);
+  const {evalCache,evalMetadata,buildEvaluationRows,renderSubTabRingkasan} = c.testEval;
+  for(const value of [[],null,'oops',42,{components:[null]}]){
+    const out=evalMetadata({weights_used:value,attendance_meta:value});
+    assert.equal(out.attMeta.targetDays,null);
+    assert.deepEqual(Object.keys(out.weightsUsed.components),[]);
+  }
+  const bad='<tag>';
+  const period={id:'period',status:'finalized',nama_periode:'Desember',start_date:'2026-12-01',
+    end_date:'2026-12-31',cut_off_date:'2026-12-31'};
+  c.hrCache.employees=[{id:'emp',location_id:'loc',nama_lengkap:'Ayu',status_kerja:'AKTIF',work_pattern:'SHIFT'}];
+  evalCache.periods=[period];
+  evalCache.selectedPeriodId=period.id;
+  evalCache.snapshots=[{period_id:period.id,employee_id:'emp',score_presensi:'4.5',final_score:4,
+    attendance_meta:{workPattern:'SHIFT',targetDays:bad,hadir:'3',dl:'Infinity',calcEndDate:bad},
+    weights_used:{base_score:[9],components:{presensi:{nominal:bad,effective_pct:'35',used:true,score:'3.5'},korlap:null,[bad]:{}}},
+    incident_summary:{total:bad},hr_note:bad,completeness_label:bad}];
+  const rows=buildEvaluationRows(period);
+  assert.equal(rows[0].attMeta.targetDays,null);
+  assert.equal(rows[0].attMeta.hadir,3);
+  assert.equal(rows[0].baseScore,4);
+  const summary=renderSubTabRingkasan(period,rows);
+  c.openModal=html=>{c.detail=html;};
+  c._hrEvalOpenDetailModal('emp');
+  c._hrEvalPrintIndividual('emp');
+  for(const html of [summary,c.detail,c.printed]){
+    assert.doesNotMatch(html,/<tag>|NaN|Infinity/);
+    assert.match(html,/&lt;tag&gt;/);
+  }
+  for(const html of [c.detail,c.printed]) assert.match(html,/35%/);
 });

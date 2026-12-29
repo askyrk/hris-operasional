@@ -375,7 +375,7 @@ var korlapEvalScriptPromise = null;
 function requestKorlapEvalScript(retry) {
   return new Promise(function(resolve, reject) {
     var script = document.createElement('script');
-    script.src = '/js/emp-eval.js?v=20261216-audit' + (retry ? '&retry=1' : '');
+    script.src = '/js/emp-eval.js?v=20261229-1b' + (retry ? '&retry=1' : '');
     script.async = true;
     function failed() {
       script.remove();
@@ -692,46 +692,16 @@ function submitEmpRequest(e) {
     });
   }
 
-  var webhook = empSession.data.settings ? empSession.data.settings.drive_webhook_url : '';
-  var secret = empSession.data.settings ? empSession.data.settings.drive_secret : '';
-  var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
-  var provider = (typeof window.hrisGetActiveStorageProvider === 'function')
-    ? window.hrisGetActiveStorageProvider(activeFeatures, empSession.data.settings)
-    : 'google_apps_script';
-  var hasFile = !!(fileInp.files && fileInp.files[0]);
-
-  if (hasFile && (provider === 'cloudflare_r2' || hasGas)) {
-    if (typeof window.hrisUploadPhoto === 'function') {
-      window.hrisUploadPhoto({
-        file: fileInp.files[0],
-        category: 'pengajuan',
-        companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(tenantContext.slug) : tenantContext.slug,
-        provider: provider,
-        fallbackGas: hasGas ? {
-          webhook: webhook,
-          secret: secret,
-          lokasi: 'IZIN_SAKIT',
-          tipe: 'MASUK',
-          namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis
-        } : null
-      }).then(function(upRes) {
-        sendRpc((upRes && upRes.url) ? upRes.url : '');
-      }).catch(function() {
-        sendRpc('');
-      });
-    } else if (hasGas) {
-      fileToCanvas(fileInp.files[0]).then(function(canvas) {
-        var base64 = canvas.toDataURL('image/jpeg', 0.65);
-        uploadDrive(webhook, { secret: secret, lokasi: 'IZIN_SAKIT', tipe: 'MASUK', namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis, imageBase64: base64 }, 1, function(err, url) { sendRpc(err ? '' : url); });
-      }).catch(function() {
-        btn.disabled = false;
-        btn.textContent = 'KIRIM PENGAJUAN';
-        showEmpMsg('Foto tidak dapat dibaca. Pilih foto lain.', false);
-      });
-    } else {
-      sendRpc('');
-    }
-  } else sendRpc('');
+  if (!fileInp.files?.[0]) return sendRpc('');
+  window.hrisUploadPhoto({
+    file: fileInp.files[0], category: 'pengajuan', companySlug: empSession.data.company.slug,
+    proof: { nik: empSession.nik, pin: empSession.pin },
+    labels: { lokasi: 'IZIN_SAKIT', tipe: 'MASUK', namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis }
+  }).then(result => sendRpc(result.url)).catch(() => {
+    btn.disabled = false;
+    btn.textContent = 'KIRIM PENGAJUAN';
+    showEmpMsg('Bukti belum terunggah. Coba lagi atau kirim tanpa lampiran.', false);
+  });
 }
 
 function startClock() {
@@ -883,27 +853,6 @@ async function fileToCanvas(file) {
   return canvas;
 }
 
-function uploadDrive(url, payload, attempt, done) {
-  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-  var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 17000);
-  fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload),
-    signal: ctrl ? ctrl.signal : undefined
-  })
-    .then(function(r) { clearTimeout(timer); return r.json(); })
-    .then(function(res) {
-      if (res && res.status === 'success') done(null, res.url);
-      else if (attempt < 3) setTimeout(function() { uploadDrive(url, payload, attempt + 1, done); }, 2000);
-      else done('Gagal upload foto');
-    }).catch(function() {
-      clearTimeout(timer);
-      if (attempt < 3) setTimeout(function() { uploadDrive(url, payload, attempt + 1, done); }, 2000);
-      else done('Koneksi terganggu');
-    });
-}
-
 function getVeropsaDeviceId() {
   var key = 'veropsa_device_id';
   try {
@@ -941,27 +890,17 @@ function getVeropsaDeviceId() {
 
 var attendanceSubmitting = false;
 
-async function uploadAttendancePhoto(canvas, tipe, location, watermark, provider, webhook) {
+async function uploadAttendancePhoto(canvas, tipe, location, watermark, attId) {
   const namaKaryawan = empSession.data.employee.nama_lengkap;
   if (hasFeature('people_watermark_foto')) {
     drawWatermarkOnCanvas(canvas, namaKaryawan, watermark, tipe);
   }
-  const gas = webhook ? {
-    webhook, secret: empSession.data.settings.drive_secret, lokasi: location, tipe, namaKaryawan
-  } : null;
-  if (typeof window.hrisUploadPhoto === 'function') {
-    const result = await window.hrisUploadPhoto({
-      canvas, category: 'presensi', provider, fallbackGas: gas,
-      companySlug: window.hrisResolveCompanySlug?.(tenantContext.slug) || tenantContext.slug
-    });
-    return result?.url;
-  }
-  if (!gas) throw new Error('Pengunggah foto belum tersedia.');
-  return new Promise((resolve, reject) => {
-    uploadDrive(webhook, {
-      secret: gas.secret, lokasi: location, tipe, namaKaryawan, imageBase64: canvas.toDataURL('image/jpeg', 0.65)
-    }, 1, (err, url) => err ? reject(err) : resolve(url));
+  const result = await window.hrisUploadPhoto({
+    canvas, category: 'presensi', companySlug: empSession.data.company.slug,
+    proof: { nik: empSession.nik, pin: empSession.pin, attendance: attId },
+    labels: { lokasi: location, tipe, namaKaryawan }
   });
+  return result.url;
 }
 
 async function onPhotoCaptured(e) {
@@ -1014,10 +953,6 @@ async function onPhotoCaptured(e) {
       })).catch(() => {});
     }
 
-    const settings = empSession.data.settings || {};
-    const provider = window.hrisGetActiveStorageProvider?.(activeFeatures, settings) || 'google_apps_script';
-    const webhook = settings.drive_webhook_url?.includes('script.google.com') ? settings.drive_webhook_url : '';
-    if (provider !== 'cloudflare_r2' && !webhook) return;
     if (!attId) {
       note = 'Foto belum ditautkan karena ID presensi tidak tersedia.';
       return;
@@ -1026,7 +961,7 @@ async function onPhotoCaptured(e) {
     showOverlay('loading', 'JANGAN TUTUP HALAMAN INI', 'Jam sudah tercatat! Mengirim foto bukti...');
     const location = isDL ? 'DINAS_LUAR' : (loc?.nama_lokasi || 'Tanpa_Lokasi');
     const watermark = isDL ? 'DINAS LUAR: ' + dlText : (loc ? loc.nama_lokasi + ' (' + loc.kota + ')' : 'GPS Terverifikasi');
-    const url = await withEmpTimeout(uploadAttendancePhoto(canvas, tipe, location, watermark, provider, webhook), 100000);
+    const url = await withEmpTimeout(uploadAttendancePhoto(canvas, tipe, location, watermark, attId), 100000);
     if (!url) {
       note = failure;
       return;
