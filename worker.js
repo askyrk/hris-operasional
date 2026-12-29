@@ -5,7 +5,9 @@
 // Endpoints:
 //   GET  /api/storage-health  -> cek kesiapan binding R2 (env.PHOTOS_BUCKET)
 //   POST /api/upload-photo    -> validasi kategori, ukuran, magic bytes -> R2
-//   GET  /api/photo?key=...   -> validasi anti path-traversal -> stream dari R2
+//   GET  /api/photo?key=...   -> tiket admin HttpOnly untuk gambar privat
+//   POST /api/photo?key=...   -> verifikasi pemilik dengan NIK dan PIN
+//   POST /api/photo-session   -> tiket khusus foto untuk admin terautentikasi
 //   POST /api/admin/provision-user -> buat akun login untuk admin perusahaan
 //   POST /api/storage-list    -> daftar & kuota arsip R2 per tenant (Admin Auth)
 //   POST /api/storage-delete  -> hapus batch arsip R2 per tenant (Super Admin)
@@ -62,7 +64,7 @@ function normalizeSlug(raw) {
 }
 
 // Limit the actual body even when a streaming client omits Content-Length.
-async function readUpload(request) {
+async function readLimited(request, limit) {
   const reader = request.body.getReader();
   const chunks = [];
   let size = 0;
@@ -70,7 +72,7 @@ async function readUpload(request) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_UPLOAD_BODY) {
+    if (size > limit) {
       await reader.cancel();
       return null;
     }
@@ -154,17 +156,81 @@ async function handleStorageHealth(env) {
   });
 }
 
+// Semua RPC foto memakai kunci publik kecuali pembacaan konfigurasi server.
+async function photoRpc(env, name, body, authorization = '') {
+  const base = (env.SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  const headers = { apikey: supabasePublicKey(env), 'Content-Type': 'application/json' };
+  if (/^Bearer \S+$/i.test(authorization)) headers.Authorization = authorization;
+  if (name === 'hr_drive_config') {
+    const secret = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!secret) return null;
+    headers.apikey = secret;
+    if (secret.startsWith('eyJ')) headers.Authorization = 'Bearer ' + secret;
+  }
+  const res = await fetch(base + '/rest/v1/rpc/' + name, {
+    method: 'POST', headers, redirect: 'manual', body: JSON.stringify(body)
+  });
+  return res.ok ? res.json() : null;
+}
+
+async function issuePhotoCookie(request, env) {
+  const data = await request.json().catch(() => null);
+  let ticket = '';
+  if (data?.logout !== true) {
+    const bearer = request.headers.get('authorization');
+    if (!bearer || !UUID_RE.test(data?.company_id)) return jsonResponse({ ok: false }, 401);
+    ticket = await photoRpc(env, 'hr_photo_issue', { p_company_id: data.company_id }, bearer);
+    if (!UUID_RE.test(ticket)) return jsonResponse({ ok: false }, 403);
+  }
+  return jsonResponse({ ok: true }, 200, {
+    'Set-Cookie': '__Secure-hr-photo=' + ticket + '; Path=/api/photo; HttpOnly; Secure; SameSite=Strict; Max-Age=' + (ticket ? 300 : 0)
+  });
+}
+
+async function uploadDrive(env, company, category, bytes, format, labels) {
+  // Hanya operator server yang dapat mengubah URL tujuan dan rahasia sekaligus.
+  const cfg = await photoRpc(env, 'hr_drive_config', { p_company_id: company });
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(cfg?.webhook)) return null;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  const label = value => typeof value === 'string' ? value.slice(0, 100) : category;
+  let result = await fetch(cfg.webhook, {
+    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ secret: cfg.secret, lokasi: label(labels?.lokasi), tipe: label(labels?.tipe),
+      namaKaryawan: label(labels?.namaKaryawan), imageBase64: 'data:' + format.contentType + ';base64,' + btoa(binary) })
+  });
+  // Apps Script ContentService mengarahkan hasil ke GET tanpa isi POST.
+  if ([302, 303].includes(result.status)) {
+    const next = new URL(result.headers.get('location'));
+    if (next.origin !== 'https://script.googleusercontent.com' || next.username || next.password) return null;
+    result = await fetch(next.href, { redirect: 'manual' });
+  }
+  if (!result.ok) return null;
+  const data = await result.json();
+  if (data?.status !== 'success' || typeof data.url !== 'string' || !/^https:\/\//.test(data.url)) return null;
+  return jsonResponse({ ok: true, url: data.url, provider: 'google_apps_script' });
+}
+
+async function filterArchivePage(env, request, auth, objects, filter) {
+  const scope = auth.locations;
+  if (scope === null && !filter) return objects;
+  if (scope?.length === 0 || (filter && scope && !scope.includes(filter))) return [];
+  const old = objects.filter(o => !o.customMetadata?.company_id).map(o => o.key);
+  const legacy = old.length ? await photoRpc(env, 'hr_photo_legacy_map',
+    { p_company_id: auth.company_id, p_keys: old }, request.headers.get('authorization')) : {};
+  if (!legacy) throw new Error('Pemetaan lokasi tidak tersedia');
+  const visible = [];
+  for (const o of objects) {
+    const site = o.customMetadata?.company_id ? o.customMetadata.location_id : legacy[o.key];
+    if (UUID_RE.test(site) && (!filter || filter === site) && (scope === null || scope.includes(site))) {
+      visible.push({ ...o, location_id: site });
+    }
+  }
+  return visible;
+}
+
 async function handleUploadPhoto(request, env) {
-  if (!env || !env.PHOTOS_BUCKET) {
-    return jsonResponse({ ok: false, message: 'Binding R2 PHOTOS_BUCKET belum terkonfigurasi.' }, 503);
-  }
-
-  const contentLength = parseInt(request.headers.get('content-length') || '0', 10);
-  // Batas kasar awal untuk request multipart/JSON (base64 + overhead ~1.4x)
-  if (contentLength > MAX_UPLOAD_BODY) {
-    return jsonResponse({ ok: false, message: 'Ukuran payload melebihi batas maksimal upload foto.' }, 413);
-  }
-
+  let proof, labels;
   const contentType = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const declaredTypes = [];
   let companySlugRaw = '';
@@ -172,11 +238,11 @@ async function handleUploadPhoto(request, env) {
   let bytes = null;
 
   try {
-    const payload = await readUpload(request);
-    if (!payload) return jsonResponse({ ok: false, message: 'Payload foto terlalu besar.' }, 413);
+    const payload = request;
     if (contentType === 'multipart/form-data') {
       const form = await payload.formData();
       companySlugRaw = form.get('company_slug') || form.get('slug') || '';
+      proof = JSON.parse(form.get('proof') || '{}');
       categoryRaw = form.get('category') || '';
       const file = form.get('file') || form.get('photo');
       if (!file || typeof file.arrayBuffer !== 'function') {
@@ -188,6 +254,8 @@ async function handleUploadPhoto(request, env) {
     } else if (contentType === 'application/json') {
       const data = await payload.json();
       companySlugRaw = data.company_slug || data.slug || '';
+      proof = data.proof;
+      labels = data.labels;
       categoryRaw = data.category || '';
       const image = data.imageBase64 || data.image_base64 || data.dataUrl || '';
       for (const mime of [data.mimeType, data.mime_type, data.contentType, data.content_type]) {
@@ -245,6 +313,22 @@ async function handleUploadPhoto(request, env) {
     }, 415);
   }
 
+  if (!proof || typeof proof !== 'object' || Array.isArray(proof) || 'read_key' in proof) {
+    return jsonResponse({ ok: false, message: 'Bukti akses diperlukan.' }, 401);
+  }
+  const identity = await photoRpc(env, 'hr_photo_context', {
+    p_slug: companySlug, p_category: category, p_proof: proof
+  }, category === 'insiden' ? request.headers.get('authorization') : '');
+  if (!UUID_RE.test(identity?.company_id) || identity.read_only) {
+    return jsonResponse({ ok: false, message: 'Akses foto ditolak.' }, 403);
+  }
+  const canDrive = category !== 'saran_publik' && !('token' in proof);
+  const drive = () => uploadDrive(env, identity.company_id, category, bytes, fmt, labels).catch(() => null);
+  if (canDrive && identity.provider === 'google_apps_script') {
+    const result = await drive();
+    if (result) return result;
+  }
+
   const { yyyy, mm } = getWibYearMonth();
   const uuid = crypto.randomUUID();
   const key = `${companySlug}/${category}/${yyyy}/${mm}/${uuid}.${fmt.ext}`;
@@ -255,15 +339,22 @@ async function handleUploadPhoto(request, env) {
     await env.PHOTOS_BUCKET.put(key, bytes, {
       httpMetadata: {
         contentType: fmt.contentType,
-        cacheControl: 'private, max-age=86400'
+        cacheControl: 'private, no-store'
       },
       customMetadata: {
         company_slug: companySlug,
+        company_id: identity.company_id,
+        location_id: identity.location_id || '',
+        employee_id: identity.employee_id || '',
         category,
         uploaded_at: new Date().toISOString()
       }
     });
   } catch (err) {
+    if (canDrive && identity.provider !== 'google_apps_script') {
+      const result = await drive();
+      if (result) return result;
+    }
     return jsonResponse({ ok: false, message: 'Gagal menyimpan foto ke penyimpanan R2.' }, 500);
   }
 
@@ -287,6 +378,28 @@ async function handleGetPhoto(request, env, url) {
     return jsonResponse({ ok: false, message: 'Parameter key foto tidak valid.' }, 400);
   }
 
+  const [slug, category] = key.split('/');
+  const ticket = /(?:^|; *)__Secure-hr-photo=([0-9a-f-]+)(?:;|$)/.exec(request.headers.get('cookie') || '')?.[1];
+  const employee = request.method === 'POST';
+  if (!employee && !UUID_RE.test(ticket)) return jsonResponse({ ok: false }, 401);
+  const meta = (await env.PHOTOS_BUCKET.head(key))?.customMetadata || {};
+  if (meta.company_slug && meta.company_slug !== slug) return jsonResponse({ ok: false }, 403);
+  if (employee) {
+    const data = await request.json().catch(() => null);
+    if (!data?.nik || !data?.pin) return jsonResponse({ ok: false }, 401);
+    const identity = await photoRpc(env, 'hr_photo_context', {
+      p_slug: slug, p_category: category, p_proof: { nik: data.nik, pin: data.pin, read_key: key }
+    });
+    if (!identity?.read_only || !(meta.company_id
+        ? meta.company_id === identity.company_id && UUID_RE.test(meta.employee_id) && meta.employee_id === identity.employee_id
+        : identity.legacy === true)) return jsonResponse({ ok: false }, 403);
+  } else {
+    const allowed = await photoRpc(env, 'hr_photo_check', {
+      p_ticket: ticket, p_slug: slug, p_key: key, p_location: meta.location_id || null,
+      p_legacy: !meta.company_id, p_company: meta.company_id || null
+    });
+    if (allowed !== true) return jsonResponse({ ok: false }, 403);
+  }
   const object = await env.PHOTOS_BUCKET.get(key);
   if (!object) {
     return jsonResponse({ ok: false, message: 'Foto tidak ditemukan.' }, 404);
@@ -295,7 +408,7 @@ async function handleGetPhoto(request, env, url) {
   const headers = new Headers();
   const contentType = guessContentTypeFromKey(key);
   headers.set('Content-Type', contentType);
-  headers.set('Cache-Control', 'private, max-age=86400');
+  headers.set('Cache-Control', 'private, no-store');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Robots-Tag', 'noindex, nofollow');
   if (object.httpEtag) {
@@ -394,9 +507,12 @@ async function handleProvisionUser(request, env) {
     if (!check.ok) return unavailable();
     const access = await check.json();
     const actions = access?.permissions?.actions;
+    const scope = access?.permissions?.allowed_location_ids;
     if (access?.ok !== true || access.is_active !== true || access.user_id !== caller.id ||
         (access.company_id != null && access.company_id !== company) ||
-        !(access.is_super_admin === true || (Array.isArray(actions) && actions.includes('manage_admins')))) {
+        !Array.isArray(actions) || !actions.includes('manage_admins') ||
+        !Array.isArray(access.permissions.menus) || !access.permissions.menus.includes('pengaturan') ||
+        !(scope === null || (Array.isArray(scope) && scope.length > 0 && scope.every(id => UUID_RE.test(id))))) {
       return fail(403, 'Anda tidak memiliki izin mengelola admin perusahaan ini.');
     }
 
@@ -485,7 +601,10 @@ async function verifyAdminSession(request, env, companyIdRaw) {
   }
 
   const permissions = accessData.permissions;
-  if (!Array.isArray(permissions?.menus) || !permissions.menus.includes('pengaturan')) {
+  const locations = permissions?.allowed_location_ids;
+  if ((accessData.company_id && accessData.company_id !== companyId) ||
+      (locations !== null && (!Array.isArray(locations) || !locations.every(id => UUID_RE.test(id)) || !locations.length)) ||
+      !Array.isArray(permissions?.menus) || !permissions.menus.includes('pengaturan')) {
     return { ok: false, status: 403, message: 'Anda tidak memiliki akses ke pengaturan penyimpanan.' };
   }
 
@@ -512,7 +631,7 @@ async function verifyAdminSession(request, env, companyIdRaw) {
   return {
     ok: true,
     company_id: companyId,
-    company_slug: verifiedSlug,
+    company_slug: verifiedSlug, locations,
     // Object keys do not encode a location. Batch deletion requires company-wide scope.
     can_delete: accessData.is_super_admin === true && permissions.allowed_location_ids === null &&
       Array.isArray(permissions.actions) && permissions.actions.includes('manage_admins'),
@@ -557,6 +676,9 @@ async function handleStorageList(request, env) {
     return jsonResponse({ ok: false, message: 'Filter bulan harus 01 sampai 12.' }, 400);
   }
 
+  const location = body.location_id ?? '';
+  if (location !== '' && !UUID_RE.test(location)) return jsonResponse({ ok: false }, 400);
+  if (location && auth.locations && !auth.locations.includes(location)) return jsonResponse({ ok: false }, 403);
   const categoriesToScan = catRaw === 'all' ? ALLOWED_CATEGORY_LIST : [catRaw];
   const slugPrefix = `${auth.company_slug}/`;
 
@@ -582,12 +704,15 @@ async function handleStorageList(request, env) {
 
       let cursor;
       do {
-        const listOpts = { prefix, limit: 1000 };
+        const listOpts = { prefix, limit: 1000, include: ['customMetadata'] };
         if (cursor) listOpts.cursor = cursor;
         const page = await env.PHOTOS_BUCKET.list(listOpts);
         const objects = (page && Array.isArray(page.objects)) ? page.objects : [];
 
-        for (const obj of objects) {
+        const candidates = objects.filter(o => isValidPhotoKey(o?.key) && o.key.startsWith(prefix) &&
+          (!o.customMetadata?.company_id || o.customMetadata.company_id === auth.company_id));
+        const visible = await filterArchivePage(env, request, auth, candidates, location);
+        for (const obj of visible) {
           const key = obj && obj.key;
           if (!isValidPhotoKey(key) || !key.startsWith(prefix)) continue;
 
@@ -606,6 +731,7 @@ async function handleStorageList(request, env) {
 
           files.push({
             key,
+            location_id: obj.location_id || obj.customMetadata?.location_id || null,
             size,
             uploaded: obj.uploaded ? new Date(obj.uploaded).toISOString() : null
           });
@@ -734,6 +860,31 @@ async function route(request, env) {
     });
   }
 
+  if (pathname.startsWith('/api/')) {
+    const origin = request.headers.get('origin');
+    const post = request.method === 'POST';
+    if ((post && !origin) || (origin !== null && origin !== url.origin &&
+        !/^https:\/\/(?:[a-z0-9-]+\.)*veropsa\.com$/.test(origin))) {
+      return jsonResponse({ ok: false, message: 'Origin tidak diizinkan.' }, 403);
+    }
+    if (!post && request.body) return jsonResponse({ ok: false }, 400);
+    if (post) {
+      const upload = pathname === '/api/upload-photo';
+      const limit = upload ? MAX_UPLOAD_BODY : pathname === '/api/storage-delete' ? 2 * 1024 * 1024 : 32 * 1024;
+      if (Number(request.headers.get('content-length')) > limit) return jsonResponse({ ok: false }, 413);
+      if (!request.body) return jsonResponse({ ok: false }, 400);
+      if (!upload && !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || '')) {
+        return jsonResponse({ ok: false }, 415);
+      }
+      const payload = await readLimited(request, limit);
+      if (!payload) return jsonResponse({ ok: false }, 413);
+      request = new Request(request.url, { method: 'POST', headers: request.headers, body: await payload.arrayBuffer() });
+    }
+    if (pathname === '/api/photo-session') {
+      return post ? issuePhotoCookie(request, env) : jsonResponse({ ok: false }, 405);
+    }
+  }
+
   // Routing API Cloudflare R2
   if (pathname === '/api/storage-health') {
     if (request.method === 'GET' || request.method === 'HEAD') {
@@ -750,7 +901,7 @@ async function route(request, env) {
   }
 
   if (pathname === '/api/photo') {
-    if (request.method === 'GET' || request.method === 'HEAD') {
+    if (['GET','HEAD','POST'].includes(request.method)) {
       return handleGetPhoto(request, env, url);
     }
     return jsonResponse({ ok: false, message: 'Method Not Allowed' }, 405);

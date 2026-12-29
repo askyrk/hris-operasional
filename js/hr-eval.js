@@ -46,6 +46,47 @@
   };
 
   // ===== HELPER MATEMATIKA & FORMAT =====
+  // Snapshot berasal dari JSONB. Abaikan struktur asing sebelum membuat tabel maupun cetakan.
+  function finiteMetric(value, fallback = null) {
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return fallback;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function evalMetadata(snapshot) {
+    const record = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const att = record(snapshot.attendance_meta);
+    const incidents = record(snapshot.incident_summary);
+    const weights = record(snapshot.weights_used);
+    const attMeta = {
+      workPattern: ['SHIFT','5_HARI','6_HARI'].includes(att.workPattern) ? att.workPattern : '',
+      isProRata: att.isProRata === true,
+      calcEndDate: typeof att.calcEndDate === 'string' && /^\d{4}-\d\d-\d\d$/.test(att.calcEndDate) ? att.calcEndDate : ''
+    };
+    for (const key of ['hadir','dl','izin','cuti','sakit','terlambat','alpa','lupa','piketLembur','targetDays','fullTargetDays','targetShiftDays','totalRecords']) {
+      const n = finiteMetric(att[key]);
+      attMeta[key] = Number.isSafeInteger(n) && n >= 0 ? n : null;
+    }
+    const incSummary = {};
+    for (const key of ['total','komplain','sp','teguran','apresiasi','lainnya']) {
+      const n = finiteMetric(incidents[key]);
+      incSummary[key] = Number.isSafeInteger(n) && n >= 0 ? n : 0;
+    }
+    const components = {};
+    const raw = record(weights.components);
+    for (const key of ['presensi','korlap','kepatuhan','pejabat','feedback_anggota','hrd']) {
+      const c = raw[key];
+      if (!c || c !== record(c)) continue;
+      components[key] = {
+        nominal: finiteMetric(c.nominal, 0), effective_pct: finiteMetric(c.effective_pct, 0),
+        score: finiteMetric(c.score), used: c.used === true, excluded: c.excluded === true,
+        exclude_reason: c.exclude_reason === 'SHIFT' ? 'SHIFT' : ''
+      };
+    }
+    return { attMeta, incSummary, weightsUsed: { components },
+      baseScore: finiteMetric(weights.base_score, finiteMetric(snapshot.final_score)) };
+  }
+
   function round2(n) {
     return Math.round(n * 100) / 100;
   }
@@ -807,7 +848,8 @@
       var trend = computeTrendForEmp(emp.id, period.id);
 
       if (isFinal && snap) {
-        var snapAdj = snap.hr_adjustment !== null && snap.hr_adjustment !== undefined ? Number(snap.hr_adjustment) : 0;
+        const metadata = evalMetadata(snap);
+        var snapAdj = finiteMetric(snap.hr_adjustment, 0);
         return {
           emp: emp,
           isKorlap: !!snap.is_korlap_snapshot,
@@ -815,23 +857,23 @@
           isPartialOpen: false,
           snapshot: snap,
           raw: raw,
-          scorePresensi: snap.score_presensi !== null ? Number(snap.score_presensi) : null,
-          scoreKorlap: snap.score_korlap !== null ? Number(snap.score_korlap) : null,
-          scoreCompliance: snap.score_korlap_compliance !== null ? Number(snap.score_korlap_compliance) : null,
-          scorePejabat: snap.score_pejabat !== null ? Number(snap.score_pejabat) : null,
-          scoreMemberFeedback: snap.score_member_feedback !== null && snap.score_member_feedback !== undefined ? Number(snap.score_member_feedback) : null,
+          scorePresensi: finiteMetric(snap.score_presensi),
+          scoreKorlap: finiteMetric(snap.score_korlap),
+          scoreCompliance: finiteMetric(snap.score_korlap_compliance),
+          scorePejabat: finiteMetric(snap.score_pejabat),
+          scoreMemberFeedback: finiteMetric(snap.score_member_feedback),
           hrAdjustment: snapAdj,
           hrNote: snap.hr_note || '',
-          baseScore: (snap.weights_used && snap.weights_used.base_score !== undefined) ? snap.weights_used.base_score : (snap.final_score !== null ? Number(snap.final_score) : null),
-          finalScore: snap.final_score !== null ? Number(snap.final_score) : null,
-          weightsUsed: snap.weights_used || {},
+          baseScore: metadata.baseScore,
+          finalScore: finiteMetric(snap.final_score),
+          weightsUsed: metadata.weightsUsed,
           completenessLabel: snap.completeness_label || '-',
           liveStatusLabel: snap.completeness_label || 'Terkunci',
           hasRedFlag: !!snap.has_red_flag,
           redFlagDetail: snap.red_flag_detail || '',
           recommendation: snap.recommendation || 'DATA_BELUM_LENGKAP',
-          attMeta: snap.attendance_meta || {},
-          incSummary: snap.incident_summary || incSum,
+          attMeta: metadata.attMeta,
+          incSummary: snap.incident_summary ? metadata.incSummary : incSum,
           trend: trend,
           assignedKorlapIds: mKorlapMap[emp.id] || [],
           complianceMeta: compMap[emp.id] || null
@@ -1267,12 +1309,12 @@
         if (r.scorePresensi !== null) {
           presCellHtml =
             '<span class="font-mono text-xs font-bold tabular-nums ' + scoreColorCls(r.scorePresensi, r.isPartialOpen) + '">' + r.scorePresensi.toFixed(2) + '</span>' +
-            '<div class="text-[10px] text-amber-700 dark:text-amber-300 font-semibold whitespace-nowrap">' + shiftSub + '</div>' +
+            '<div class="text-[10px] text-amber-700 dark:text-amber-300 font-semibold whitespace-nowrap">' + escapeHtml(shiftSub) + '</div>' +
             (lupaCnt > 0 ? '<div class="text-[10px] text-rose-600 dark:text-rose-400 font-mono whitespace-nowrap">Lupa pulang: ' + lupaCnt + 'x</div>' : '');
         } else {
           presCellHtml =
             '<span class="text-[11px] text-amber-600 dark:text-amber-400">Menunggu</span>' +
-            '<div class="text-[10px] text-slate-400 whitespace-nowrap">' + shiftSub + '</div>';
+            '<div class="text-[10px] text-slate-400 whitespace-nowrap">' + escapeHtml(shiftSub) + '</div>';
         }
       } else if (r.scorePresensi !== null) {
         var wpShort = wp === '5_HARI' ? '5H' : '6H';
@@ -2955,7 +2997,7 @@
           finalized_at: nowIso,
           finalized_by: uid,
           updated_at: nowIso
-        }).eq('id', period.id).eq('company_id', activeCompany.id);
+        }).eq('id', period.id).eq('company_id', activeCompany.id).select('id').single();
       });
     }).then(function(pRes) {
       if (pRes.error) throw pRes.error;
@@ -3235,8 +3277,8 @@
         : (c.excluded ? exLbl : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
       compTbl += '<tr class="border-b border-slate-100 dark:border-slate-800 text-xs">' +
         '<td class="py-2 font-medium">' + escapeHtml(compNames[k] || k) + '</td>' +
-        '<td class="py-2 font-mono text-right">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
-        '<td class="py-2 font-mono text-right">' + (c.used ? (c.effective_pct + '%') : '—') + '</td>' +
+        '<td class="py-2 font-mono text-right">' + (c.excluded ? '—' : (finiteMetric(c.nominal, 0) + '%')) + '</td>' +
+        '<td class="py-2 font-mono text-right">' + (c.used ? (finiteMetric(c.effective_pct, 0) + '%') : '—') + '</td>' +
         '<td class="py-2 font-mono font-bold text-right tabular-nums ' + scoreColorCls(c.score, r.isPartialOpen) + '">' + scoreCell + '</td>' +
       '</tr>';
     });
@@ -3414,8 +3456,8 @@
         : (c.excluded ? exLbl : (r.isFinalized ? 'Tidak Terisi' : 'Menunggu'));
       return '<tr>' +
         '<td>' + escapeHtml(compNames[k] || k) + '</td>' +
-        '<td class="num" style="text-align:right;">' + (c.excluded ? '—' : (c.nominal + '%')) + '</td>' +
-        '<td class="num" style="text-align:right;">' + (c.used ? (c.effective_pct + '%') : '0%') + '</td>' +
+        '<td class="num" style="text-align:right;">' + (c.excluded ? '—' : (finiteMetric(c.nominal, 0) + '%')) + '</td>' +
+        '<td class="num" style="text-align:right;">' + (c.used ? (finiteMetric(c.effective_pct, 0) + '%') : '0%') + '</td>' +
         '<td class="num" style="text-align:right;font-weight:700;">' + scTxt + '</td>' +
       '</tr>';
     }).join('');
@@ -3474,7 +3516,7 @@
           '<td class="num">' + alpaCnt + ' hr' + walkSub + '</td>' +
         '</tr></tbody></table>' +
         '<p class="footnote">* Pola Kerja: <b>' + escapeHtml(wpDesc) + '</b>' +
-          (att.targetDays ? (' • Target hari kerja efektif: <b>' + att.targetDays + ' hr</b>' + (att.isProRata ? (' (pro-rata s/d ' + formatIndoDate(att.calcEndDate) + ')') : '')) : '') +
+          (att.targetDays ? (' • Target hari kerja efektif: <b>' + att.targetDays + ' hr</b>' + (att.isProRata ? (' (pro-rata s/d ' + escapeHtml(formatIndoDate(att.calcEndDate)) + ')') : '')) : '') +
           (holCount > 0 ? (' • Dikecualikan ' + holCount + ' tanggal merah') : '') +
           (piketCnt > 0 ? (' • Termasuk <b>+' + piketCnt + ' hr piket/lembur</b> akhir pekan/libur') : '') +
           (lupaCnt > 0 ? (' • Tercatat <b>' + lupaCnt + 'x</b> lupa presensi pulang') : '') +
@@ -3824,28 +3866,10 @@
 
     var uploadPromise = Promise.resolve(null);
     if (photoFile && typeof window.hrisUploadPhoto === 'function') {
-      var integ = (activeCompany && activeCompany.integrations) || {};
-      var feats = (activeCompany && activeCompany.features) || {};
-      var prov = (typeof window.hrisGetActiveStorageProvider === 'function')
-        ? window.hrisGetActiveStorageProvider(feats, integ)
-        : 'cloudflare_r2';
-      var webhook = String(integ.people_drive_webhook || '').trim();
-      var secret = String(integ.people_drive_secret || '').trim();
-      var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
-
       uploadPromise = window.hrisUploadPhoto({
-        file: photoFile,
-        category: 'insiden',
-        companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(activeCompany && activeCompany.slug) : (activeCompany && activeCompany.slug),
-        provider: prov,
-        allowR2WhenNoGas: true,
-        fallbackGas: hasGas ? {
-          webhook: webhook,
-          secret: secret,
-          lokasi: 'LOG_INSIDEN',
-          tipe: cat,
-          namaKaryawan: (emp && emp.nama_lengkap) ? emp.nama_lengkap : 'Insiden'
-        } : null
+        file: photoFile, category: 'insiden', companySlug: activeCompany.slug,
+        proof: { target: empId },
+        labels: { lokasi: 'LOG_INSIDEN', tipe: cat, namaKaryawan: emp?.nama_lengkap || 'Insiden' }
       }).then(function(upRes) {
         return (upRes && upRes.url) ? upRes.url : null;
       });

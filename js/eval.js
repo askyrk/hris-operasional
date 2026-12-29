@@ -393,7 +393,7 @@
           btn.textContent = 'Mengunggah foto ' + (idx + 1) + '/' + photoUploads.length + '...';
           return window.hrisUploadPhoto({
             file: entry.file,
-            category: 'evaluasi',
+            category: 'evaluasi', proof: { token: evalToken },
             companySlug: resolvedSlug,
             provider: 'cloudflare_r2'
           }).then(function(upRes) {

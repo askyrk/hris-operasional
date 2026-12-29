@@ -343,7 +343,7 @@
       // Saran publik WAJIB ke Cloudflare R2 (maks 200 KB), TANPA fallback Apps Script
       uploadPromise = window.hrisUploadPhoto({
         file: state.photoFile,
-        category: 'saran_publik',
+        category: 'saran_publik', proof: { code: state.locCode },
         companySlug: slugUse,
         provider: 'cloudflare_r2',
         maxBytes: 200 * 1024

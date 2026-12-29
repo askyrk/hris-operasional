@@ -136,7 +136,6 @@
     holidaysDraft: [],
     storageProviderDraft: null, // 'cloudflare_r2' | 'google_apps_script'
     r2Status: null,             // { ok: boolean, text: string }
-    webhookStatus: null,        // { ok: boolean, text: string }
     archive: {
       month: defaultYm.month,
       year: defaultYm.year,
@@ -606,7 +605,7 @@
 
   // ----- TAB 2: KELOLA ADMIN & HAK AKSES (RBAC) -----
   function locationScopeMode(ids) {
-    if (ids == null) return 'ALL';
+    if (ids === null) return 'ALL';
     return Array.isArray(ids) && ids.length ? 'SELECTED' : 'NONE';
   }
 
@@ -615,7 +614,7 @@
     const ids = perms.allowed_location_ids;
     const mode = locationScopeMode(ids);
     const scope = mode === 'ALL' ? 'Semua Lokasi' : mode === 'NONE' ? 'Tanpa Lokasi' : ids.length + ' Lokasi Pilihan';
-    const summary = Object.keys(perms).length === 0 ? 'Akses Penuh (8 Menu)' :
+    const summary = Object.keys(perms).length === 0 ? 'Belum ada izin' :
       (perms.menus || []).length + ' Menu • ' + (perms.actions || []).length + ' Aksi';
     return '<span class="font-semibold">' + escapeHtml(summary) + '</span> • <span class="text-slate-500">' + escapeHtml(scope) + '</span>';
   }
@@ -697,11 +696,9 @@
     var curPerms = (existing && existing.permissions && Object.keys(existing.permissions).length)
       ? existing.permissions
       : {
-          menus: ROLE_PRESETS.super_admin.menus.slice(),
-          actions: ROLE_PRESETS.super_admin.actions.slice(),
-          allowed_location_ids: null
+          menus: [], actions: [], allowed_location_ids: []
         };
-    var curRole = existing ? (existing.role || 'super_admin') : 'hr_ops';
+    var curRole = existing ? (existing.role || 'custom') : 'hr_ops';
     if (!existing) {
       curPerms = {
         menus: ROLE_PRESETS.hr_ops.menus.slice(),
@@ -899,6 +896,18 @@
       }
     }
 
+    // Cegah pembuatan akun Auth untuk delegasi yang pasti ditolak RPC.
+    const own = access.permissions;
+    if (menus.some(m => !own.menus.includes(m)) || actions.some(a => !own.actions.includes(a)) ||
+        (own.allowed_location_ids !== null && (!allowedLocs || allowedLocs.some(id => !own.allowed_location_ids.includes(id)))) ||
+        (!access.is_super_admin && role !== 'custom' && role !== access.role)) {
+      showToast('Peran, izin atau lokasi melebihi kewenangan Anda.', true);
+      return;
+    }
+    if (role === 'super_admin' && (allowedLocs !== null || !menus.includes('pengaturan') || !actions.includes('manage_admins'))) {
+      showToast('Super Admin memerlukan Pengaturan, Kelola Admin dan Semua Lokasi.', true);
+      return;
+    }
     const btn = document.getElementById('btn-save-admin');
     if (!btn || btn.disabled) return;
     btn.disabled = true;
@@ -1105,7 +1114,7 @@
   // ----- TAB 4: INTEGRASI & PENYIMPANAN -----
   function getSavedStorageProvider() {
     var feat = (activeCompany && activeCompany.features) || {};
-    var integ = (activeCompany && activeCompany.integrations) || {};
+    var integ = activeCompany || {};
     if (typeof window.hrisGetActiveStorageProvider === 'function') {
       return window.hrisGetActiveStorageProvider(feat, integ);
     }
@@ -1114,9 +1123,6 @@
   }
 
   function renderTabInteg() {
-    var integ = (activeCompany && activeCompany.integrations) || {};
-    var drvUrl = String(integ.people_drive_webhook || '').trim();
-    var drvSec = String(integ.people_drive_secret || '').trim();
     var savedProv = getSavedStorageProvider();
     var activeProv = setState.storageProviderDraft || savedProv;
     var isR2 = activeProv === 'cloudflare_r2';
@@ -1129,14 +1135,6 @@
         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
         : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
       r2Badge = '<div class="p-3 rounded-xl border text-xs font-bold ' + r2Cls + '">' + escapeHtml(setState.r2Status.text) + '</div>';
-    }
-
-    var statusBadge = '';
-    if (setState.webhookStatus) {
-      var stCls = setState.webhookStatus.ok
-        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-        : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200 dark:border-rose-500/30';
-      statusBadge = '<div class="p-3 rounded-xl border text-xs font-bold ' + stCls + '">' + escapeHtml(setState.webhookStatus.text) + '</div>';
     }
 
     var cardActiveCls = 'border-2 border-[#0F2942] dark:border-slate-300 bg-slate-50/90 dark:bg-slate-800/80 text-left';
@@ -1194,19 +1192,9 @@
             (isR2
               ? '<p class="text-[11px] text-slate-500 mb-3">Opsional saat Cloudflare R2 aktif. Jika diisi, sistem otomatis mem-fallback upload foto presensi/pengajuan ke Google Drive apabila R2 sedang gangguan.</p>'
               : '<p class="text-[11px] text-slate-500 mb-3">Digunakan sebagai kurir utama upload foto presensi dan pengajuan ke Google Drive perusahaan.</p>') +
-            '<label class="' + LBL_CLS + '">Link Kurir Foto Google Drive (Webhook URL)</label>' +
-            '<input id="set-drv-url" type="url" value="' + escapeHtml(drvUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" class="' + INP_CLS + ' font-mono text-xs" />' +
+            '<p class="text-xs text-slate-600 dark:text-slate-300">Operator server mengelola alamat dan kredensial Google Apps Script. Perubahan di sini hanya memilih penyedia penyimpanan.</p>' +
           '</div>' +
-          '<div>' +
-            '<label class="' + LBL_CLS + '">Kunci Rahasia Kurir Foto (Drive Secret)</label>' +
-            '<div class="flex items-center gap-2">' +
-              '<input id="set-drv-sec" type="password" value="' + escapeHtml(drvSec) + '" autocomplete="new-password" placeholder="Kunci rahasia Apps Script klien ini" class="' + INP_CLS + ' font-mono text-xs flex-1" />' +
-              '<button type="button" id="btn-toggle-drv-sec" onclick="window._hrSettingsToggleSecret()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap">Lihat</button>' +
-            '</div>' +
-          '</div>' +
-          statusBadge +
-          '<div class="flex flex-wrap items-center justify-between gap-2 pt-2">' +
-            '<button type="button" id="btn-test-webhook" onclick="window._hrSettingsTestWebhook()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white dark:bg-slate-800 text-[#0F2942] dark:text-slate-100 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700">Tes Koneksi Webhook</button>' +
+          '<div class="flex justify-end">' +
             '<button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white shadow-sm">Simpan Integrasi</button>' +
           '</div>' +
         '</form>' +
@@ -1929,18 +1917,7 @@
       renderSettingsPage();
       return;
     }
-    if (field === 'locationId') {
-      setState.archive.locationId = val || '';
-      if (setState.archive.rawResult) {
-        setState.archive.result = applyArchiveLocationFilter(setState.archive.rawResult, setState.archive.metadataMap, setState.archive.locationId);
-        if (setState.archive.resultFilter) {
-          setState.archive.resultFilter = Object.assign({}, setState.archive.resultFilter, { location_id: setState.archive.locationId });
-        }
-      }
-      renderSettingsPage();
-      return;
-    }
-    if (field === 'month' || field === 'year' || field === 'category') {
+    if (field === 'month' || field === 'year' || field === 'category' || field === 'locationId') {
       setState.archive[field] = val;
       // Kosongkan hasil lama agar tidak terjadi salah hapus terhadap filter yang berbeda
       setState.archive.rawResult = null;
@@ -1979,7 +1956,8 @@
           company_id: reqFilter.company_id,
           category: reqFilter.category,
           year: reqFilter.year,
-          month: reqFilter.month
+          month: reqFilter.month,
+          location_id: reqFilter.location_id
         })
       }).then(function(resp) {
         return resp.json().catch(function() { return {}; }).then(function(body) {
@@ -1991,15 +1969,24 @@
       });
     });
 
-    var metaPromise = buildR2PhotoMetadataMap(activeCompany.id, reqFilter.year, reqFilter.month);
+    // Untuk cakupan terbatas jangan ambil tabel metadata seluruh tenant secara terpisah.
+    var scoped = window.hrGetAllowedLocationIds() !== null || !!reqFilter.location_id;
+    var metaPromise = scoped ? Promise.resolve(new Map()) :
+      buildR2PhotoMetadataMap(activeCompany.id, reqFilter.year, reqFilter.month);
 
     Promise.all([r2ListPromise, metaPromise]).then(function(pair) {
       var rawData = pair[0];
       var metaMap = pair[1];
+      if (scoped) {
+        for (const file of rawData.files || []) {
+          if (!file.location_id || !window.hrIsLocationAllowed(file.location_id)) continue;
+          metaMap.set(file.key, { location_id: file.location_id, location_name: getArchiveLocationName(file.location_id) });
+        }
+      }
       ar.loading = false;
       ar.rawResult = rawData;
       ar.metadataMap = metaMap;
-      ar.result = applyArchiveLocationFilter(rawData, metaMap, ar.locationId);
+      ar.result = applyArchiveLocationFilter(rawData, metaMap, reqFilter.location_id);
       ar.resultFilter = reqFilter;
       ar.error = '';
       renderSettingsPage();
@@ -2346,87 +2333,23 @@
     });
   };
 
-  window._hrSettingsToggleSecret = function() {
-    var inp = document.getElementById('set-drv-sec');
-    var btn = document.getElementById('btn-toggle-drv-sec');
-    if (!inp || !btn) return;
-    var showing = inp.type === 'text';
-    inp.type = showing ? 'password' : 'text';
-    btn.textContent = showing ? 'Lihat' : 'Sembunyikan';
-  };
-
-  window._hrSettingsTestWebhook = function() {
-    var urlEl = document.getElementById('set-drv-url');
-    var url = urlEl ? urlEl.value.trim() : '';
-    if (!url || !/^https?:\/\/.+/i.test(url)) {
-      setState.webhookStatus = { ok: false, text: 'Gagal — masukkan URL webhook yang valid (diawali https://).' };
-      renderSettingsPage();
-      return;
-    }
-    var btn = document.getElementById('btn-test-webhook');
-    if (btn) { btn.disabled = true; btn.textContent = 'Menguji koneksi...'; }
-
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 8000);
-
-    fetch(url, { method: 'GET', mode: 'cors', signal: ctrl ? ctrl.signal : undefined }).then(function(resp) {
-      clearTimeout(timer);
-      if (resp.ok || resp.status === 405 || resp.status === 400) {
-        setState.webhookStatus = { ok: true, text: '✓ Terhubung — endpoint webhook merespons (HTTP ' + resp.status + ').' };
-      } else {
-        setState.webhookStatus = { ok: false, text: 'Gagal — server mengembalikan status HTTP ' + resp.status + '. Cek ulang URL deployment.' };
-      }
-      renderSettingsPage();
-    }).catch(function(err) {
-      clearTimeout(timer);
-      if (err && err.name === 'AbortError') {
-        setState.webhookStatus = { ok: false, text: 'Gagal — koneksi timeout (> 8 detik). Cek URL atau jaringan.' };
-        renderSettingsPage();
-        return;
-      }
-      // Fallback ping no-cors untuk Google Apps Script (umum memblokir baca header CORS pada GET)
-      var ctrl2 = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      var timer2 = setTimeout(function() { if (ctrl2) ctrl2.abort(); }, 6000);
-      fetch(url, { method: 'GET', mode: 'no-cors', signal: ctrl2 ? ctrl2.signal : undefined }).then(function() {
-        clearTimeout(timer2);
-        setState.webhookStatus = { ok: true, text: '✓ Terhubung — endpoint webhook aktif & dapat dijangkau (mode no-cors Apps Script).' };
-        renderSettingsPage();
-      }).catch(function() {
-        clearTimeout(timer2);
-        setState.webhookStatus = { ok: false, text: 'Gagal — URL tidak dapat dijangkau. Cek kembali alamat webhook.' };
-        renderSettingsPage();
-      });
-    });
-  };
-
   window._hrSettingsSaveInteg = function(ev) {
     ev.preventDefault();
     if (!activeCompany) return;
     var provider = setState.storageProviderDraft || getSavedStorageProvider();
-    var drvUrl = document.getElementById('set-drv-url').value.trim();
-    var drvSec = document.getElementById('set-drv-sec').value.trim();
     var newFeatures = Object.assign({}, activeCompany.features || {}, {
       storage_provider: provider
     });
-    var newInteg = Object.assign({}, activeCompany.integrations || {}, {
-      storage_provider: provider,
-      people_drive_webhook: drvUrl,
-      people_drive_secret: drvSec
-    });
     sb.from('companies').update({
       features: newFeatures,
-      integrations: newInteg,
       updated_at: new Date().toISOString()
     }).eq('id', activeCompany.id).then(function(r) {
       if (r.error) { showToast(r.error.message, true); return; }
       activeCompany.features = newFeatures;
-      activeCompany.integrations = newInteg;
       if (typeof activeFeatures !== 'undefined') activeFeatures = newFeatures;
       setState.storageProviderDraft = provider;
       window.hrLogAudit('PENGATURAN', 'UPDATE_INTEGRATIONS', 'Penyimpanan Foto & Integrasi', {
-        storage_provider: provider,
-        has_webhook_url: !!drvUrl,
-        secret_configured: !!drvSec
+        storage_provider: provider
       });
       showToast('Pengaturan penyimpanan & integrasi tersimpan (' + (provider === 'cloudflare_r2' ? 'Cloudflare R2' : 'Google Apps Script') + ')');
       renderSettingsPage();
@@ -2550,7 +2473,6 @@
     var tab = TABS.find(function(t) { return t.key === tabKey; });
     if (!tab || !window.hrCanAccess('set', tab.requireAction)) return;
     setState.activeTab = tabKey;
-    setState.webhookStatus = null;
     if (tabKey === 'ops') setState.holidaysDraft = window.hrGetCompanyNationalHolidaysList();
     renderSettingsPage();
     if (tabKey === 'admins') window._hrSettingsLoadAdmins(true);
@@ -2560,7 +2482,6 @@
   window.hrSettingsInitCompany = function(comp) {
     setState.admins = [];
     setState.auditLogs = [];
-    setState.webhookStatus = null;
     setState.holidaysDraft = window.hrGetCompanyNationalHolidaysList();
     renderSettingsPage();
   };

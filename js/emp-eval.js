@@ -341,6 +341,26 @@
     });
   }
 
+  window.keOpenPhoto = async function(event) {
+    const url = window.hrisResolvePhotoUrl(state.modal?.photoUrl);
+    if (!url.startsWith('/api/photo?')) return;
+    event.preventDefault();
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    try {
+      const response = await fetch(url, { method: 'POST', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nik: state.session.nik, pin: state.session.pin }) });
+      if (!response.ok || !tab) throw new Error();
+      const blob = URL.createObjectURL(await response.blob());
+      tab.location.replace(blob);
+      setTimeout(() => URL.revokeObjectURL(blob), 60000);
+    } catch {
+      tab?.close();
+      alert('Foto tidak tersedia atau akses ditolak.');
+    }
+  };
+
   function renderFormModal() {
     var root = document.getElementById('ke-modal-root');
     if (!root) return;
@@ -400,7 +420,7 @@
                       '<button type="button" onclick="window._keClearPhoto()" style="background:none;color:#E11D48;font-weight:700;font-size:12px;padding:2px 6px;">Hapus</button>' +
                     '</div>'
                   : (savedPhoto
-                      ? '<div style="margin-top:6px;font-size:12px;color:#0D9488;font-weight:700;">✓ Foto bukti tersimpan · <a href="' + escapeHtml(savedPhoto) + '" target="_blank" rel="noopener noreferrer" style="color:#1D5BD6;text-decoration:underline;">Lihat Foto</a></div>'
+                      ? '<div style="margin-top:6px;font-size:12px;color:#0D9488;font-weight:700;">✓ Foto bukti tersimpan · <a onclick="window.keOpenPhoto(event)" href="' + escapeHtml(savedPhoto) + '" target="_blank" rel="noopener noreferrer" style="color:#1D5BD6;text-decoration:underline;">Lihat Foto</a></div>'
                       : '<div style="margin-top:4px;font-size:11px;color:#64748B;">Foto otomatis dikompres sebelum dikirim. Tidak wajib diisi.</div>')) +
               '</div>'
             : '') +
@@ -658,28 +678,10 @@
 
     var uploadPromise = Promise.resolve(m.photoUrl || null);
     if (!isAnon && m.photoFile && typeof window.hrisUploadPhoto === 'function') {
-      var sessSettings = (state.session && state.session.data && state.session.data.settings) || {};
-      var feats = (typeof activeFeatures !== 'undefined') ? activeFeatures : {};
-      var prov = (typeof window.hrisGetActiveStorageProvider === 'function')
-        ? window.hrisGetActiveStorageProvider(feats, sessSettings)
-        : 'cloudflare_r2';
-      var webhook = sessSettings.drive_webhook_url || '';
-      var secret = sessSettings.drive_secret || '';
-      var hasGas = !!(webhook && webhook.indexOf('script.google.com') !== -1);
-
       uploadPromise = window.hrisUploadPhoto({
-        file: m.photoFile,
-        category: 'evaluasi',
-        companySlug: (typeof window.hrisResolveCompanySlug === 'function') ? window.hrisResolveCompanySlug(tenantContext.slug) : tenantContext.slug,
-        provider: prov,
-        allowR2WhenNoGas: true,
-        fallbackGas: hasGas ? {
-          webhook: webhook,
-          secret: secret,
-          lokasi: 'EVALUASI_KORLAP',
-          tipe: 'EVALUASI',
-          namaKaryawan: m.targetName || 'Anggota'
-        } : null
+        file: m.photoFile, category: 'evaluasi', companySlug: state.session.data.company.slug,
+        proof: { nik: state.session.nik, pin: state.session.pin, target: m.targetId },
+        labels: { lokasi: 'EVALUASI_KORLAP', tipe: 'EVALUASI', namaKaryawan: m.targetName || 'Anggota' }
       }).then(function(r) {
         return (r && r.url) ? r.url : (m.photoUrl || null);
       }).catch(function() {
