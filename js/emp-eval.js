@@ -350,7 +350,7 @@
     try {
       const response = await fetch(url, { method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nik: state.session.nik, pin: state.session.pin }) });
+        body: JSON.stringify({ nik: state.session.nik, session_token: state.session.token }) });
       if (!response.ok || !tab) throw new Error();
       const blob = URL.createObjectURL(await response.blob());
       tab.location.replace(blob);
@@ -462,7 +462,7 @@
     if (!state.session) return Promise.resolve(null);
     return sb.rpc('os_korlap_get_tasks', {
       p_nik: state.session.nik,
-      p_pin: state.session.pin,
+      p_pin: state.session.token,
       p_company_slug: tenantContext.slug,
       p_domain: tenantContext.domain
     }).then(function(res) {
@@ -490,7 +490,7 @@
     if (!state.session) return Promise.resolve(null);
     return sb.rpc('os_member_get_korlap_tasks', {
       p_nik: state.session.nik,
-      p_pin: state.session.pin,
+      p_pin: state.session.token,
       p_company_slug: tenantContext.slug,
       p_domain: tenantContext.domain
     }).then(function(res) {
@@ -680,7 +680,7 @@
     if (!isAnon && m.photoFile && typeof window.hrisUploadPhoto === 'function') {
       uploadPromise = window.hrisUploadPhoto({
         file: m.photoFile, category: 'evaluasi', companySlug: state.session.data.company.slug,
-        proof: { nik: state.session.nik, pin: state.session.pin, target: m.targetId },
+        proof: { nik: state.session.nik, session_token: state.session.token, target: m.targetId },
         labels: { lokasi: 'EVALUASI_KORLAP', tipe: 'EVALUASI', namaKaryawan: m.targetName || 'Anggota' }
       }).then(function(r) {
         return (r && r.url) ? r.url : (m.photoUrl || null);
@@ -696,7 +696,7 @@
       var baseParams = isAnon
         ? {
             p_nik: state.session.nik,
-            p_pin: state.session.pin,
+            p_pin: state.session.token,
             p_period_id: m.periodId,
             p_korlap_id: m.targetId,
             p_scores: cleanScores,
@@ -706,7 +706,7 @@
           }
         : {
             p_nik: state.session.nik,
-            p_pin: state.session.pin,
+            p_pin: state.session.token,
             p_period_id: m.periodId,
             p_employee_id: m.targetId,
             p_scores: cleanScores,

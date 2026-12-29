@@ -57,7 +57,7 @@ function toggleTheme() {
   var toDark = !html.classList.contains('dark');
   html.classList.toggle('dark', toDark);
   html.classList.toggle('light', !toDark);
-  localStorage.setItem('hris_dark', toDark ? '1' : '0');
+  try { localStorage.setItem('hris_dark', toDark ? '1' : '0'); } catch { showToast(adminSso.recovery, true); }
 }
 
 function toggleMobileSidebar() {
@@ -100,7 +100,7 @@ function openModal(html) {
 
 function closeModal() {
   var mbx = document.getElementById('modal-body');
-  if (mbx?.querySelector('#adm-password, #adm-credentials')) mbx.replaceChildren();
+  if (mbx?.querySelector('#adm-password, #adm-credentials, #change-password')) mbx.replaceChildren();
   if (mbx) { mbx.classList.remove('max-w-5xl'); mbx.classList.add('max-w-2xl'); }
   var bg = document.getElementById('modal-bg');
   bg.classList.add('hidden');
@@ -199,16 +199,18 @@ function showTenantMismatch(message) {
 async function checkHrSession() {
   const attempt = ++loginAttempt;
   try {
+    adminSso.ensureAvailable();
     await prepareTenant();
     if (attempt !== loginAttempt) return;
     const { data, error } = await sb.auth.getSession();
     if (error) throw error;
+    if (adminSso.failed) return showLoginErr(adminSso.recovery);
     if (!data.session) return;
     const result = await sb.auth.getUser(data.session.access_token);
     if (result.error || !result.data.user) throw result.error;
     if (attempt === loginAttempt) await openHrDashboard(result.data.user, attempt);
   } catch {
-    if (attempt === loginAttempt) showLoginErr('Sesi atau perusahaan tidak dapat diverifikasi. Silakan coba lagi.');
+    if (attempt === loginAttempt) showLoginErr(adminSso.failed ? adminSso.recovery : 'Sesi atau perusahaan tidak dapat diverifikasi. Silakan coba lagi.');
   }
 }
 
@@ -220,16 +222,17 @@ async function handleHrLogin(e) {
   document.getElementById('login-msg').classList.add('hidden');
   btn.disabled = true; btn.textContent = 'Memeriksa...';
   try {
+    adminSso.ensureAvailable();
     await prepareTenant();
     const res = await sb.auth.signInWithPassword({
       email: document.getElementById('hr-email').value.trim(),
       password: document.getElementById('hr-pass').value
     });
     if (attempt !== loginAttempt) return;
-    if (res.error) return showLoginErr(res.error.message);
+    if (res.error) return showLoginErr(adminSso.failed ? adminSso.recovery : 'Login gagal. Periksa email dan kata sandi.');
     await openHrDashboard(res.data.user, attempt);
   } catch {
-    if (attempt === loginAttempt) showLoginErr('Login atau perusahaan tidak dapat diverifikasi. Silakan coba lagi.');
+    if (attempt === loginAttempt) showLoginErr(adminSso.failed ? adminSso.recovery : 'Login atau perusahaan tidak dapat diverifikasi. Silakan coba lagi.');
   } finally {
     btn.disabled = false; btn.textContent = 'MASUK';
   }
@@ -333,13 +336,50 @@ function switchPresTab(tab) {
   if (tab === 'bulanan') loadMonthlyRecap();
 }
 
+function changeAdminPassword() {
+  if (!currentAuthUser) return;
+  openModal('<h3 class="font-bold mb-3">Ganti kata sandi</h3>' +
+    '<form id="change-password" class="space-y-3"><label>Kata sandi baru ' +
+    '<input class="' + INP_CLS + '" type="password" name="next" required minlength="8" autocomplete="new-password"></label>' +
+    '<label>Ulangi kata sandi <input class="' + INP_CLS + '" type="password" name="repeat" required autocomplete="new-password"></label>' +
+    '<p role="alert"></p><button type="button" onclick="closeModal()">Batal</button>' +
+    '<button class="ml-4 font-bold" type="submit">Simpan</button></form>');
+  const form = document.getElementById('change-password');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const alertBox = form.querySelector('p');
+    const submit = form.querySelector('[type=submit]');
+    const password = form.elements.next.value;
+    if (password !== form.elements.repeat.value) {
+      alertBox.textContent = 'Kata sandi tidak sama.';
+      return;
+    }
+    submit.disabled = true;
+    try {
+      const res = await sb.auth.updateUser({ password });
+      if (res.error) throw res.error;
+      form.reset();
+      if (form.isConnected) closeModal();
+      showToast('Kata sandi berhasil diganti.');
+    } catch {
+      alertBox.textContent = 'Gagal menyimpan. Masuk kembali dan gunakan kata sandi yang kuat.';
+    } finally { submit.disabled = false; }
+  };
+}
+
 async function logoutHr() {
   window.hrStopPhotos?.();
   try {
     await sb.auth.signOut({ scope: 'global' });
   } finally {
-    adminSso.clearSession(SUPABASE_URL);
-    location.reload();
+    try {
+      await adminSso.clearSession(SUPABASE_URL);
+      location.reload();
+    } catch {
+      document.getElementById('view-hr').classList.add('hidden');
+      document.getElementById('view-login').classList.remove('hidden');
+      showLoginErr(adminSso.recovery);
+    }
   }
 }
 
@@ -356,13 +396,51 @@ function checkedRows(result) {
   return result.data;
 }
 
+// RLS tetap menjadi batas akhir. Kirim cakupan juga sebelum paginasi dan hitungan.
+function hrScopeQuery(query, field = 'location_id') {
+  const locations = window.hrGetAllowedLocationIds();
+  if (locations === null) return query;
+  if (!locations?.length) throw new Error('Tidak ada akses lokasi.');
+  if (field === 'target_location_ids') {
+    if (!locations.every(id => /^[a-f0-9-]{36}$/i.test(id))) throw new Error('Lokasi tidak valid.');
+    return query.or('target_location_ids.is.null,target_location_ids.eq.{},target_location_ids.ov.{' + locations.join(',') + '}');
+  }
+  return field === 'location_ids' ? query.containedBy(field, locations) : query.in(field, locations);
+}
+
+// Tabel evaluasi tanpa location_id dibatasi melalui relasi karyawan di PostgREST.
+function hrEvalList(table, columns, cid) {
+  const fields = table === 'os_korlap_members' ? ['member_id', 'korlap_id'] :
+    ['os_evaluations','os_eval_adjustments'].includes(table) ? ['employee_id'] : [];
+  const joins = fields.map(key => 'scope_' + key + ':hris_employees!' + key + '!inner(location_id)');
+  const restricted = window.hrGetAllowedLocationIds() !== null;
+  const query = sb.from(table).select([columns, ...(restricted ? joins : [])].join(',')).eq('company_id', cid);
+  if (fields.length) {
+    for (const key of fields) hrScopeQuery(query, 'scope_' + key + '.location_id');
+    return query;
+  }
+  return hrScopeQuery(query, table === 'os_eval_periods' ? 'target_location_ids' : 'location_id');
+}
+
+function hrEmployeeColumns() {
+  const cols = ['id','company_id','nama_lengkap','status_kerja','location_id','jabatan','kategori','is_korlap',
+    'is_shift_24h','work_pattern','target_shift_days','hris_locations(nama_lokasi,kota)'];
+  if (window.hrCanAccess('emp')) {
+    cols.push('tanggal_masuk','face_rec_enabled');
+    if (window.hrGetAllowedLocationIds() === null) cols.push('extra_location_ids','allow_all_locations');
+    if (window.hrCanAction('export_sensitive')) cols.push('nik_ktp','no_kk','no_hp','nama_bank','no_rekening','tanggal_lahir','alamat');
+  }
+  if (window.hrCanAction('export_sensitive')) cols.push('nik_karyawan');
+  return cols.join(',');
+}
+
 // Buat query baru tiap halaman. Kolom id memecah seri pada urutan tanggal/jam.
 async function fetchAttendancePages(columns, filter, orderBy = 'tanggal', ascending = true) {
   var rows = [], total = null;
   const batch = 1000;
   do {
     const query = sb.from('hris_attendance').select(columns, rows.length ? {} : { count: 'exact' });
-    const result = await filter(query).order(orderBy, { ascending }).order('id')
+    const result = await filter(hrScopeQuery(query)).order(orderBy, { ascending }).order('id')
       .range(rows.length, rows.length + batch - 1);
     const page = checkedRows(result);
     if (!rows.length) total = result.count;
@@ -378,14 +456,26 @@ var attendancePriority = { DINAS_LUAR: 6, HADIR: 5, TERLAMBAT: 4, SAKIT: 3, IZIN
 function loadHrData(notify, skipDashboard) {
   if (!activeCompany) return Promise.resolve();
   var cid = activeCompany.id;
+  const access = window.HR_ACCESS;
+  const empty = {data: []};
+  const personal = window.hrCanAction('export_sensitive');
+  const needPeople = ['emp','pres','eval','dash','loc'].some(menu => window.hrCanAccess(menu));
+  const bpjsCols = 'id,company_id,employee_id,status_jkn,status_kpj,faskes_tk1,jumlah_tanggungan,catatan_hr' +
+    (personal ? ',no_jkn,no_kpj' : '') + ',hris_employees!inner(id,nama_lengkap,status_kerja,location_id' +
+    (personal ? ',nik_karyawan,nik_ktp,no_kk' : '') + ')';
+  const reqCols = 'id,company_id,employee_id,jenis,tanggal,tanggal_selesai,jam_koreksi,status,created_at,alasan,foto_bukti_url,' +
+    'hris_employees!inner(nama_lengkap,location_id' + (personal ? ',nik_karyawan' : '') + ')';
+  const locCols = 'id,company_id,kode_lokasi,nama_lokasi,kota,is_active' +
+    (['loc','pres','dash'].some(menu => window.hrCanAccess(menu)) ? ',latitude,longitude,radius_meter' : '');
+  if (window.hrGetAllowedLocationIds()?.length === 0) return Promise.resolve(false);
   return Promise.all([
-    sb.from('hris_locations').select('*').eq('company_id', cid).order('kota'),
-    employeePages(cid),
-    sb.from('hris_bpjs').select('*, hris_employees(id, nik_karyawan, nama_lengkap, nik_ktp, no_kk, status_kerja, location_id)').eq('company_id', cid),
-    sb.from('hris_requests').select('*, hris_employees(nik_karyawan, nama_lengkap, location_id)').eq('company_id', cid).order('created_at', { ascending: false })
+    hrScopeQuery(sb.from('hris_locations').select(locCols).eq('company_id', cid), 'id').order('kota'),
+    needPeople ? employeePages(cid) : empty,
+    window.hrCanAccess('bpjs') ? hrScopeQuery(sb.from('hris_bpjs').select(bpjsCols).eq('company_id', cid), 'hris_employees.location_id') : empty,
+    window.hrCanAccess('req') ? hrScopeQuery(sb.from('hris_requests').select(reqCols).eq('company_id', cid), 'hris_employees.location_id').order('created_at', { ascending: false }) : empty
   ]).then(function(r) {
     r.forEach(checkedRows);
-    if (activeCompany?.id !== cid) return false;
+    if (activeCompany?.id !== cid || access !== window.HR_ACCESS) return false;
     var allLocs = r[0].data;
     var allEmps = r[1].data;
     var allBpjs = r[2].data;
@@ -510,7 +600,7 @@ function dailyNotice(message) {
 }
 
 async function loadAttendance() {
-  if (!activeCompany) return;
+  if (!activeCompany || !window.hrCanAccess('pres')) return;
   const version = ++attendanceRequestVersion, cid = activeCompany.id;
   const dateEl = document.getElementById('filter-date');
   const tgl = dateEl.value || getTodayWIB();
@@ -523,7 +613,10 @@ async function loadAttendance() {
   dailyNotice('Memuat presensi...');
   try {
     let rows = await fetchAttendancePages(
-      '*, hris_locations(nama_lokasi), hris_employees(nik_karyawan, nik_ktp, nama_lengkap, jabatan, location_id, work_pattern, is_shift_24h, hris_locations(nama_lokasi))',
+      'id,company_id,employee_id,location_id,tanggal,jam_masuk,jam_pulang,status,keterangan,foto_masuk_url,foto_pulang_url,' +
+      'lat_masuk,lng_masuk,lat_pulang,lng_pulang,jarak_masuk_meter,jarak_pulang_meter,face_status,face_status_masuk,face_status_pulang,device_id,' +
+      'hris_locations(nama_lokasi),hris_employees(nama_lengkap,jabatan,location_id,work_pattern,is_shift_24h,hris_locations(nama_lokasi)' +
+      (window.hrCanAction('export_sensitive') ? ',nik_karyawan' : '') + ')',
       q => q.eq('company_id', cid).eq('tanggal', tgl), 'created_at', false);
     if (!current()) return;
     if (window.hrGetAllowedLocationIds()) {
@@ -1245,7 +1338,7 @@ function deleteAttendance(id) {
 
 // ===== REKAP BULANAN & EXPORT MATRIKS EXCEL (.XLSX) =====
 async function loadMonthlyRecap() {
-  if (!activeCompany || !hasFeature('people_rekap_bulanan')) return;
+  if (!activeCompany || !window.hrCanAccess('pres') || !hasFeature('people_rekap_bulanan')) return;
   const version = ++monthlyRequestVersion, cid = activeCompany.id;
   const input = document.getElementById('filter-month');
   const ym = input.value || getTodayWIB().slice(0, 7);
@@ -2346,12 +2439,15 @@ function openBpjsModal(bpjsId) {
       '<div class="flex justify-end gap-2 pt-2"><button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300">Batal</button><button type="submit" class="px-4 py-2 rounded-xl text-sm font-semibold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Simpan BPJS</button></div>' +
     '</form>'
   );
+  if (!window.hrCanAction('export_sensitive')) {
+    document.getElementById('mb-jkn-no').disabled = document.getElementById('mb-kpj-no').disabled = true;
+  }
 }
 
 function saveBpjsModal(ev, id) {
   ev.preventDefault();
   if (!canAccessCachedRow('bpjs', hrCache.bpjs, id)) return;
-  sb.from('hris_bpjs').update({
+  const patch = {
     status_jkn: document.getElementById('mb-jkn-st').value,
     no_jkn: document.getElementById('mb-jkn-no').value.trim(),
     faskes_tk1: document.getElementById('mb-faskes').value.trim(),
@@ -2360,7 +2456,12 @@ function saveBpjsModal(ev, id) {
     no_kpj: document.getElementById('mb-kpj-no').value.trim(),
     catatan_hr: document.getElementById('mb-cat').value.trim(),
     updated_at: new Date().toISOString()
-  }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
+  };
+  if (!window.hrCanAction('export_sensitive') || document.getElementById('mb-jkn-no').disabled) {
+    delete patch.no_jkn;
+    delete patch.no_kpj;
+  }
+  sb.from('hris_bpjs').update(patch).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) showToast(r.error.message, true);
     else { closeModal(); loadHrData(); showToast('Data BPJS diperbarui'); }
   });
@@ -2531,15 +2632,11 @@ function emp360Load(e) {
   var pAtt = !window.hrCanAccess('pres') ? null : fetchAttendancePages('tanggal, status, location_id, hris_locations(nama_lokasi)',
     q => q.eq('company_id', cid).eq('employee_id', e.id).gte('tanggal', startStr))
     .then(data => ({ data }), error => ({ error }));
-  var pEval = !window.hrCanAccess('eval') ? null : sb.from('os_evaluations')
-    .select('avg_score, evaluator_type, submitted_at, os_eval_periods(nama_periode)')
-    .eq('company_id', cid).eq('employee_id', e.id).order('submitted_at', { ascending: false }).limit(60)
+  var pEval = !window.hrCanAccess('eval') ? null : hrEvalList('os_evaluations', 'avg_score, evaluator_type, submitted_at, os_eval_periods(nama_periode)', cid).eq('employee_id', e.id).order('submitted_at', { ascending: false }).limit(60)
     .then(function(r) { return r; }, function(err) { return { error: err }; });
-  var pInc = !window.hrCanAccess('eval') ? null : sb.from('os_incidents')
-    .select('id, location_id, incident_date, category, severity, title')
-    .eq('company_id', cid).eq('employee_id', e.id).order('incident_date', { ascending: false }).limit(8)
+  var pInc = !window.hrCanAccess('eval') ? null : hrEvalList('os_incidents', 'id, location_id, incident_date, category, severity, title', cid).eq('employee_id', e.id).order('incident_date', { ascending: false }).limit(8)
     .then(function(r) { return r; }, function(err) { return { error: err }; });
-  var pAud = !window.hrCanAccess('pres') ? null : sb.from('hris_audit_logs')
+  var pAud = !window.hrCanAccess('pres','export_sensitive') || window.hrGetAllowedLocationIds() !== null ? null : sb.from('hris_audit_logs')
     .select('created_at, action, target_label, details')
     .eq('company_id', cid).eq('module', 'KARYAWAN').ilike('target_label', '%' + String(e.nama_lengkap || '').replace(/[%,]/g, '') + '%')
     .order('created_at', { ascending: false }).limit(40)
@@ -2875,14 +2972,6 @@ function renderEmployees() {
   syncEmpBulkBar();
 }
 
-function autoPinFromKtp() {
-  var ktpEl = document.getElementById('f-ktp');
-  var pinEl = document.getElementById('f-pin');
-  if (!ktpEl || !pinEl) return;
-  var ktp = ktpEl.value.replace(/\D/g, '');
-  if (ktp.length >= 6) pinEl.value = ktp.slice(-6);
-}
-
 function openAddEmpModal() {
   if (!window.hrCanAccess('emp')) return;
   var locOpts = '<option value="">-- Pilih Lokasi --</option>' + activeLocations().map(function(l) {
@@ -2903,7 +2992,7 @@ function openAddEmpModal() {
       '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
         '<div>' +
           '<label class="' + LBL_CLS + '">NIK KTP (Login) <span class="text-rose-600">*</span></label>' +
-          '<input id="f-ktp" placeholder="16 digit NIK KTP" oninput="autoPinFromKtp(); checkNikLengthWarning(\'f-ktp\',\'f-ktp-warn\')" required class="' + INP_CLS + ' font-mono" />' +
+          '<input id="f-ktp" placeholder="16 digit NIK KTP" oninput="checkNikLengthWarning(\'f-ktp\',\'f-ktp-warn\')" required class="' + INP_CLS + ' font-mono" />' +
           '<div id="f-ktp-warn" class="hidden mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300"></div>' +
         '</div>' +
         '<div><label class="' + LBL_CLS + '">No. KK</label><input id="f-kk" placeholder="3515..." class="' + INP_CLS + ' font-mono" /></div>' +
@@ -2914,7 +3003,7 @@ function openAddEmpModal() {
         '<div><label class="' + LBL_CLS + '">Penempatan Utama</label><select id="f-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">Korlap Penilai (Opsional)</label><select id="f-korlap" class="' + INP_CLS + '">' + korlapOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">No. HP / WA</label><input id="f-hp" placeholder="08..." class="' + INP_CLS + ' font-mono" /></div>' +
-        '<div><label class="' + LBL_CLS + '">PIN Login <span class="text-rose-600">*</span></label><input id="f-pin" placeholder="6 angka" required class="' + INP_CLS + ' font-mono" /></div>' +
+        '<p class="text-xs text-slate-500">Setelah disimpan, buka profil dan pilih Reset PIN untuk menerbitkan PIN sementara.</p>' +
         '<div><label class="' + LBL_CLS + '">Nama Bank</label>' + buildBankFieldHtml('f', '') + '</div>' +
         '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="f-rek" placeholder="Nomor rekening gaji" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="f-alamat" placeholder="Alamat domisili / KTP" class="' + INP_CLS + '" /></div>' +
@@ -2935,9 +3024,10 @@ function openAddEmpModal() {
 // Ambil semua halaman agar preview dan daftar master tidak terpotong batas PostgREST.
 async function employeePages(company, locationId, fields) {
   const data = [];
-  const columns = fields || (locationId ? 'nama_lengkap' : '*, hris_locations(nama_lokasi, kota)');
+  const columns = fields || (locationId ? 'nama_lengkap' : hrEmployeeColumns());
   while (true) {
     const query = sb.from('hris_employees').select(columns, {count:'exact'}).eq('company_id', company);
+    hrScopeQuery(query);
     if (locationId) query.eq('location_id', locationId);
     const result = await query.order('nama_lengkap').order('id').range(data.length, data.length + 499);
     const page = checkedRows(result);
@@ -3016,12 +3106,11 @@ function openPasteNames() {
       const ready = preview(existing.data);
       if (!ready.length) return;
       const rows = ready.map(nama_lengkap => {
-        const pin = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
         return {
           company_id:company, location_id:locationId, nama_lengkap, jabatan:job.value.trim(),
           status_kerja:'AKTIF', kategori:'OS', work_pattern:'5_HARI', is_shift_24h:false,
           nik_karyawan:'OS-' + crypto.randomUUID().replace(/-/g, '').slice(0,13).toUpperCase(),
-          nik_ktp:null, no_kk:null, no_rekening:null, pin, pin_code:pin
+          nik_ktp:null, no_kk:null, no_rekening:null
         };
       });
       summary.textContent = 'Menyimpan ' + rows.length + ' karyawan…';
@@ -3030,7 +3119,7 @@ function openPasteNames() {
       if (error) throw error;
       dialog.close();
       if (allowed()) {
-        showToast(rows.length + ' karyawan berhasil ditambahkan.');
+        showToast(rows.length + ' karyawan ditambahkan. Gunakan Reset PIN di profil untuk akses awal.');
         loadHrData();
       }
     } catch {
@@ -3056,7 +3145,7 @@ function openImportCsvModal() {
   csvImportState.rows = [];
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
-      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Karyawan baru memerlukan NIK, Nama dan Lokasi. PIN otomatis dan BPJS hanya untuk data baru.</p></div>' +
+      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Karyawan baru memerlukan NIK, Nama dan Lokasi. Terbitkan PIN awal lewat Reset PIN di profil karyawan baru.</p></div>' +
       '<button type="button" onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
     '</div>' +
     '<div class="space-y-4">' +
@@ -3083,7 +3172,6 @@ function addEmployee(e) {
   e.preventDefault();
   if (!window.hrCanAccess('emp') || !window.hrIsLocationAllowed(document.getElementById('f-loc').value)) return;
   var ktp = document.getElementById('f-ktp').value.replace(/\D/g, '');
-  var pin = document.getElementById('f-pin').value.trim() || (ktp.length >= 6 ? ktp.slice(-6) : '123456');
   var wpEl = document.getElementById('f-work-pattern');
   var workPattern = (wpEl && wpEl.value) ? wpEl.value : '5_HARI';
   var tsEl = document.getElementById('f-target-shift');
@@ -3097,16 +3185,15 @@ function addEmployee(e) {
     nama_bank: readBankFieldValue('f'), no_rekening: document.getElementById('f-rek').value.trim(),
     alamat: document.getElementById('f-alamat').value.trim(), is_shift_24h: document.getElementById('f-24h').checked,
     work_pattern: workPattern,
-    target_shift_days: targetShiftDays,
-    pin_code: pin, pin: pin
-  }]).select().single().then(function(r) {
+    target_shift_days: targetShiftDays
+  }]).select('id').single().then(function(r) {
     if (r.error) { showToast(r.error.message, true); return; }
     sb.from('hris_bpjs').insert([{ company_id: activeCompany.id, employee_id: r.data.id }]).then(function() {
       var pKorlap = (typeof window.onHrEmployeeAdded === 'function') ? window.onHrEmployeeAdded(r.data.id) : Promise.resolve();
       pKorlap.then(function() {
         closeModal();
         loadHrData();
-        showToast('Karyawan berhasil ditambahkan');
+        showToast('Karyawan ditambahkan. Buka profil dan pilih Reset PIN untuk akses awal.');
       });
     });
   });
@@ -3125,15 +3212,11 @@ function openEmpModal(empId) {
     var checked = extraArr.indexOf(l.id) !== -1 ? 'checked' : '';
     return '<label class="flex items-center gap-2 text-xs py-0.5 cursor-pointer"><input type="checkbox" class="me-extra-loc" value="' + escapeHtml(l.id) + '" ' + checked + ' /> ' + escapeHtml(l.nama_lokasi) + ' (' + escapeHtml(l.kota) + ')</label>';
   }).join('');
-  var fd = e.face_descriptor;
-  if (typeof fd === 'string') { try { fd = JSON.parse(fd); } catch (err) { fd = null; } }
-  var faceReady = !!(fd && Array.isArray(fd) && fd.length === 128);
-
   var faceHtml = hasFeature('people_face_rec') ? (
     '<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 space-y-2">' +
       '<label class="flex items-center gap-2 text-xs font-medium cursor-pointer"><input type="checkbox" id="me-face-on" ' + (e.face_rec_enabled !== false ? 'checked' : '') + ' /> Aktifkan verifikasi wajah (Matikan jika HP jadul/lemot)</label>' +
-      '<div class="flex items-center justify-between text-xs text-slate-500"><span>Data Wajah: <b>' + (faceReady ? 'Sudah terekam' : 'Belum terekam') + '</b></span>' +
-      (faceReady ? '<button type="button" onclick="resetEmpFace(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-medium">↻ Reset Wajah</button>' : '') + '</div></div>'
+      '<div class="flex items-center justify-between text-xs text-slate-500"><span>Data wajah</span>' +
+      ('<button type="button" onclick="resetEmpFace(\'' + escapeHandlerString(e.id) + '\')" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-medium">↻ Reset Wajah</button>') + '</div></div>'
   ) : '';
 
   var multiLocHtml = !window.hrGetAllowedLocationIds() && hasFeature('people_multi_lokasi') ? (
@@ -3183,7 +3266,7 @@ function openEmpModal(empId) {
       korlapHtml + faceHtml + multiLocHtml +
       '<div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">' +
         '<div class="flex flex-wrap items-center gap-2">' +
-          '<button type="button" onclick="resetEmpPin(\'' + escapeHandlerString(e.id) + '\',\'' + escapeHandlerString(e.nik_ktp || e.nik_karyawan) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Reset PIN</button>' +
+          '<button type="button" onclick="resetEmpPin(\'' + escapeHandlerString(e.id) + '\')" class="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Reset PIN</button>' +
           toggleStatusBtn +
           deleteBtnHtml +
         '</div>' +
@@ -3191,7 +3274,11 @@ function openEmpModal(empId) {
       '</div>' +
     '</form>'
   );
-  checkNikLengthWarning('me-ktp', 'me-ktp-warn');
+  if (!window.hrCanAction('export_sensitive')) {
+    for (const id of ['ktp','kk','hp','bank','bank-other','rek','lahir','alamat']) {
+      document.getElementById('me-' + id).disabled = true;
+    }
+  } else checkNikLengthWarning('me-ktp', 'me-ktp-warn');
 }
 
 function saveEmpModal(ev, id) {
@@ -3227,6 +3314,9 @@ function saveEmpModal(ev, id) {
     tanggal_keluar: stBaru !== 'AKTIF' ? getTodayWIB() : null,
     is_shift_24h: document.getElementById('me-24h').checked
   };
+  if (!window.hrCanAction('export_sensitive') || document.getElementById('me-ktp').disabled) {
+    for (const field of ['nik_ktp','no_kk','no_hp','nama_bank','no_rekening','tanggal_lahir','alamat']) delete payload[field];
+  }
   if (isKorlapEl) payload.is_korlap = isKorlapEl.checked;
   if (hasFeature('people_face_rec')) payload.face_rec_enabled = document.getElementById('me-face-on').checked;
   if (hasFeature('people_multi_lokasi') && !window.hrGetAllowedLocationIds()) {
@@ -3559,20 +3649,29 @@ function resetEmpFace(id) {
   });
 }
 
-function resetEmpPin(id, nik) {
+function resetEmpPin(id) {
   if (!canAccessCachedRow('emp', hrCache.employees, id)) return;
-  var clean = String(nik || '').replace(/\D/g, '');
-  var newPin = clean.length >= 6 ? clean.slice(-6) : '123456';
+  const company = activeCompany.id;
+  const employee = hrCache.employees.find(row => row.id === id);
   hrConfirmAction({
-    title: 'Reset PIN Karyawan',
-    message: 'Reset PIN karyawan ini kembali ke: ' + newPin + '?',
-    confirmText: 'Ya, Reset PIN',
-    danger: false
-  }, function() {
-    sb.from('hris_employees').update({ pin: newPin, pin_code: newPin }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
-      if (r.error) showToast(r.error.message, true);
-      else { closeModal(); loadHrData(); showToast('PIN direset ke ' + newPin); }
-    });
+    title: 'Terbitkan PIN sementara',
+    message: 'Semua sesi ' + employee.nama_lengkap + ' akan dicabut. Karyawan wajib mengganti PIN setelah masuk.',
+    confirmText: 'Reset PIN',
+    danger: true
+  }, async function() {
+    if (company !== activeCompany?.id || !canAccessCachedRow('emp', hrCache.employees, id)) return;
+    try {
+      const result = await sb.rpc('hris_hr_reset_employee_pin', { p_company_id: company, p_employee_id: id });
+      if (result.error || !result.data?.ok || !/^[0-9]{6}$/.test(result.data.temporary_pin)) {
+        return showToast('PIN tidak dapat diterbitkan. Periksa status dan lokasi karyawan.', true);
+      }
+      if (company !== activeCompany?.id || !canAccessCachedRow('emp', hrCache.employees, id)) return;
+      closeModal();
+      alert('PIN sementara untuk ' + employee.nama_lengkap + ': ' + result.data.temporary_pin +
+        '\nPIN hanya ditampilkan sekali. Berikan langsung kepada karyawan yang bersangkutan.');
+    } catch {
+      showToast('Reset belum terkonfirmasi. Terbitkan PIN baru jika diperlukan.', true);
+    }
   });
 }
 
@@ -3730,6 +3829,7 @@ function csvNik(value) {
 
 // Cache tampilan sudah difilter lokasi. Periksa juga konflik identitas di perusahaan aktif.
 async function csvIdentityIndex(access) {
+  if (!window.hrCanAccess('emp','export_sensitive')) throw new Error('Impor NIK memerlukan izin data sensitif.');
   const { data } = await employeePages(access.company_id, null, 'id,company_id,nik_ktp,nik_karyawan,location_id');
   if (!employeeWriteAllowed(access)) throw new Error('Akses berubah.');
   const niks = new Map(), keys = new Set();
@@ -4065,10 +4165,10 @@ async function csvCommit() {
         if (!window.hrIsLocationAllowed(r.locId) || (r.patch.status_kerja && !window.hrCanAccess('emp', 'deactivate_emp'))) {
           throw new Error('Akses berubah.');
         }
-        const key = csvEmployeeKey(r), pin = r.nik.slice(-6);
+        const key = csvEmployeeKey(r);
         meta.set(key, r.x);
         return { company_id: access.company_id, nik_karyawan: key, nik_ktp: r.nik,
-          pin, pin_code: pin, kategori: 'OS', is_shift_24h: false, ...r.patch };
+          kategori: 'OS', is_shift_24h: false, ...r.patch };
       });
       const employees = checkedRows(await sb.from('hris_employees').insert(payload, { defaultToNull: false }).select('id,nik_karyawan'));
       inserted += employees.length;
@@ -4103,7 +4203,7 @@ async function csvCommit() {
   const summary = 'Diperbarui ' + updated + ' • Baru ' + inserted + ' • BPJS baru ' + bpjsOk +
     ', sudah ada ' + bpjsExisting + ', belum terkonfirmasi ' + (inserted - bpjsOk - bpjsExisting) +
     ' • Dilewati ' + skipped + ' • Belum tersimpan ' + (valid.length - updated - inserted);
-  showToast(summary + (failure ? '. ' + failure : ''), !!failure);
+  showToast(summary + (failure ? '. ' + failure : '') + (inserted ? '. Terbitkan PIN awal lewat Reset PIN di profil.' : ''), !!failure);
   if (!file.isConnected) { state.index = null; state.rows = []; return; }
   if (failure) {
     st.className = 'text-xs font-semibold mt-2 text-rose-600';
@@ -4344,10 +4444,6 @@ var _monKorlaps = new Map();
 var _monEditingId = null;
 
 function getMonitorBaseUrl() {
-  var host = (window.location.hostname || '').toLowerCase();
-  if (!host || host === 'localhost' || host === '127.0.0.1') {
-    return 'https://pamuja.veropsa.com';
-  }
   return window.location.origin;
 }
 
@@ -4453,7 +4549,7 @@ function loadMonitoringLinksList() {
   try {
     var cid = activeCompany.id;
     Promise.all([
-      sb.from('os_monitoring_links').select('*').eq('company_id', cid).order('created_at', { ascending: false }),
+      hrScopeQuery(sb.from('os_monitoring_links').select('id,company_id,label,role_type,location_ids,token,is_active,expires_at,created_at,scope_type,korlap_ids').eq('company_id', cid), 'location_ids').order('created_at', { ascending: false }),
       window.hrGetAllowedLocationIds() ? null : sb.rpc('os_monitor_korlap_options', { p_company_id: cid })
     ]).then(function(results) {
         if (activeCompany.id !== cid || !canManageMonitoring()) return;

@@ -994,17 +994,17 @@
   var evalVersion = 0, detailVersion = 0;
 
   function loadEvalData(silent) {
-    if (!activeCompany) return Promise.resolve();
+    if (!activeCompany || !window.hrCanAccess('eval')) return Promise.resolve();
     var cid = activeCompany.id;
     const version = ++evalVersion;
 
     return Promise.all([
-      sb.from('os_eval_periods').select('*').eq('company_id', cid).order('start_date', { ascending: false }),
-      sb.from('os_korlap_members').select('*').eq('company_id', cid),
-      sb.from('os_incidents').select('*, hris_employees(nama_lengkap, jabatan), hris_locations(nama_lokasi)').eq('company_id', cid).order('incident_date', { ascending: false }).order('created_at', { ascending: false }),
-      sb.from('os_eval_snapshots').select('*').eq('company_id', cid),
-      sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
-      sb.from('os_public_feedback').select('*, hris_locations(nama_lokasi, kode_lokasi, kota)').eq('company_id', cid).order('created_at', { ascending: false })
+      hrEvalList('os_eval_periods', 'id,company_id,nama_periode,frequency,start_date,end_date,cut_off_date,target_work_days,status,notes,finalized_at,criteria_snapshot,target_location_ids,holidays', cid).order('start_date', { ascending: false }),
+      hrEvalList('os_korlap_members', 'id,company_id,korlap_id,member_id', cid),
+      hrEvalList('os_incidents', 'id,company_id,employee_id,location_id,incident_date,category,severity,title,description,reported_by,photo_url,hris_employees(nama_lengkap,jabatan),hris_locations(nama_lokasi)', cid).order('incident_date', { ascending: false }).order('created_at', { ascending: false }),
+      hrEvalList('os_eval_snapshots', 'period_id,employee_id,location_id,is_korlap_snapshot,score_presensi,score_korlap,score_korlap_compliance,score_pejabat,score_hrd,final_score,weights_used,completeness_label,has_red_flag,red_flag_detail,recommendation,attendance_meta,incident_summary,finalized_at,score_member_feedback,hr_adjustment,hr_note', cid),
+      sb.from('os_eval_criteria').select('id,target_role,code,label,description,sort_order,is_active,created_at').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
+      hrEvalList('os_public_feedback', 'id,company_id,location_id,service_area,rating,employee_name_hint,comment,status,linked_incident_id,created_at,photo_url,hris_locations(nama_lokasi,kode_lokasi,kota)' + (window.hrCanAction('export_sensitive') ? ',reporter_name,reporter_contact' : ''), cid).order('created_at', { ascending: false })
     ]).then(function(res) {
       if (version !== evalVersion || activeCompany?.id !== cid) return false;
       res.forEach(checkedRows);
@@ -1026,7 +1026,7 @@
       if (evalCache.criteria.length === 0) {
         ensureP = sb.rpc('os_hr_ensure_default_criteria', { p_company_id: cid }).then(function(result) {
           if (result.error) throw result.error;
-          return sb.from('os_eval_criteria').select('*').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true });
+          return sb.from('os_eval_criteria').select('id,target_role,code,label,description,sort_order,is_active,created_at').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true });
         }).then(function(cRes) {
           if (version === evalVersion && activeCompany?.id === cid) evalCache.criteria = checkedRows(cRes);
         });
@@ -1051,6 +1051,7 @@
   }
 
   function loadSelectedPeriodDetails(silent) {
+    if (!window.hrCanAccess('eval')) return Promise.resolve(false);
     const version = ++detailVersion;
     if (!activeCompany) return Promise.resolve();
     var period = getSelectedPeriod();
@@ -1067,11 +1068,11 @@
 
     var cid = activeCompany.id;
     return Promise.all([
-      sb.from('os_evaluations').select('*').eq('company_id', cid).eq('period_id', period.id),
-      sb.from('os_eval_tokens').select('*').eq('company_id', cid).eq('period_id', period.id).order('created_at', { ascending: false }),
+      hrEvalList('os_evaluations', 'id,period_id,employee_id,evaluator_type,evaluator_employee_id,evaluator_name,scores,avg_score,notes,submitted_at,is_late,criteria_snapshot,photo_url', cid).eq('period_id', period.id),
+      hrEvalList('os_eval_tokens', 'id,period_id,location_id,token,pejabat_name,pejabat_jabatan,expires_at,used_at,revoked_at,created_at' + (window.hrCanAction('export_sensitive') ? ',pejabat_wa' : ''), cid).eq('period_id', period.id).order('created_at', { ascending: false }),
       fetchAttendancePages('employee_id, tanggal, jam_masuk, jam_pulang, status',
         q => q.eq('company_id', cid).gte('tanggal', period.start_date).lte('tanggal', period.end_date)),
-      sb.from('os_eval_adjustments').select('*').eq('company_id', cid).eq('period_id', period.id)
+      hrEvalList('os_eval_adjustments', 'id,period_id,employee_id,adjustment_score,notes', cid).eq('period_id', period.id)
     ]).then(function(res) {
       if (version !== detailVersion || activeCompany?.id !== cid || evalCache.selectedPeriodId !== period.id) return false;
       const [evaluations, tokens, adjustments] = [res[0], res[1], res[3]].map(checkedRows);
@@ -2156,9 +2157,9 @@
         created_by: uid
       };
       var rowWithPhoto = fb.photo_url ? Object.assign({}, baseRow, { photo_url: fb.photo_url }) : baseRow;
-      return sb.from('os_incidents').insert([rowWithPhoto]).select().single().then(function(incRes) {
+      return sb.from('os_incidents').insert([rowWithPhoto]).select('id').single().then(function(incRes) {
         if (fb.photo_url && incRes.error && String(incRes.error.message || '').toLowerCase().indexOf('photo_url') !== -1) {
-          return sb.from('os_incidents').insert([baseRow]).select().single();
+          return sb.from('os_incidents').insert([baseRow]).select('id').single();
         }
         return incRes;
       });
@@ -2876,7 +2877,7 @@
         notes: document.getElementById('ep-notes').value.trim() || null,
         status: 'open',
         created_by: uid
-      }]).select().single();
+      }]).select('id').single();
     }).then(function(r) {
       btn.disabled = false; btn.textContent = 'Buka Periode';
       if (r.error) { showToast('Gagal: ' + r.error.message, true); return; }
@@ -3793,7 +3794,7 @@
         pejabat_wa: document.getElementById('tok-wa').value.trim() || null,
         expires_at: expDate + 'T23:59:59+07:00',
         created_by: uid
-      }]).select().single();
+      }]).select('token').single();
     }).then(function(r) {
       btn.disabled = false; btn.textContent = 'Generate Link Unik';
       if (r.error) { showToast('Gagal buat link: ' + r.error.message, true); return; }

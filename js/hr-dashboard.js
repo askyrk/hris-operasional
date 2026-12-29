@@ -209,26 +209,20 @@
       : Promise.resolve([]);
 
     var pFb = allowEval
-      ? sb.from('os_public_feedback')
-          .select('id, location_id, service_area, rating, comment, employee_name_hint, reporter_name, status, created_at, hris_locations(nama_lokasi, kota)')
-          .eq('company_id', cid)
+      ? hrEvalList('os_public_feedback', 'id, location_id, service_area, rating, comment, employee_name_hint, status, created_at, hris_locations(nama_lokasi, kota)', cid)
           .eq('status', 'BARU')
           .order('created_at', { ascending: false })
           .limit(25)
       : Promise.resolve({ data: [] });
 
     var pPeriods = allowEval
-      ? sb.from('os_eval_periods')
-          .select('*')
-          .eq('company_id', cid)
+      ? hrEvalList('os_eval_periods', 'id,nama_periode,status,start_date,end_date,cut_off_date,target_location_ids,target_work_days,holidays', cid)
           .order('start_date', { ascending: false })
           .limit(5)
       : Promise.resolve({ data: [] });
 
     var pKorlap = allowEval
-      ? sb.from('os_korlap_members')
-          .select('korlap_id, member_id')
-          .eq('company_id', cid)
+      ? hrEvalList('os_korlap_members', 'korlap_id, member_id', cid)
       : Promise.resolve({ data: [] });
 
     dashState.loading = Promise.all([pAtt, pFb, pPeriods, pKorlap, pCore]).then(async function(res) {
@@ -244,17 +238,11 @@
 
       if (allowEval && activePeriod) {
         const evRes = await Promise.all([
-          sb.from('os_evaluations')
-            .select('employee_id, evaluator_employee_id, evaluator_type, avg_score, is_late')
-            .eq('company_id', cid)
+          hrEvalList('os_evaluations', 'employee_id, evaluator_employee_id, evaluator_type, avg_score, is_late', cid)
             .eq('period_id', activePeriod.id),
-          sb.from('os_eval_tokens')
-            .select('location_id, used_at, revoked_at')
-            .eq('company_id', cid)
+          hrEvalList('os_eval_tokens', 'location_id, used_at, revoked_at', cid)
             .eq('period_id', activePeriod.id),
-          sb.from('os_eval_snapshots')
-            .select('employee_id, location_id, final_score')
-            .eq('company_id', cid)
+          hrEvalList('os_eval_snapshots', 'employee_id, location_id, final_score', cid)
             .eq('period_id', activePeriod.id)
         ]);
         next.periodEvals = checkedRows(evRes[0]);
@@ -267,7 +255,7 @@
       if (notify) window.hrToast?.('Data Dashboard Command Center diperbarui', 'success');
       return true;
     }).catch(function(err) {
-      console.error('[hr-dashboard] gagal memuat data:', err);
+      console.error('DASH_LOAD');
       window.hrToast?.('Dashboard gagal diperbarui. Silakan coba lagi.', 'warning');
       return false;
     }).finally(function() {
@@ -719,7 +707,7 @@
         renderCompositionChart(m);
         renderLocationChart(m);
       }).catch(function(err) {
-        console.warn('[hr-dashboard] Chart.js fallback:', err);
+        console.warn('DASH_CHART');
       });
 
       if ((hasFeat('people_presensi') && canMenu('pres')) || canMenu('loc')) {
@@ -727,7 +715,7 @@
           if (dashState.computed !== m || !isDashboardVisible()) return;
           renderGeoMap(m);
         }).catch(function(err) {
-          console.warn('[hr-dashboard] Leaflet fallback:', err);
+          console.warn('DASH_MAP');
         });
       }
     }

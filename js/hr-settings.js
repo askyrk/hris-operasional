@@ -831,29 +831,42 @@
     if (list) list.classList.toggle('hidden', !sel || sel.value !== 'SELECTED');
   };
 
-  function showAdminCredentials(account, notice) {
+  function showAdminCredentials(account, notice, retry) {
     const login = window.location.origin + '/admin';
-    const title = notice ? 'Akun Login Dibuat' : 'Akun Admin Siap Digunakan';
+    const title = retry ? 'Akses admin belum tersimpan' : (notice ? 'Akun login tersedia' : 'Akun Admin Siap Digunakan');
     openModal(
       '<div id="adm-credentials" class="space-y-4 text-sm text-[#0F2942] dark:text-slate-100">' +
         '<h3 class="text-base font-bold">' + title + '</h3>' +
         (notice ? '<p role="alert" class="text-amber-700 dark:text-amber-300">' + escapeHtml(notice) + '</p>' : '') +
         '<dl class="space-y-3 rounded-xl bg-slate-50 dark:bg-slate-800 p-4 break-all">' +
           '<div><dt class="text-xs font-semibold">Email akun</dt><dd>' + escapeHtml(account.email) + '</dd></div>' +
-          '<div><dt class="text-xs font-semibold">Password sementara</dt><dd class="font-mono tabular-nums select-all whitespace-pre-wrap">' + escapeHtml(account.temp_password) + '</dd></div>' +
+          (account.temp_password ? '<div><dt class="text-xs font-semibold">Password sementara</dt><dd class="font-mono tabular-nums select-all whitespace-pre-wrap">' + escapeHtml(account.temp_password) + '</dd></div>' : '<div>Akun sudah ada. Kata sandi tidak diubah.</div>') +
           '<div><dt class="text-xs font-semibold">Link login</dt><dd><a class="underline" target="_blank" rel="noopener" href="' + escapeHtml(login) + '">' + escapeHtml(login) + '</a></dd></div>' +
-        '</dl><p class="text-xs">Simpan password sebelum menutup jendela ini. Bagikan hanya kepada pemilik akun.</p>' +
+        '</dl><p class="text-xs">Bagikan kata sandi sementara satu kali hanya kepada pemilik akun. Setelah masuk, pilih Ganti kata sandi di bawah email pada sidebar. Jika kata sandi hilang, gunakan pemulihan akun Veropsa.</p>' +
+        (retry ? '<button type="button" class="font-bold underline" id="adm-retry">Coba simpan akses lagi</button>' : '') +
         '<div class="flex flex-wrap justify-end gap-2">' +
           '<button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border dark:border-slate-700">Tutup</button>' +
           (notice ? '' : '<button type="button" id="adm-copy-wa" class="px-4 py-2 rounded-xl font-bold bg-[#0F2942] dark:bg-[#1E3A5F] text-white">Salin Pesan WA</button>') +
         '</div></div>'
     );
+    if (retry) {
+      const button = document.getElementById('adm-retry');
+      button.onclick = async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          await retry(button);
+        } catch {
+          showToast('Akses belum terkonfirmasi. Periksa Kelola Admin sebelum mencoba lagi.', true);
+        } finally { button.disabled = false; }
+      };
+    }
     if (notice) return;
     document.getElementById('adm-copy-wa').onclick = async function() {
       const message = [
         'Akun Admin Veropsa Anda siap digunakan.',
         'Login: ' + login, 'Email: ' + account.email, 'Password sementara: ' + account.temp_password,
-        '', 'Segera ganti password setelah login dan jangan bagikan kepada siapa pun.'
+        '', 'Setelah masuk, pilih Ganti kata sandi di bawah email pada sidebar. Jangan bagikan kata sandi Anda.'
       ].join('\n');
       try {
         await navigator.clipboard.writeText(message);
@@ -914,10 +927,33 @@
     btn.textContent = 'Menyimpan...';
     let account;
     const current = () => allowed() && btn.isConnected;
+    const permissions = { menus, actions, allowed_location_ids: allowedLocs };
+    const params = { p_company_id: access.company_id, p_email: email, p_role: role,
+      p_display_name: displayName || null, p_permissions: permissions, p_is_active: isActive };
+    const saved = () => {
+      if (account?.status === 'created') {
+        showAdminCredentials(account, isActive ? '' : 'Akses admin disimpan dalam keadaan nonaktif.');
+      } else {
+        closeModal();
+        showToast(account ? 'Akses tersimpan. Akun sudah ada, kata sandi tidak diubah. Jika perlu, gunakan pemulihan akun.' : 'Akses admin tersimpan.');
+      }
+      window._hrSettingsLoadAdmins(true);
+    };
+    const retryRole = async button => {
+      if (!allowed() || !button.isConnected) return;
+      const res = await sb.rpc('hr_admin_finish_provision', { ...params, p_user_id: account.user_id });
+      if (!allowed() || !button.isConnected) return;
+      if (res.error || !res.data?.ok || res.data.user_id !== account.user_id) {
+        window._hrSettingsLoadAdmins(true);
+        showToast('Periksa peran pada Kelola Admin. Gunakan Edit jika akun sudah terdaftar.', true);
+        return;
+      }
+      saved();
+    };
     const failed = message => {
       if (!current()) return;
-      if (account?.status === 'created') {
-        showAdminCredentials(account, 'Penyimpanan akses belum terkonfirmasi. Simpan password, lalu periksa daftar admin dan ulangi bila perlu. ' + message);
+      if (account) {
+        showAdminCredentials(account, 'Akun login tersedia. Simpan kata sandi bila ditampilkan. Coba ulang akses di sini atau kembali ke Kelola Admin dengan email yang sama. Jika nama sudah muncul, gunakan Edit.', retryRole);
       } else {
         showToast(message, true);
       }
@@ -931,7 +967,8 @@
           headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             company_id: access.company_id, email, display_name: displayName,
-            custom_password: password.value || undefined
+            custom_password: password.value || undefined,
+            assignment: { role, permissions, is_active: isActive }
           })
         });
         const result = await response.json();
@@ -942,25 +979,16 @@
         account = result;
         password.value = '';
       }
-      const res = await sb.rpc('hr_admin_upsert_user_by_email', {
-        p_company_id: access.company_id,
-        p_email: email,
-        p_role: role,
-        p_display_name: displayName || null,
-        p_permissions: { menus, actions, allowed_location_ids: allowedLocs },
-        p_is_active: isActive
-      });
-      if (!current()) return;
-      if (res.error || !res.data?.ok) return failed(res.data?.message || res.error?.message || 'Gagal menyimpan admin.');
-      if (account?.status === 'created') {
-        showAdminCredentials(account, isActive ? '' : 'Akses admin disimpan dalam keadaan nonaktif.');
+      if (account) {
+        if (account.role_saved !== true) return failed();
       } else {
-        closeModal();
-        showToast(account ? 'Akses admin berhasil ditambahkan (menggunakan akun login yang sudah terdaftar).' : res.data.message || 'Akses admin tersimpan');
+        const res = await sb.rpc('hr_admin_upsert_user_by_email', params);
+        if (!current()) return;
+        if (res.error || !res.data?.ok) return failed(res.data?.message || 'Gagal menyimpan akses admin.');
       }
-      window._hrSettingsLoadAdmins(true);
+      saved();
     } catch {
-      failed('Periksa koneksi dan sesi login Anda.');
+      failed('Periksa sesi dan koneksi. Ulangi dengan email yang sama. Jika kata sandi belum diterima, gunakan pemulihan akun.');
     } finally {
       btn.disabled = false;
       btn.textContent = 'Simpan Akses Admin';

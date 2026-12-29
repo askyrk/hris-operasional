@@ -5,6 +5,7 @@ var faceApiPromise = null;
 var FACE_MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
 var clockStarted = false;
 var empPortalBooted = false;
+var empLoginVersion = 0;
 
 function scheduleBackgroundWork(fn, delayMs) {
   var d = delayMs || 0;
@@ -21,7 +22,7 @@ function getTenantScopeKey() {
 }
 
 function getEmpStorageKey() {
-  return 'hris_emp_cred_' + getTenantScopeKey();
+  return 'hris_emp_session_' + getTenantScopeKey();
 }
 
 function getBrandCacheKey() {
@@ -153,17 +154,22 @@ function loadBranding() {
   }).catch(function() {});
 }
 
+function forgetEmpSession() {
+  empLoginVersion++;
+  try { localStorage.removeItem(getEmpStorageKey()); } catch (_) {}
+  empSession = null;
+  clearSavedSessionFlash();
+  document.getElementById('view-emp').classList.add('hidden');
+  document.getElementById('view-login').classList.remove('hidden');
+}
+
 function checkExistingEmpSession() {
-  var saved = null;
+  var token;
   try {
-    saved = localStorage.getItem(getEmpStorageKey()) || localStorage.getItem('hris_emp_cred');
-  } catch (e) {}
-  if (saved) {
-    try {
-      var c = JSON.parse(saved);
-      if (c && c.nik && c.pin) return callEmpLogin(c.nik, c.pin, true);
-    } catch (e) {}
-  }
+    token = localStorage.getItem(getEmpStorageKey());
+    if (token && !/^es1_[0-9a-f]{64}$/.test(token)) localStorage.removeItem(getEmpStorageKey());
+  } catch (_) {}
+  if (/^es1_[0-9a-f]{64}$/.test(token)) return callEmpLogin('', token, true);
   clearSavedSessionFlash();
   return Promise.resolve();
 }
@@ -271,14 +277,18 @@ function handleEmpLogin(e) {
   callEmpLogin(document.getElementById('emp-nik').value.trim(), document.getElementById('emp-pin').value.trim(), false);
 }
 
-function callEmpLogin(nik, pin, silent) {
+function callEmpLogin(nik, credential, silent) {
+  const version = ++empLoginVersion;
   var btn = document.getElementById('btn-emp-login');
   if (!silent && btn) { btn.disabled = true; btn.textContent = 'Memeriksa...'; }
-  return sb.rpc('hris_emp_login', {
-    p_nik: nik, p_pin: pin,
+  if (!silent) document.getElementById('emp-pin').value = '';
+  const credentials = silent ? { p_session_token: credential } : { p_nik: nik, p_pin: credential };
+  return sb.rpc(silent ? 'hris_emp_resume' : 'hris_emp_login', {
+    ...credentials,
     p_company_slug: tenantContext.slug,
     p_domain: tenantContext.domain
   }).then(function(res) {
+    if (version !== empLoginVersion) return;
     if (!silent && btn) { btn.disabled = false; btn.textContent = 'MASUK'; }
     var d = res.data;
     if (res.error) {
@@ -292,13 +302,9 @@ function callEmpLogin(nik, pin, silent) {
       }
       return;
     }
-    if (!d || !d.ok) {
+    if (!d || !d.ok || !/^es1_[0-9a-f]{64}$/.test(d.session_token)) {
       if (silent) {
-        try {
-          localStorage.removeItem(getEmpStorageKey());
-          localStorage.removeItem('hris_emp_cred');
-        } catch (e) {}
-        clearSavedSessionFlash();
+        forgetEmpSession();
         showLoginErr((d && d.message) ? d.message : 'Sesi berakhir. Silakan masuk kembali dengan NIK dan PIN Anda.');
       } else {
         showLoginErr(d && d.message ? d.message : 'NIK atau PIN salah.');
@@ -307,8 +313,18 @@ function callEmpLogin(nik, pin, silent) {
     }
     if (d.company && d.company.slug) tenantContext.slug = d.company.slug;
     activeFeatures = d.features || {};
-    try { localStorage.setItem(getEmpStorageKey(), JSON.stringify({ nik: nik, pin: pin })); } catch (e) {}
-    empSession = { data: d, nik: nik, pin: pin };
+    try { localStorage.setItem(getEmpStorageKey(), d.session_token); } catch (_) {}
+    empSession = { data: d, nik: d.employee.nik_karyawan || d.employee.nik_ktp || nik, token: d.session_token };
+    document.getElementById('view-emp').classList.toggle('must-change', !!d.pin_must_change);
+    document.getElementById('pin-required').classList.toggle('hidden', !d.pin_must_change);
+    if (d.pin_must_change) {
+      clearSavedSessionFlash();
+      document.getElementById('view-login').classList.add('hidden');
+      document.getElementById('view-emp').classList.remove('hidden');
+      document.getElementById('box-pin-form').classList.remove('hidden');
+      document.getElementById('pin-new').focus();
+      return;
+    }
     if (d.settings) {
       saveCachedBranding(d.settings);
       applyBranding(d.settings);
@@ -358,6 +374,7 @@ function callEmpLogin(nik, pin, silent) {
       scheduleBackgroundWork(function() { ensureFaceModels().catch(function() {}); }, 2200);
     }
   }).catch(function() {
+    if (version !== empLoginVersion) return;
     if (!silent && btn) { btn.disabled = false; btn.textContent = 'MASUK'; }
     if (silent) {
       clearSavedSessionFlash();
@@ -375,7 +392,7 @@ var korlapEvalScriptPromise = null;
 function requestKorlapEvalScript(retry) {
   return new Promise(function(resolve, reject) {
     var script = document.createElement('script');
-    script.src = '/js/emp-eval.js?v=20261229-1b' + (retry ? '&retry=1' : '');
+    script.src = '/js/emp-eval.js?v=20261229-1c' + (retry ? '&retry=1' : '');
     script.async = true;
     function failed() {
       script.remove();
@@ -404,7 +421,7 @@ function loadKorlapEvalScript(session, opts) {
   }
   // Login ulang otomatis setelah presensi dapat mengganti objek sesi.
   return korlapEvalScriptPromise.then(function() {
-    if (!empSession || empSession.nik !== session.nik || empSession.pin !== session.pin) return;
+    if (!empSession || empSession.nik !== session.nik || empSession.token !== session.token) return;
     window.initEmpEval(empSession, opts);
     if (opts.clockOut) {
       window.onKorlapClockOutSuccess();
@@ -422,7 +439,7 @@ function maybeLoadKorlapEval(session) {
   var emp = session && session.data && session.data.employee;
   if (!emp) return;
   var rpcArgs = {
-    p_nik: session.nik, p_pin: session.pin,
+    p_nik: session.nik, p_pin: session.token,
     p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
   };
   if (emp.is_korlap === true) {
@@ -502,7 +519,7 @@ function renderEmpHistory(list) {
 
 function submitChangePin(e) {
   e.preventDefault();
-  var oldP = document.getElementById('pin-old').value.trim();
+  if (!empSession) return;
   var newP = document.getElementById('pin-new').value.trim();
   var confP = document.getElementById('pin-conf').value.trim();
   if (newP !== confP) { showEmpMsg('Konfirmasi PIN baru tidak sama.', false); return; }
@@ -511,16 +528,21 @@ function submitChangePin(e) {
   var btn = document.getElementById('btn-pin-save');
   btn.disabled = true; btn.textContent = 'Menyimpan...';
   sb.rpc('hris_emp_change_pin', {
-    p_nik: empSession.nik, p_old_pin: oldP, p_new_pin: newP,
+    p_nik: empSession.nik, p_old_pin: empSession.token, p_new_pin: newP,
     p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
   }).then(function(res) {
-    btn.disabled = false; btn.textContent = 'SIMPAN PIN BARU';
-    if (res.error || !res.data || !res.data.ok) { showEmpMsg(res.data ? res.data.message : 'Gagal ganti PIN.', false); return; }
-    empSession.pin = newP;
-    localStorage.setItem(getEmpStorageKey(), JSON.stringify({ nik: empSession.nik, pin: newP }));
+    if (res.error || !res.data?.ok) {
+      showEmpMsg(res.data?.message || 'Gagal mengganti PIN. Periksa koneksi atau masuk kembali.', false);
+      return;
+    }
     e.target.reset();
-    document.getElementById('box-pin-form').classList.add('hidden');
-    showEmpMsg('PIN berhasil diganti! Gunakan PIN baru untuk login berikutnya.', true);
+    if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+    forgetEmpSession();
+    location.reload();
+  }).catch(function() {
+    showEmpMsg('Status PIN belum terkonfirmasi. Silakan masuk kembali.', false);
+  }).finally(function() {
+    btn.disabled = false; btn.textContent = 'SIMPAN PIN BARU';
   });
 }
 
@@ -674,7 +696,7 @@ function submitEmpRequest(e) {
   btn.disabled = true; btn.textContent = 'Mengirim...';
   function sendRpc(fotoUrl) {
     sb.rpc('hris_emp_submit_request', {
-      p_nik: empSession.nik, p_pin: empSession.pin, p_jenis: jenis,
+      p_nik: empSession.nik, p_pin: empSession.token, p_jenis: jenis,
       p_tanggal: tgl, p_tanggal_selesai: tglEnd,
       p_jam: jam, p_alasan: alasan, p_foto_url: fotoUrl,
       p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
@@ -688,14 +710,14 @@ function submitEmpRequest(e) {
       document.getElementById('req-tgl-end').value = today;
       document.getElementById('box-req-form').classList.add('hidden');
       showEmpMsg('Pengajuan terkirim ke HR! Tunggu persetujuan.', true);
-      callEmpLogin(empSession.nik, empSession.pin, true);
+      callEmpLogin(empSession.nik, empSession.token, true);
     });
   }
 
   if (!fileInp.files?.[0]) return sendRpc('');
   window.hrisUploadPhoto({
     file: fileInp.files[0], category: 'pengajuan', companySlug: empSession.data.company.slug,
-    proof: { nik: empSession.nik, pin: empSession.pin },
+    proof: { nik: empSession.nik, session_token: empSession.token },
     labels: { lokasi: 'IZIN_SAKIT', tipe: 'MASUK', namaKaryawan: empSession.data.employee.nama_lengkap + '_' + jenis }
   }).then(result => sendRpc(result.url)).catch(() => {
     btn.disabled = false;
@@ -897,7 +919,7 @@ async function uploadAttendancePhoto(canvas, tipe, location, watermark, attId) {
   }
   const result = await window.hrisUploadPhoto({
     canvas, category: 'presensi', companySlug: empSession.data.company.slug,
-    proof: { nik: empSession.nik, pin: empSession.pin, attendance: attId },
+    proof: { nik: empSession.nik, session_token: empSession.token, attendance: attId },
     labels: { lokasi: location, tipe, namaKaryawan }
   });
   return result.url;
@@ -926,7 +948,7 @@ async function onPhotoCaptured(e) {
     const dlText = document.getElementById('dl-ket').value.trim();
     const deviceId = getVeropsaDeviceId();
     const common = {
-      p_nik: empSession.nik, p_pin: empSession.pin,
+      p_nik: empSession.nik, p_pin: empSession.token,
       p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
     };
     failure = 'Status presensi belum terkonfirmasi. Periksa riwayat sebelum mencoba lagi.';
@@ -989,18 +1011,23 @@ async function onPhotoCaptured(e) {
       if (tipe === 'KELUAR' && empSession.data.employee.is_korlap !== false) {
         loadKorlapEvalScript(empSession, { clockOut: true });
       }
-      callEmpLogin(empSession.nik, empSession.pin, true);
+      callEmpLogin(empSession.nik, empSession.token, true);
     }
   }
 }
 
-function logoutEmp() {
-  if (!confirm('Yakin keluar akun? Nanti Anda harus memasukkan NIK KTP & PIN lagi untuk masuk.')) return;
+async function logoutEmp() {
+  if (!confirm('Keluar dari akun ini? Anda perlu masuk dengan NIK dan PIN lagi.')) return;
   if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+  const token = empSession?.token;
+  forgetEmpSession();
   try {
-    localStorage.removeItem(getEmpStorageKey());
-    localStorage.removeItem('hris_emp_cred');
-  } catch (e) {}
-  clearSavedSessionFlash();
+    if (token) {
+      const res = await withEmpTimeout(sb.rpc('hris_emp_logout', { p_session_token: token }), 10000);
+      if (res.error || !res.data?.ok) throw new Error('logout');
+    }
+  } catch {
+    alert('Sesi di perangkat ini dihapus. Pencabutan di server belum terkonfirmasi. Ganti PIN bila perangkat dipakai bersama.');
+  }
   location.reload();
 }

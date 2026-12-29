@@ -37,6 +37,8 @@
     const rows = [];
     while (current(s)) {
       const query = sb.from(table).select(columns, {count:'exact'}).eq('company_id', s.company);
+      if (table === linkTable) hrScopeQuery(query, 'location_ids');
+      if (table === entryTable) hrScopeQuery(query);
       const {data, count, error} = await filter(query).order('id').range(rows.length, rows.length + 499);
       if (error || !current(s)) throw new Error('read');
       rows.push(...data);

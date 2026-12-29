@@ -413,3 +413,62 @@ test('Drive fallback keeps the secret on the server and validates the exact Apps
   assert.equal(response.status,200);
   assert.doesNotMatch(await response.text(),/server-only|script.google.com/);
 });
+
+test('provision retries only missing access and never resets an existing password', async t => {
+  let users = [], attempts = 0, created = 0;
+  const assignment = {role:'custom', is_active:true, permissions:{menus:['pengaturan'],actions:[],allowed_location_ids:[]}};
+  t.mock.method(globalThis,'fetch',async(url,opts) => {
+    const path = new URL(url).pathname;
+    if (path==='/auth/v1/user') return Response.json({id:callerId});
+    if (path.endsWith('hr_admin_get_my_access')) return Response.json(manager);
+    if (path.endsWith('hr_admin_finish_provision')) {
+      assert.equal(opts.headers.Authorization,'Bearer test');
+      const params = JSON.parse(opts.body);
+      assert.equal(params.p_user_id,target.id);
+      assert.equal(params.p_company_id,company_id);
+      assert.deepEqual(params.p_permissions,assignment.permissions);
+      assert.doesNotMatch(opts.body,/password/i);
+      if (++attempts===1) return Response.json({message:'sensitive upstream error'},{status:500});
+      return Response.json({ok:true,user_id:target.id});
+    }
+    assert.equal(path,'/auth/v1/admin/users');
+    if (opts.method!=='POST') return Response.json({users});
+    users=[target];
+    created++;
+    return Response.json(target);
+  });
+  const submit = async () => (await request(provisionEnv,provisionPath,{...provisionBody,assignment})).json();
+  const denied = await request(provisionEnv,provisionPath,{...provisionBody,assignment:{...assignment,role:'super_admin'}});
+  assert.equal(denied.status,403);
+  assert.equal(created,0);
+  const first = await submit();
+  assert.equal(first.role_saved,false);
+  assert.equal(first.code,'ROLE_PENDING');
+  assert.ok(first.temp_password);
+  assert.doesNotMatch(JSON.stringify(first),/sensitive upstream/);
+  const retry = await submit();
+  assert.equal(retry.role_saved,true);
+  assert.equal(retry.status,'existing');
+  assert.equal(retry.temp_password,undefined);
+  assert.equal(created,1);
+});
+
+test('admin check suppresses third-party messages',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json({ok:false,message:'raw upstream info'}));
+  const response = await request({ ...provisionEnv, PHOTOS_BUCKET:{} },'/api/storage-list',{company_id});
+  assert.equal(response.status,403);
+  assert.doesNotMatch(await response.text(),/raw upstream info/);
+});
+
+test('employee photo proofs use the session over the legacy PIN', async t => {
+  const session_token='es1_'+'a'.repeat(64);
+  let proof;
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    proof=JSON.parse(opts.body).p_proof;
+    return Response.json(null);
+  });
+  const env={PHOTOS_BUCKET:{head:()=>({})}};
+  const response=await request(env,'/api/photo?key='+encodeURIComponent(key),{nik:'test',session_token,pin:'legacy'});
+  assert.equal(response.status,403);
+  assert.deepEqual(proof,{nik:'test',session_token,read_key:key});
+});
