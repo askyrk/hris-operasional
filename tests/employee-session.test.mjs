@@ -250,3 +250,17 @@ test('prepared proof uploads the same JPEG through the Worker with current sessi
   assert.equal(calls.length,1);
   assert.equal(c.sessionStorage.length,0);
 });
+
+test('raw PINs and malformed session responses never become saved credentials',async()=>{
+  const c=field(), writes=[];
+  for (const store of [c.localStorage,c.sessionStorage]) {
+    const save=store.setItem;
+    store.setItem=(key,value)=>{writes.push([key,value]);save(key,value);};
+  }
+  for (const token of ['065432',['es1_'+'a'.repeat(64)],'es1_'+'f'.repeat(63)]) {
+    c.sb.rpc=async()=>({data:{ok:true,employee:{nik_karyawan:'X'},session_token:token}});
+    await c.callEmpLogin('X','065432',false);
+    assert.equal(c.empSession,null);
+  }
+  assert.deepEqual(writes,[]);
+});

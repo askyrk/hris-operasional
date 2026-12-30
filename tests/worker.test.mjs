@@ -8,6 +8,13 @@ const company_id = '00000000-0000-4000-8000-000000000001';
 const key = 'demo/presensi/2026/01/00000000-0000-4000-8000-000000000002.png';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
+function assertPrivateHeaders(response) {
+  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(response.headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(response.headers.get('Referrer-Policy'), 'no-referrer');
+  assert.match(response.headers.get('Cache-Control'), /^(private, )?no-store$/);
+}
+
 async function request(env, path, body) {
   const options = body && {
     method: 'POST',
@@ -15,9 +22,12 @@ async function request(env, path, body) {
     body: JSON.stringify(body)
   };
   const response = await worker.fetch(new Request('https://local.test' + path, options), env);
-  assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
-  assert.equal(response.headers.get('X-Frame-Options'), 'SAMEORIGIN');
-  assert.equal(response.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  if (path.startsWith('/api/')) assertPrivateHeaders(response);
+  else {
+    assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.equal(response.headers.get('X-Frame-Options'), 'SAMEORIGIN');
+    assert.equal(response.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  }
   return response;
 }
 
@@ -341,7 +351,7 @@ test('photo reads require an unexpired scoped ticket or matching employee owners
   let reads=0, valid=true;
   const env={PHOTOS_BUCKET:{
     head:()=>({customMetadata:{company_id,company_slug:'demo',employee_id:callerId,location_id:target.id}}),
-    get:()=>{reads++;return {body:new Uint8Array([1])};}
+    get:()=>{reads++;return {body:new Uint8Array([1]),httpEtag:'"r2"'};}
   }};
   t.mock.method(globalThis,'fetch',async (url,opts)=>{
     const body=JSON.parse(opts.body);
@@ -357,15 +367,27 @@ test('photo reads require an unexpired scoped ticket or matching employee owners
   const issued=await request(env,'/api/photo-session',{company_id});
   const cookie=issued.headers.get('set-cookie');
   assert.match(cookie,/HttpOnly; Secure; SameSite=Strict; Max-Age=300/);
-  const read=()=>worker.fetch(new Request('https://local.test'+path,{headers:{Cookie:cookie.split(';')[0]}}),env);
+  const read=async(method='GET',headers={})=>{
+    const response=await worker.fetch(new Request('https://local.test'+path,{
+      method,headers:{Cookie:cookie.split(';')[0],...headers}
+    }),env);
+    assertPrivateHeaders(response);
+    return response;
+  };
   const ok=await read();
   assert.equal(ok.status,200);
-  assert.match(ok.headers.get('cache-control'),/no-store/);
+  assert.equal(ok.headers.get('content-type'),'image/png');
+  assert.equal(ok.headers.get('etag'),'"r2"');
+  assert.deepEqual(new Uint8Array(await ok.arrayBuffer()),new Uint8Array([1]));
+  const head=await read('HEAD');
+  assert.equal(head.status,200);
+  assert.equal(head.body,null);
+  assert.equal((await read('GET',{'If-None-Match':'"r2"'})).status,304);
   assert.equal((await request(env,path,{nik:'demo',pin:'test'})).status,200);
   valid=false;
   assert.equal((await read()).status,403);
   assert.equal((await request(env,path,{nik:'demo',pin:'test'})).status,403);
-  assert.equal(reads,2);
+  assert.equal(reads,4);
 });
 
 test('upload fails closed on missing proof or unverified ownership',async t=>{
@@ -471,4 +493,20 @@ test('employee photo proofs use the session over the legacy PIN', async t => {
   const response=await request(env,'/api/photo?key='+encodeURIComponent(key),{nik:'test',session_token,pin:'legacy'});
   assert.equal(response.status,403);
   assert.deepEqual(proof,{nik:'test',session_token,read_key:key});
+});
+
+test('cross-subdomain photo logout keeps the cookie attributes and API errors stay private',async()=>{
+  const post=origin=>worker.fetch(new Request('https://people.veropsa.com/api/photo-session',{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{"logout":true}'
+  }),{});
+  const valid=await post('https://account.veropsa.com');
+  assert.equal(valid.status,200);
+  assertPrivateHeaders(valid);
+  assert.match(valid.headers.get('set-cookie'),/__Secure-hr-photo=; Path=\/api\/photo; HttpOnly; Secure; SameSite=Strict; Max-Age=0/);
+  const refused=await post('https://veropsa.com.example.org');
+  assert.equal(refused.status,403);
+  assertPrivateHeaders(refused);
+  assert.equal(refused.headers.has('set-cookie'),false);
+  const missing=await request({},'/api/unknown');
+  assert.equal(missing.status,404);
 });

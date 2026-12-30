@@ -307,6 +307,7 @@ function showHrPage(id, btn, deferData) {
   document.getElementById('sidebar').classList.add('-translate-x-full');
   document.getElementById('sidebar-backdrop').classList.add('hidden');
   if (typeof window.hrUiSyncPage === 'function') window.hrUiSyncPage(id);
+  if (!deferData && id === 'pres' && !document.getElementById('pres-bulanan').classList.contains('hidden')) loadMonthlyRecap();
   if (!deferData && id === 'dash' && typeof window.hrDashOnPageOpen === 'function') window.hrDashOnPageOpen();
   if (!deferData && id === 'eval' && typeof window.hrEvalOnPageOpen === 'function') window.hrEvalOnPageOpen();
   if (id === 'set' && typeof window.hrSettingsOnPageOpen === 'function') window.hrSettingsOnPageOpen();
@@ -388,6 +389,15 @@ function isWorkday(dateStr, pattern, holidays) {
   if (holidays && holidays[dateStr]) return false;
   var day = new Date(dateStr + 'T00:00:00Z').getUTCDay();
   return day >= 1 && day <= (pattern === '5_HARI' ? 5 : 6);
+}
+
+function isPeriodScoped(period) {
+  return !!(period && Array.isArray(period.target_location_ids) && period.target_location_ids.length > 0);
+}
+
+function periodIncludesLocation(period, locationId) {
+  if (!isPeriodScoped(period)) return true;
+  return !!locationId && period.target_location_ids.indexOf(locationId) !== -1;
 }
 
 function checkedRows(result) {
@@ -565,6 +575,15 @@ function hrMonthHolidays(ym, end, locationId) {
   return Object.fromEntries(dates.map(date => [date,true]));
 }
 
+// Hanya dipakai selama satu render agar perubahan hari libur langsung terlihat.
+function hrMonthCalendars(ym, end) {
+  const calendars = new Map();
+  return locationId => {
+    if (!calendars.has(locationId)) calendars.set(locationId, hrMonthHolidays(ym, end, locationId));
+    return calendars.get(locationId);
+  };
+}
+
 function loadHrData(notify, skipDashboard) {
   if (!activeCompany) return Promise.resolve();
   var cid = activeCompany.id;
@@ -609,6 +628,7 @@ function loadHrData(notify, skipDashboard) {
 
     syncEmpJabatanFilter();
     renderLocations(); renderEmployees(); renderBpjs(); renderRequests(); loadAttendance();
+    invalidateMonthlyRecap();
     if (typeof window.hrApplyRbacToUI === 'function') window.hrApplyRbacToUI();
     if (!skipDashboard && typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(!!notify);
     if (typeof window.hrEvalOnDataLoaded === 'function') window.hrEvalOnDataLoaded();
@@ -693,7 +713,8 @@ function formatDistanceIndo(meters) {
 }
 
 // ===== 02 / PRESENSI HARIAN & REKAP =====
-var attendanceRequestVersion = 0, monthlyRequestVersion = 0;
+var attendanceRequestVersion = 0;
+let monthlyRequest = null;
 
 function setPresExportEnabled(kind, enabled) {
   document.querySelectorAll('[data-pres-export="' + kind + '"]').forEach(function(button) {
@@ -1376,8 +1397,14 @@ function saveManualAttModal(ev) {
   sb.from('hris_attendance').insert(rows).then(function(r) {
     btn.disabled = false; btn.textContent = 'Simpan Presensi';
     if (r.error) showToast('Gagal: ' + r.error.message, true);
-    else { closeModal(); loadAttendance(); if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(true); showToast('Presensi manual disimpan'); }
+    else { closeModal(); refreshAfterAttendanceChange(); showToast('Presensi manual disimpan'); }
   });
+}
+
+function refreshAfterAttendanceChange() {
+  invalidateMonthlyRecap();
+  loadAttendance();
+  window.hrDashOnDataLoaded?.(true);
 }
 
 function openAttModal(attId) {
@@ -1430,7 +1457,7 @@ function saveAttModal(ev, id, tgl) {
     keterangan: document.getElementById('ma-ket').value.trim()
   }).eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
     if (r.error) showToast('Gagal: ' + r.error.message, true);
-    else { closeModal(); loadAttendance(); if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(true); showToast('Presensi dikoreksi'); }
+    else { closeModal(); refreshAfterAttendanceChange(); showToast('Presensi dikoreksi'); }
   });
 }
 
@@ -1447,24 +1474,77 @@ function deleteAttendance(id) {
   }, function() {
     sb.from('hris_attendance').delete().eq('id', id).eq('company_id', activeCompany.id).then(function(r) {
       if (r.error) showToast('Gagal hapus: ' + r.error.message, true);
-      else { loadAttendance(); if (typeof window.hrDashOnDataLoaded === 'function') window.hrDashOnDataLoaded(true); showToast('Catatan presensi dihapus'); }
+      else { refreshAfterAttendanceChange(); showToast('Catatan presensi dihapus'); }
     });
   });
 }
 
 // ===== REKAP BULANAN & EXPORT MATRIKS EXCEL (.XLSX) =====
-async function loadMonthlyRecap() {
+function monthlyScope() {
+  return JSON.stringify([activeCompany?.id, currentAuthUser?.id, window.hrGetAllowedLocationIds(),
+    window.hrCanAccess('pres'), hasFeature('people_rekap_bulanan')]);
+}
+
+function monthlyReady(ym) {
+  return hrCache.monthlyLoadedYm === ym && monthlyRequest?.access === window.HR_ACCESS &&
+    monthlyRequest?.scope === monthlyScope();
+}
+
+function setMonthlyLoading(loading) {
+  const button = document.getElementById('recap-refresh');
+  button.disabled = loading;
+  button.textContent = loading ? 'Memuat...' : 'Muat Rekap';
+  document.getElementById('recap-body').setAttribute('aria-busy', String(loading));
+}
+
+function invalidateMonthlyRecap() {
+  if (!monthlyRequest) return;
+  monthlyRequest = null;
+  hrCache.monthlyLoadedYm = null;
+  hrCache.monthlyRaw = [];
+  hrCache.monthlySummary = [];
+  setPresExportEnabled('monthly', false);
+  setMonthlyLoading(false);
+  document.getElementById('recap-body').textContent = '';
+  if (!document.getElementById('pres-bulanan').classList.contains('hidden') &&
+      !document.getElementById('page-pres').classList.contains('hidden')) loadMonthlyRecap();
+}
+
+// Satu bulan di memori halaman. Filter lokasi hanya mengubah tampilan.
+function loadMonthlyRecap(force = false) {
   if (!activeCompany || !window.hrCanAccess('pres') || !hasFeature('people_rekap_bulanan')) return;
-  const version = ++monthlyRequestVersion, cid = activeCompany.id;
   const input = document.getElementById('filter-month');
   const ym = input.value || getTodayWIB().slice(0, 7);
   input.value = ym;
-  const current = () => version === monthlyRequestVersion && activeCompany?.id === cid && input.value === ym;
+  const scope = monthlyScope(), access = window.HR_ACCESS;
+  if (monthlyRequest?.ym === ym && monthlyRequest.scope === scope && monthlyRequest.access === access) {
+    if (monthlyRequest.pending) return monthlyRequest.pending;
+    if (!force && monthlyReady(ym) && Date.now() - monthlyRequest.loadedAt < 60_000) {
+      renderMonthlyRecap();
+      return;
+    }
+  }
+  const request = { ym, scope, access };
+  monthlyRequest = request;
+  request.pending = fetchMonthlyRecap(request, activeCompany.id, input).finally(() => {
+    request.pending = null;
+    if (monthlyRequest === request) setMonthlyLoading(false);
+  });
+  return request.pending;
+}
+
+async function fetchMonthlyRecap(request, cid, input) {
+  const { ym, scope, access } = request;
+  const current = () => request === monthlyRequest && access === window.HR_ACCESS &&
+    scope === monthlyScope() && input.value === ym;
   const [year, month] = ym.split('-').map(Number);
   const prevDate = addDaysStr(ym + '-01', -1);
   const endDate = ym + '-' + new Date(year, month, 0).getDate();
   const body = document.getElementById('recap-body');
   hrCache.monthlyLoadedYm = null;
+  hrCache.monthlyRaw = [];
+  hrCache.monthlySummary = [];
+  setMonthlyLoading(true);
   setPresExportEnabled('monthly', false);
   body.innerHTML = '<tr><td colspan="11" class="py-6 px-4 text-slate-400">Menghitung rekap bulan ' + escapeHtml(ym) + '...</td></tr>';
   try {
@@ -1479,7 +1559,7 @@ async function loadMonthlyRecap() {
     hrCache.monthlyRaw = rows;
     hrCache.monthlyLoadedYm = ym;
     renderMonthlyRecap();
-    setPresExportEnabled('monthly', true);
+    request.loadedAt = Date.now();
   } catch (err) {
     if (!current()) return;
     hrCache.monthlyLoadedYm = null;
@@ -1491,15 +1571,16 @@ async function loadMonthlyRecap() {
 function renderMonthlyRecap() {
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
   var locId = document.getElementById('filter-recap-loc').value;
-  if (hrCache.monthlyLoadedYm === null || (hrCache.monthlyLoadedYm && hrCache.monthlyLoadedYm !== ym)) return;
+  if (!monthlyReady(ym)) return;
   const [year, month] = ym.split('-').map(Number);
   const end = ym + '-' + new Date(Date.UTC(year,month,0)).getUTCDate();
   const byEmployee = hrAttendanceIndex(hrCache.monthlyRaw);
+  const holidaysFor = hrMonthCalendars(ym, end);
   var list = hrCache.employees.filter(e => canAccessRow('pres', e) && hrEmployment(e, ym+'-01',end) && (!locId || e.location_id === locId));
   hrCache.monthlySummary = [];
   var html = '';
   list.forEach(function(e) {
-    const m = hrAttendanceSummary(e,byEmployee.get(e.id),ym+'-01',end,hrMonthHolidays(ym,end,e.location_id)).totals;
+    const m = hrAttendanceSummary(e,byEmployee.get(e.id),ym+'-01',end,holidaysFor(e.location_id)).totals;
     var total = m.hadir + m.dl;
     var loc = e.hris_locations ? e.hris_locations.nama_lokasi : '-';
     hrCache.monthlySummary.push({ location_id: e.location_id, nik: e.nik_ktp || e.nik_karyawan, nama: e.nama_lengkap, loc: loc, hadir: m.hadir, dl: m.dl, izin: m.izin, cuti: m.cuti, sakit: m.sakit, alpa: m.alpa, lupa: m.lupa, total: total });
@@ -1525,6 +1606,7 @@ function renderMonthlyRecap() {
       })
     : '<tr><td colspan="11" class="py-6 px-4 text-center text-slate-400">Tidak ada karyawan dalam periode ini.</td></tr>';
   document.getElementById('recap-body').innerHTML = html || emptyRecapHtml;
+  setPresExportEnabled('monthly', list.length > 0);
 }
 
 // ===== MODEL MATRIKS PRESENSI BULANAN BERSAMA (CETAK 2 MODE & EXCEL 2 SHEET) =====
@@ -1577,7 +1659,8 @@ function buildMonthlyMatrixModel() {
   });
   if (!emps.length) return { ok: false, error: 'Tidak ada karyawan pada periode dan lokasi ini.' };
 
-  const holMap = hrMonthHolidays(ym,monthEnd);
+  const holidaysFor = hrMonthCalendars(ym, monthEnd);
+  const holMap = holidaysFor();
   const recMap = hrAttendanceIndex(hrCache.monthlyRaw || []);
 
   var dayMeta = [];
@@ -1592,7 +1675,7 @@ function buildMonthlyMatrixModel() {
 
   var rows = emps.map(function(e, idx) {
     var wp = getEmployeeWorkPattern(e);
-    const daily = hrAttendanceSummary(e,recMap.get(e.id),ym+'-01',monthEnd,hrMonthHolidays(ym,monthEnd,e.location_id),todayWIB);
+    const daily = hrAttendanceSummary(e,recMap.get(e.id),ym+'-01',monthEnd,holidaysFor(e.location_id),todayWIB);
     const m = daily.totals;
     const cnt = { H:m.hadir + m.dl - m.terlambat, T:m.terlambat, I:m.izin + m.cuti, S:m.sakit, A:m.alpa };
     var days = [];
@@ -1839,7 +1922,7 @@ function exportMonthlyMatrixXLSX() {
   if (!window.hrCanAccess('pres', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   if (typeof XLSX === 'undefined') { showToast('Library Excel belum termuat.', true); return; }
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
-  if (hrCache.monthlyLoadedYm !== ym) return showToast('Tunggu rekap selesai dimuat.', true);
+  if (!monthlyReady(ym)) return showToast('Tunggu rekap selesai dimuat.', true);
   var model = buildMonthlyMatrixModel();
   if (!model.ok) { showToast(model.error || 'Tidak ada karyawan aktif untuk diekspor.', true); return; }
   var wb = buildMonthlyExcelWorkbook(model);
@@ -1851,7 +1934,7 @@ function exportMonthlyMatrixXLSX() {
 // ===== CETAK MATRIKS PRESENSI BULANAN (2 MODE: REKAP RINGKAS & DETAIL JAM — A4 / F4 LANDSCAPE) =====
 function openPrintMatrixModal() {
   var ym = document.getElementById('filter-month').value || getTodayWIB().slice(0, 7);
-  if (hrCache.monthlyLoadedYm !== ym) return showToast('Tunggu rekap selesai dimuat.', true);
+  if (!monthlyReady(ym)) return showToast('Tunggu rekap selesai dimuat.', true);
   var locId = document.getElementById('filter-recap-loc').value;
   var locObj = hrCache.locations.find(function(l) { return l.id === locId; });
   var locLabel = locObj ? (locObj.nama_lokasi + (locObj.kota ? ' (' + locObj.kota + ')' : '')) : 'Semua Lokasi Penempatan';
@@ -1925,7 +2008,7 @@ function onMatrixPaperChange(size) {
 }
 
 function confirmPrintMatrixModal() {
-  if (hrCache.monthlyLoadedYm !== document.getElementById('filter-month').value) {
+  if (!monthlyReady(document.getElementById('filter-month').value)) {
     return showToast('Tunggu rekap selesai dimuat.', true);
   }
   var paperEl = document.querySelector('input[name="matrix-paper-size"]:checked');
@@ -4467,7 +4550,7 @@ function exportAttendanceCSV() {
 function exportMonthlyCSV() {
   if (!window.hrCanAccess('pres', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
   var ym = document.getElementById('filter-month').value;
-  if (hrCache.monthlyLoadedYm !== ym) return showToast('Tunggu rekap selesai dimuat.', true);
+  if (!monthlyReady(ym)) return showToast('Tunggu rekap selesai dimuat.', true);
   var rows = [['Bulan', 'NIK KTP', 'Nama Karyawan', 'Lokasi Utama', 'Hadir', 'Dinas Luar', 'Izin', 'Cuti', 'Sakit', 'Alpa', 'Lupa Pulang', 'Total Masuk']];
   hrCache.monthlySummary.filter(row => canAccessRow('pres', row)).forEach(function(r) { rows.push([ym, r.nik, r.nama, r.loc, r.hadir, r.dl, r.izin, r.cuti, r.sakit, r.alpa, r.lupa, r.total]); });
   downloadCSV('rekap_presensi_' + ym + '.csv', rows);

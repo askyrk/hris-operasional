@@ -19,16 +19,20 @@ function detectTenant() {
   tenantContext.domain = (host && host !== 'localhost' && host !== '127.0.0.1' && host.indexOf('.vercel.app') === -1) ? host : null;
 }
 
+function wibIso(iso) {
+  return new Date(new Date(iso).getTime() + 7 * 3600 * 1000).toISOString();
+}
+
 function getTodayWIB() {
-  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  return wibIso(Date.now()).slice(0, 10);
 }
 
 function getHHMMWIB(iso) {
-  return iso ? new Date(new Date(iso).getTime() + 7 * 3600 * 1000).toISOString().slice(11, 16) : '';
+  return iso ? wibIso(iso).slice(11, 16) : '';
 }
 
 function getDateWIB(iso) {
-  return iso ? new Date(new Date(iso).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10) : '';
+  return iso ? wibIso(iso).slice(0, 10) : '';
 }
 
 function formatTimeWIB(iso) {
@@ -77,9 +81,6 @@ function escapeHandlerString(value) {
   var text = String(value == null ? '' : value);
   return escapeHtml(text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
 }
-
-// Compatibility for pages still using the short helper name.
-var esc = escapeHtml;
 
 function formatWaNumber(raw) {
   var wa = String(raw || '').replace(/\D/g, '');
