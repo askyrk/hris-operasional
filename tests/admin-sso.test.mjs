@@ -109,9 +109,13 @@ test('auto-login waits for domain resolution and rejects a conflicting ?c with a
     return { data: {session:{access_token:'token'}} };
   };
   c.sb.auth.getUser = async () => ({data:{user:{id:'user'}}});
-  c.sb.from = () => ({select: () => ({
-    eq: async () => ({data:[{company_id:'id',is_active:true}]}),
-    in: async () => ({data:[{id:'id',slug:'other'}]})
+  c.sb.from = table => ({select: (_, opts) => ({
+    eq(){return this;}, in(){return this;},
+    order(key){assert.equal(key,'id');return this;},
+    range(){
+      assert.equal(opts.count,'exact');
+      return {count:1,data:[table==='user_roles' ? {id:'role',company_id:'id',is_active:true} : {id:'id',slug:'other'}]};
+    }
   })});
   c.document.createElement = () => ({});
   link.classList = {remove() {}};

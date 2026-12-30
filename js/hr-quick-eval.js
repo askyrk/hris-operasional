@@ -34,21 +34,15 @@
 
   // PostgREST membatasi banyaknya baris per respons, termasuk saat ekspor.
   async function readRows(s, table, columns, filter = q => q) {
-    const rows = [];
-    while (current(s)) {
-      const query = sb.from(table).select(columns, {count:'exact'}).eq('company_id', s.company);
-      if (table === linkTable) hrScopeQuery(query, 'location_ids');
+    const result = await hrPages(() => {
+      if (!current(s)) throw new Error('closed');
+      const query = hrSelect(table,columns).eq('company_id',s.company);
+      if (table === linkTable) hrScopeQuery(query,'location_ids');
       if (table === entryTable) hrScopeQuery(query);
-      const {data, count, error} = await filter(query).order('id').range(rows.length, rows.length + 499);
-      if (error || !current(s)) throw new Error('read');
-      rows.push(...data);
-      if (count != null && rows.length >= count) return rows;
-      if (!data.length) {
-        if (count == null) return rows;
-        throw new Error('incomplete');
-      }
-    }
-    throw new Error('closed');
+      return filter(query);
+    });
+    if (!current(s)) throw new Error('closed');
+    return result.data;
   }
   function employees(s) {
     return readRows(s, 'hris_employees', 'id,nama_lengkap,jabatan,location_id',

@@ -22,6 +22,11 @@ test('manual and CSV employee inserts leave PIN creation to PostgreSQL', async (
       return {select:()=>({data,single:async()=>({data:data[0]})})};
     }
   } : {insert:async()=>({}),upsert:async rows=>({count:rows.length})};
+  c.sb.rpc=async(name,args)=>{
+    assert.equal(name,'hr_import_employees');
+    batches.push(args.p_rows);
+    return {data:{ok:true,count:args.p_rows.length}};
+  };
   c.openAddEmpModal();
   assert.match(element('modal-body').innerHTML,/6 digit terakhir NIK KTP/);
   element('f-ktp').value='3200000000004567';
@@ -333,4 +338,167 @@ test('evaluation snapshots validate numbers, structure and text for summary, det
     assert.match(html,/&lt;tag&gt;/);
   }
   for(const html of [c.detail,c.printed]) assert.match(html,/35%/);
+});
+
+function accuracyPortal() {
+  const ui=portal(), {c}=ui;
+  c.activeFeatures.people_presensi=true;
+  c.activeFeatures.people_pengajuan=true;
+  c.HR_ACCESS.permissions.menus.push('presensi','evaluasi','pengajuan');
+  c.HR_ACCESS.permissions.actions.push('finalize_eval');
+  c.getTodayWIB=()=>'2027-02-01';
+  c.hrGetCompanyNationalHolidays=()=>[];
+  const source=readFileSync(new URL('../js/hr-eval.js',import.meta.url),'utf8');
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/,[
+    'window.testEval={evalCache,computeAttendanceByEmp,buildEvaluationRows};',
+    'renderEvalPage=()=>{};',
+    '})();'
+  ].join('\n')),c);
+  const period={id:'jan',nama_periode:'Januari',status:'open',start_date:'2027-01-01',
+    end_date:'2027-01-31',cut_off_date:'2027-01-31',target_location_ids:['loc']};
+  const emp={id:'reg',nama_lengkap:'Ria',company_id:'company',kategori:'OS',work_pattern:'5_HARI',
+    status_kerja:'NONAKTIF',tanggal_masuk:'2027-01-04',tanggal_keluar:'2027-01-06',location_id:'loc'};
+  c.hrCache.employees=[emp];
+  c.testEval.evalCache.periods=[period];
+  c.testEval.evalCache.selectedPeriodId=period.id;
+  return {...ui,period,emp,...c.testEval};
+}
+
+test('recap, matrix and evaluation share WIB sessions and inclusive employment bounds',()=>{
+  const {c,emp,element,period,evalCache,computeAttendanceByEmp,buildEvaluationRows}=accuracyPortal();
+  c.hrCache.employees.push({...emp,id:'shift',nama_lengkap:'Satpam',work_pattern:'SHIFT',target_shift_days:20},
+    {...emp,id:'past',tanggal_masuk:null,tanggal_keluar:'2026-12-31'},
+    {...emp,id:'future',status_kerja:'AKTIF',tanggal_masuk:'2027-02-01',tanggal_keluar:null});
+  const rows=['reg','shift'].flatMap(employee_id=>[
+    {employee_id,tanggal:'2027-01-03',jam_masuk:'2027-01-03T17:05Z',jam_pulang:'2027-01-03T20:05Z',status:'HADIR'},
+    {employee_id,tanggal:'2027-01-04',jam_masuk:'2027-01-04T06:00Z',jam_pulang:'2027-01-04T09:00Z',status:'HADIR'},
+    {employee_id,tanggal:'2027-01-05',status:'OFF'},
+    {employee_id,tanggal:'2027-01-07',status:'ALPA'}
+  ]);
+  evalCache.periodAttendance=c.hrCache.monthlyRaw=rows;
+  element('filter-month').value=c.hrCache.monthlyLoadedYm='2027-01';
+  c.renderMonthlyRecap();
+  assert.deepEqual(Array.from(c.hrCache.monthlySummary,r=>[r.hadir,r.alpa]),[[1,1],[2,0]]);
+  const matrix=c.buildMonthlyMatrixModel();
+  assert.deepEqual(Array.from(matrix.rows,r=>[r.cnt.H,r.cnt.A]),[[1,1],[2,0]]);
+  assert.deepEqual(Array.from(matrix.rows[0].days.slice(2,7),d=>d.sumCode),['','H','-','A','']);
+  const {byEmp}=computeAttendanceByEmp(period,true);
+  assert.equal(byEmp.reg.hadir,1);
+  assert.equal(byEmp.reg.alpa,1);
+  assert.equal(byEmp.reg.targetDays,2);
+  assert.equal(byEmp.shift.hadir,2);
+  assert.equal(byEmp.shift.alpa,0);
+  assert.deepEqual(Object.keys(byEmp),['reg','shift']);
+  assert.equal(buildEvaluationRows(period,{finalizing:true}).length,2);
+});
+
+test('WIB request and location history distinguishes similar names by employee ID and request ID',()=>{
+  const {c,emp}=accuracyPortal();
+  const midnight='2026-12-31T17:00:00Z';
+  assert.equal(c.hrAttendanceDate({jam_masuk:midnight}),'2027-01-01');
+  assert.equal(c.getDateWIB('2026-12-31T16:59:59Z'),'2026-12-31');
+  c.HR_ACCESS.permissions.actions.push('export_sensitive');
+  c.formatIndoDate=day=>day;
+  const req={id:'r',employee_id:emp.id,jenis:'IZIN',created_at:midnight,status:'PENDING'};
+  c.hrCache.requests=[req,{...req},{...req,id:'s',employee_id:'other',jenis:'CUTI'}];
+  const audit={created_at:midnight,action:'MOVE_LOCATION',target_label:'Ria',details:{employee_id:emp.id}};
+  const html=c.emp360RenderTrail(null,{data:[audit,{...audit,details:{employee_id:'other'},target_label:'Riana'},
+    {created_at:midnight,details:{request_id:'r',decision:'DISETUJUI'}},
+    {created_at:midnight,details:{request_id:'s',decision:'DITOLAK'}}]},emp);
+  assert.equal((html.match(/2027-01-01/g)||[]).length,3);
+  assert.match(html,/DISETUJUI/);
+  assert.doesNotMatch(html,/DITOLAK/);
+  assert.match(html,/MOVE LOCATION/);
+  assert.match(html,/IZIN/);
+  assert.doesNotMatch(html,/Riana|CUTI/);
+});
+
+test('PostgREST exact pagination follows a smaller server cap and rejects incomplete or duplicate pages',async()=>{
+  const {c}=portal();
+  const rows=Array.from({length:1201},(_,i)=>({id:String(i+1)}));
+  const starts=[];
+  c.sb.from=()=>({
+    select(columns,opts){assert.match(columns,/^id,/);assert.equal(opts.count,'exact');return this;},
+    order(col){assert.equal(col,'id');return this;},
+    range(start,end){starts.push(start); assert.equal(end-start,499);return {count:rows.length,data:rows.slice(start,start+300)};}
+  });
+  assert.equal((await c.hrPages(()=>c.hrSelect('os_eval_snapshots','employee_id'))).data.length,1201);
+  assert.deepEqual(starts,[0,300,600,900,1200]);
+  for (const next of [{count:2,data:[]},{count:1,data:[]},{count:null,data:[]},{count:2,data:[rows[0]]}]) {
+    await assert.rejects(c.hrPages(()=>({order(){return this;},range(i){return i?next:{count:2,data:[rows[0]]};}})),/tidak lengkap|berulang/);
+  }
+});
+
+test('late period response and stale confirmation cannot change the active period or finalize it',async()=>{
+  const {c,period,evalCache}=accuracyPortal();
+  const other={...period,id:'other'};
+  evalCache.periods.push(other);
+  const pending=[];
+  c.hrPages=async()=>({data:[]});
+  c.fetchAttendancePages=()=>new Promise(done=>pending.push(done));
+  const first=c._hrEvalSelectPeriod(period.id);
+  const second=c._hrEvalSelectPeriod(other.id);
+  pending[1]([{employee_id:'new'}]);
+  assert.equal(await second,true);
+  pending[0]([{employee_id:'old'}]);
+  assert.equal(await first,false);
+  assert.equal(evalCache.loadedPeriodId,other.id);
+  assert.equal(evalCache.periodAttendance[0].employee_id,'new');
+  const calls=[];
+  c.sb.rpc=async(name,args)=>{
+    if(name==='os_hr_ensure_default_criteria') return {data:{}};
+    calls.push([name,args]);
+    return {data:{ok:true,period_id:args.p_period_id,count:1}};
+  };
+  c.openModal=c.closeModal=()=>{};
+  c._hrEvalOpenFinalizeModal();
+  const third=c._hrEvalSelectPeriod(period.id);
+  await c._hrEvalConfirmFinalize();
+  assert.equal(calls.length,0);
+  pending[2]([]);
+  await third;
+  c._hrEvalOpenFinalizeModal();
+  await Promise.all([c._hrEvalConfirmFinalize(),c._hrEvalConfirmFinalize()]);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0],'hr_finalize_eval_period');
+  assert.equal(calls[0][1].p_period_id,period.id);
+  assert.equal(calls[0][1].p_snapshots[0].company_id,'company');
+  assert.equal(calls[0][1].p_snapshots[0].period_id,period.id);
+});
+
+test('dashboard limits historical population to employment dates and credits a regular day once',()=>{
+  const {c,emp,document}=accuracyPortal();
+  document.addEventListener=c.addEventListener=()=>{};
+  c.getTodayWIB=()=>'2027-01-07';
+  const source=readFileSync(new URL('../js/hr-dashboard.js',import.meta.url),'utf8');
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/,'window.metrics={dashState,computeDashboardMetrics};})();'),c);
+  const {dashState,computeDashboardMetrics}=c.metrics;
+  dashState.attendanceRows=['2027-01-03T17:05Z','2027-01-04T06:00Z'].map(jam_masuk=>({
+    employee_id:emp.id,location_id:emp.location_id,tanggal:jam_masuk.slice(0,10),jam_masuk,status:'HADIR'
+  }));
+  const m=computeDashboardMetrics();
+  assert.equal(m.totalActiveEmps,0);
+  assert.equal(m.trend30.find(d=>d.ymd==='2027-01-04').present,1);
+  assert.equal(m.trend30.find(d=>d.ymd==='2027-01-03').missing,0);
+  assert.equal(m.locAttendanceList[0].value,33.3);
+});
+
+test('employee detail ignores legacy Korlap and inactive leaders, bulk save sends one replacement',async()=>{
+  const {c,emp,evalCache,element}=accuracyPortal();
+  emp.korlap_id='legacy';
+  const leaders=['k1','k2','disabled','legacy'].map(id=>({...emp,id,nama_lengkap:id,is_korlap:true,
+    status_kerja:id==='disabled'?'NONAKTIF':'AKTIF',tanggal_keluar:null}));
+  c.hrCache.employees.push(...leaders);
+  evalCache.korlapMembers=leaders.slice(0,3).map(k=>({korlap_id:k.id,member_id:emp.id}));
+  assert.deepEqual(Array.from(c.hrEmployeeKorlaps(emp.id),k=>k.id),['k1','k2']);
+  c.empSelectedIds.add(emp.id);
+  element('bk-korlap-1').value='k2';
+  element('bk-korlap-2').value='k1';
+  const calls=[];
+  c.sb.rpc=async(name,args)=>{calls.push([name,args]);return {data:{ok:true,count:1}};};
+  c.clearEmpSelection=c.closeModal=c.loadHrData=c.hrLogAudit=()=>{};
+  await c.applyBulkKorlap(event);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0],'hr_replace_korlap_members');
+  assert.deepEqual(Array.from(calls[0][1].p_changes[0].korlap_ids),['k2','k1']);
 });

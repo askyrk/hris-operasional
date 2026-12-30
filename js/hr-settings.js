@@ -1378,14 +1378,6 @@
     };
   }
 
-  function safeSupabaseRows(promise) {
-    return Promise.resolve(promise).then(function(r) {
-      return (r && !r.error && Array.isArray(r.data)) ? r.data : [];
-    }).catch(function() {
-      return [];
-    });
-  }
-
   function buildR2PhotoMetadataMap(companyId, year, month) {
     var metaMap = new Map();
     if (!companyId || typeof sb === 'undefined' || !sb || typeof sb.from !== 'function') {
@@ -1394,35 +1386,23 @@
 
     var bounds = computeMetadataDateBounds(year, month);
 
-    var qLocs = sb.from('hris_locations').select('id, nama_lokasi, kota').eq('company_id', companyId);
-    var qEmps = sb.from('hris_employees').select('id, nama_lengkap, location_id').eq('company_id', companyId);
-
-    var qAtt = sb.from('hris_attendance')
-      .select('employee_id, location_id, tanggal, jam_masuk, jam_pulang, foto_masuk_url, foto_pulang_url')
-      .eq('company_id', companyId)
-      .or('foto_masuk_url.not.is.null,foto_pulang_url.not.is.null');
-    if (bounds) qAtt = qAtt.gte('tanggal', bounds.startDate).lte('tanggal', bounds.endDate);
-
-    var qReq = sb.from('hris_requests').select('*').eq('company_id', companyId);
-    if (bounds) qReq = qReq.gte('tanggal', bounds.startDate).lte('tanggal', bounds.endDate);
-
-    var qInc = sb.from('os_incidents').select('*').eq('company_id', companyId);
-    if (bounds) qInc = qInc.gte('incident_date', bounds.startDate).lte('incident_date', bounds.endDate);
-
-    var qEval = sb.from('os_evaluations').select('*').eq('company_id', companyId);
-    if (bounds) qEval = qEval.gte('created_at', bounds.startIso).lte('created_at', bounds.endIso);
-
-    var qFb = sb.from('os_public_feedback').select('*').eq('company_id', companyId);
-    if (bounds) qFb = qFb.gte('created_at', bounds.startIso).lte('created_at', bounds.endIso);
-
+    function metadata(table, fields, dateField, timestamps) {
+      return hrPages(() => {
+        let q = hrSelect(table,fields).eq('company_id',companyId);
+        if (table === 'hris_attendance') q = q.or('foto_masuk_url.not.is.null,foto_pulang_url.not.is.null');
+        if (dateField && bounds) q = q.gte(dateField,timestamps ? bounds.startIso : bounds.startDate)
+          .lte(dateField,timestamps ? bounds.endIso : bounds.endDate);
+        return q;
+      }).then(checkedRows);
+    }
     return Promise.all([
-      safeSupabaseRows(qLocs),
-      safeSupabaseRows(qEmps),
-      safeSupabaseRows(qAtt),
-      safeSupabaseRows(qReq),
-      safeSupabaseRows(qInc),
-      safeSupabaseRows(qEval),
-      safeSupabaseRows(qFb)
+      metadata('hris_locations','id,nama_lokasi,kota'),
+      metadata('hris_employees','id,nama_lengkap,location_id'),
+      metadata('hris_attendance','employee_id,location_id,tanggal,jam_masuk,jam_pulang,foto_masuk_url,foto_pulang_url','tanggal'),
+      metadata('hris_requests','employee_id,tanggal,created_at,jenis,foto_bukti_url','tanggal'),
+      metadata('os_incidents','employee_id,location_id,incident_date,created_at,category,photo_url','incident_date'),
+      metadata('os_evaluations','employee_id,evaluator_type,submitted_at,created_at,photo_url','created_at',true),
+      metadata('os_public_feedback','location_id,created_at,photo_url,service_area,rating,employee_name_hint','created_at',true)
     ]).then(function(results) {
       var locs = results[0];
       var emps = results[1];
@@ -1498,7 +1478,7 @@
           location_id: locId,
           location_name: locMap[locId] || 'Tanpa_Lokasi',
           employee_name: emp.nama || 'Karyawan',
-          date_str: row.tanggal || row.tanggal_mulai || formatDateSafeWIB(row.created_at),
+          date_str: row.tanggal || formatDateSafeWIB(row.created_at),
           label: formatRequestJenisLabel(row.jenis),
           category_label: 'Pengajuan'
         });
@@ -2456,7 +2436,7 @@
           '<input id="audit-search-input" value="' + escapeHtml(setState.auditSearch) + '" oninput="window._hrSettingsSetAuditFilter(\'search\', this.value)" placeholder="Cari admin, aksi, atau target..." class="flex-1 min-w-[180px] px-3.5 py-2 text-xs sm:text-sm rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#1D5BD6]" />' +
         '</div>' +
         '<div class="flex items-center gap-2">' +
-          '<span class="text-[11px] font-semibold text-slate-500 tabular-nums">Read-only • 100 terbaru</span>' +
+          '<span class="text-[11px] font-semibold text-slate-500 tabular-nums">Riwayat lengkap</span>' +
           '<button type="button" onclick="window._hrSettingsLoadAudit(true)" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">↻ Muat Ulang</button>' +
         '</div>' +
       '</div>' +
@@ -2484,13 +2464,13 @@
   window._hrSettingsLoadAudit = function(showLoading) {
     if (!activeCompany) return Promise.resolve();
     if (showLoading) { setState.auditLoading = true; renderSettingsPage(); }
-    return sb.from('hris_audit_logs')
-      .select('*')
-      .eq('company_id', activeCompany.id)
-      .order('created_at', { ascending: false })
-      .limit(100)
+    const cid = activeCompany.id;
+    return hrPages(() => hrSelect('hris_audit_logs','created_at,actor_name,actor_email,module,action,target_label,details')
+      .eq('company_id', cid).order('created_at', { ascending: false }))
+      .catch(function() { showToast('Riwayat audit tidak lengkap. Muat ulang.', true); return {data:[]}; })
       .then(function(res) {
         setState.auditLoading = false;
+        if (activeCompany?.id !== cid) return;
         setState.auditLogs = (res && res.data) ? res.data : [];
         if (setState.activeTab === 'audit') renderSettingsPage();
       });
