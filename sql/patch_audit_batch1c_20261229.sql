@@ -34,6 +34,10 @@ ALTER TABLE public.hris_employees
   ALTER COLUMN pin DROP NOT NULL, ALTER COLUMN pin_code DROP NOT NULL,
   ALTER COLUMN pin DROP DEFAULT, ALTER COLUMN pin_code DROP DEFAULT;
 
+-- Normalisasi hash kosong sebelum mendahulukan PIN lama atas PIN awal.
+UPDATE public.hris_employees SET pin_hash=NULL
+WHERE pin_hash IS NOT NULL AND pin_hash !~ '[^[:space:]]';
+
 -- Jangan pilih satu dari dua PIN berbeda secara diam-diam.
 DO $$
 BEGIN
@@ -49,6 +53,32 @@ UPDATE public.hris_employees SET
     WHEN pin ~ '[^[:space:]]' THEN public.hris_pin_crypt(trim(pin)) END),
   pin=NULL, pin_code=NULL
 WHERE pin IS NOT NULL OR pin_code IS NOT NULL;
+
+-- Jalankan setelah PIN lama diamankan. Perubahan NIK tidak mengganti hash yang ada.
+CREATE OR REPLACE FUNCTION public.hris_set_initial_employee_pin() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_digits text := regexp_replace(coalesce(NEW.nik_ktp, ''), '\D', '', 'g');
+BEGIN
+  NEW.pin := NULL;
+  NEW.pin_code := NULL;
+  IF length(v_digits) >= 6 THEN
+    NEW.pin_hash := public.hris_pin_crypt(right(v_digits, 6));
+    NEW.pin_must_change := true;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.hris_set_initial_employee_pin() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS hris_initial_employee_pin ON public.hris_employees;
+CREATE TRIGGER hris_initial_employee_pin BEFORE INSERT OR UPDATE ON public.hris_employees
+  FOR EACH ROW WHEN (NEW.pin_hash IS NULL)
+  EXECUTE FUNCTION public.hris_set_initial_employee_pin();
+
+-- Gunakan trigger yang sama untuk karyawan tanpa PIN sebelum atau sesudah Batch 1C.
+UPDATE public.hris_employees SET pin_must_change=true
+WHERE pin_hash IS NULL AND pin IS NULL AND pin_code IS NULL
+  AND length(regexp_replace(coalesce(nik_ktp, ''), '\D', '', 'g')) >= 6;
 
 DO $$
 BEGIN
@@ -360,6 +390,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'message', 'PIN lama salah.');
   END IF;
 
+  IF v_emp.pin_must_change AND trim(p_new_pin) =
+      substring(regexp_replace(coalesce(v_emp.nik_ktp, ''), '\D', '', 'g') FROM '[0-9]{6}$') THEN
+    RETURN jsonb_build_object('ok',false,'message','PIN pribadi tidak boleh sama dengan 6 digit terakhir NIK KTP.');
+  END IF;
   IF public.hris_pin_crypt(trim(p_new_pin),v_emp.pin_hash)=v_emp.pin_hash THEN
     RETURN jsonb_build_object('ok',false,'message','Pilih PIN baru yang berbeda.');
   END IF;

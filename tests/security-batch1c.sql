@@ -5,6 +5,9 @@ GRANT SELECT, INSERT, UPDATE ON hris_employees TO authenticated;
 INSERT INTO hris_employees(id,company_id,location_id,nik_karyawan,nama_lengkap,pin,pin_code,status_kerja)
 VALUES(md5('field')::uuid,md5('c')::uuid,md5('X')::uuid,'FIELD','Field',' 065432 ','','AKTIF'),
       (md5('off')::uuid,md5('c')::uuid,md5('Y')::uuid,'OFF','Off','','923456','NONAKTIF');
+UPDATE hris_employees SET nik_ktp='3200000000876543' WHERE nik_karyawan='FIELD';
+INSERT INTO hris_employees(id,company_id,location_id,nik_karyawan,nama_lengkap,nik_ktp,pin,pin_code,status_kerja)
+VALUES(md5('prior')::uuid,md5('c')::uuid,md5('X')::uuid,'PRIOR','Prior','3200000000000123',' ',NULL,'AKTIF');
 INSERT INTO companies(id,slug,status,features) VALUES(md5('other')::uuid,'other','ACTIVE','{"people_presensi":true}');
 INSERT INTO auth.users(id,email) VALUES(md5('staff')::uuid,'staff@demo.test');
 \ir ../sql/patch_audit_batch1c_20261229.sql
@@ -15,6 +18,11 @@ BEGIN
   ASSERT NOT EXISTS (SELECT FROM hris_employees WHERE pin IS NOT NULL OR pin_code IS NOT NULL);
   ASSERT NOT EXISTS (SELECT FROM hris_employees e JOIN before_retry b USING (id)
     WHERE e.pin_hash IS DISTINCT FROM b.pin_hash OR e.pin_hash IS NULL OR e.pin_hash NOT LIKE '$2%');
+  ASSERT (SELECT pin_must_change AND hris_pin_crypt('000123',pin_hash)=pin_hash
+          FROM hris_employees WHERE nik_karyawan='PRIOR');
+  ASSERT (SELECT NOT pin_must_change AND hris_pin_crypt('065432',pin_hash)=pin_hash
+          FROM hris_employees WHERE nik_karyawan='FIELD');
+  ASSERT NOT has_function_privilege('authenticated','hris_set_initial_employee_pin()','EXECUTE');
   ASSERT has_column_privilege('authenticated','hris_employees','nama_lengkap','SELECT');
   ASSERT has_column_privilege('authenticated','hris_employees','location_id','UPDATE');
   ASSERT NOT has_column_privilege('authenticated','hris_employees','pin_hash','SELECT');
@@ -100,6 +108,7 @@ BEGIN
   ASSERT hris_emp_submit_request('FIELD',temp_pin,'IZIN','2026-12-25',p_company_slug=>'demo')->>'ok'='false';
   ASSERT hr_photo_context('demo','pengajuan',jsonb_build_object('nik','FIELD','session_token',tok)) IS NULL;
   ASSERT hris_emp_change_pin('FIELD',tok,temp_pin,'demo')->>'ok'='false';
+  ASSERT hris_emp_change_pin('FIELD',tok,'876543','demo')->>'ok'='false';
   ASSERT hris_emp_change_pin('FIELD',tok,'456789','demo')->>'ok'='true';
   ASSERT hris_emp_resume(tok,'demo')->>'ok'='false';
   ASSERT hris_emp_login('FIELD','456789','demo')->>'pin_must_change'='false';
@@ -118,4 +127,44 @@ END $$;
 RESET ROLE;
 DO $$ BEGIN
   ASSERT (SELECT count(*)=1 FROM hris_audit_logs WHERE details->>'target_email'='staff@demo.test');
+END $$;
+
+-- Simulasikan satu impor dari klien HR tanpa izin untuk menulis kolom PIN.
+SET ROLE authenticated;
+INSERT INTO hris_employees(id,company_id,location_id,nik_karyawan,nama_lengkap,nik_ktp,status_kerja)
+  SELECT md5(n)::uuid,md5('c')::uuid,md5('X')::uuid,n,n,ktp,'AKTIF'
+  FROM (VALUES ('NEW','3200000000004567'),('EMPTY',NULL),('SHORT','12-345')) AS staff(n,ktp);
+RESET ROLE;
+DO $$
+DECLARE d jsonb; tok text; saved_hash text;
+BEGIN
+  ASSERT (SELECT pin_hash IS NOT NULL AND pin_hash LIKE '$2%' AND hris_pin_crypt('004567',pin_hash)=pin_hash
+            AND pin_must_change AND pin IS NULL AND pin_code IS NULL
+          FROM hris_employees WHERE nik_karyawan='NEW');
+  ASSERT (SELECT count(*)=2 FROM hris_employees WHERE nik_karyawan IN ('EMPTY','SHORT')
+          AND pin_hash IS NULL AND pin IS NULL AND pin_code IS NULL);
+  ASSERT hris_emp_login('EMPTY','000000','demo')->>'ok'='false';
+  ASSERT hris_emp_login('SHORT','12345','demo')->>'ok'='false';
+
+  d:=hris_emp_login('3200000000004567','004567','demo');
+  tok:=d->>'session_token';
+  ASSERT d->>'ok'='true' AND d->>'pin_must_change'='true' AND tok IS NOT NULL;
+  ASSERT hris_emp_submit_request('NEW',tok,'IZIN','2026-12-29',p_company_slug=>'demo')->>'ok'='false';
+  ASSERT hris_emp_change_pin('NEW',tok,'004567','demo')->>'ok'='false';
+  ASSERT hris_emp_resume(tok,'demo')->>'pin_must_change'='true';
+  ASSERT hris_emp_change_pin('NEW',tok,'529816','demo')->>'ok'='true';
+  ASSERT hris_emp_resume(tok,'demo')->>'ok'='false';
+  ASSERT hris_emp_login('NEW','004567','demo')->>'ok'='false';
+  SELECT pin_hash INTO saved_hash FROM hris_employees WHERE nik_karyawan='NEW';
+  UPDATE hris_employees SET nik_ktp='3200000000998765' WHERE nik_karyawan='NEW';
+  ASSERT (SELECT pin_hash=saved_hash AND NOT pin_must_change FROM hris_employees WHERE nik_karyawan='NEW');
+  ASSERT hris_emp_login('NEW','529816','demo')->>'pin_must_change'='false';
+
+  UPDATE hris_employees SET nik_ktp='00.34-56' WHERE nik_karyawan='SHORT';
+  ASSERT hris_emp_login('SHORT','003456','demo')->>'pin_must_change'='true';
+  PERFORM set_config('test.actor','owner',true);
+  d:=hris_hr_reset_employee_pin(md5('c')::uuid,md5('EMPTY')::uuid);
+  ASSERT d->>'temporary_pin' ~ '^[0-9]{6}$';
+  ASSERT hris_emp_login('EMPTY',d->>'temporary_pin','demo')->>'pin_must_change'='true';
+  ASSERT NOT EXISTS (SELECT FROM hris_employees WHERE pin IS NOT NULL OR pin_code IS NOT NULL);
 END $$;
