@@ -149,14 +149,6 @@
     return Object.keys(set).sort();
   };
 
-  function countCalendarDays(startYmd, endYmd) {
-    if (!startYmd || !endYmd || endYmd < startYmd) return 0;
-    var s = startYmd.split('-'), e = endYmd.split('-');
-    var d1 = Date.UTC(parseInt(s[0], 10), parseInt(s[1], 10) - 1, parseInt(s[2], 10));
-    var d2 = Date.UTC(parseInt(e[0], 10), parseInt(e[1], 10) - 1, parseInt(e[2], 10));
-    return Math.max(0, Math.round((d2 - d1) / 86400000) + 1);
-  }
-
   function countWorkDays(startYmd, endYmd, pattern, holidaysArr) {
     if (!startYmd || !endYmd || endYmd < startYmd) return 0;
     var holMap = {};
@@ -174,21 +166,8 @@
     return count;
   }
 
-  function countWorkDaysMonSat(startYmd, endYmd) {
-    return Math.max(1, countWorkDays(startYmd, endYmd, '6_HARI', []));
-  }
-
   function getSelectedPeriod() {
     return evalCache.periods.find(function(p) { return p.id === evalCache.selectedPeriodId; }) || null;
-  }
-
-  function isPeriodScoped(period) {
-    return !!(period && Array.isArray(period.target_location_ids) && period.target_location_ids.length > 0);
-  }
-
-  function periodIncludesLocation(period, locationId) {
-    if (!isPeriodScoped(period)) return true;
-    return !!locationId && period.target_location_ids.indexOf(locationId) !== -1;
   }
 
   function getPeriodLocations(period) {
@@ -352,15 +331,6 @@
       return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200/70 dark:border-rose-500/20">' + escapeHtml(lbl) + '</span>';
     }
     return '<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">Menunggu Data</span>';
-  }
-
-  function recommendationPrintCls(rec, isPartialOpen) {
-    if (isPartialOpen || rec === 'DATA_BELUM_LENGKAP') return 'b-neutral';
-    if (rec === 'SANGAT_BAIK') return 'b-ok';
-    if (rec === 'BAIK' || rec === 'PERTAHANKAN') return 'b-info';
-    if (rec === 'PEMBINAAN' || rec === 'PEMBINAAN_SP') return 'b-warn';
-    if (rec === 'EVALUASI_KONTRAK') return 'b-bad';
-    return 'b-neutral';
   }
 
   function followUpActionLabel(rec, isPartialOpen, finalScore) {
@@ -605,12 +575,16 @@
     return result;
   }
 
-  function computeIncidentSummary(empId, period) {
-    var list = evalCache.incidents.filter(function(inc) {
-      if (inc.employee_id !== empId) return false;
-      if (!period) return true;
-      return inc.incident_date >= period.start_date && inc.incident_date <= period.end_date;
-    });
+  function groupByEmployee(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!groups.has(row.employee_id)) groups.set(row.employee_id, []);
+      groups.get(row.employee_id).push(row);
+    }
+    return groups;
+  }
+
+  function computeIncidentSummary(list) {
     var sum = { total: list.length, komplain: 0, teguran: 0, sp: 0, apresiasi: 0, lainnya: 0 };
     list.forEach(function(inc) {
       if (inc.category === 'KOMPLAIN_KLIEN') sum.komplain++;
@@ -622,17 +596,12 @@
     return sum;
   }
 
-  function computeTrendForEmp(empId, currentPeriodId) {
-    var periodDateMap = {};
-    evalCache.periods.forEach(function(p) { periodDateMap[p.id] = p.end_date || p.start_date || ''; });
-
-    var snaps = evalCache.snapshots
-      .filter(function(s) { return s.employee_id === empId && hrValidAvg(s.final_score) !== null; })
-      .sort(function(a, b) {
-        var da = periodDateMap[a.period_id] || a.finalized_at || '';
-        var db = periodDateMap[b.period_id] || b.finalized_at || '';
-        return da < db ? -1 : (da > db ? 1 : 0);
-      });
+  function computeTrendForEmp(snaps, periodDateMap, currentPeriodId) {
+    snaps.sort(function(a, b) {
+      var da = periodDateMap[a.period_id] || a.finalized_at || '';
+      var db = periodDateMap[b.period_id] || b.finalized_at || '';
+      return da < db ? -1 : (da > db ? 1 : 0);
+    });
 
     var last3 = snaps.slice(-3);
     if (last3.length < 2) {
@@ -771,7 +740,12 @@
     if (!period) return [];
     var isFinal = period.status === 'finalized';
     var finalizing = !!(opts && opts.finalizing);
-    var attData = computeAttendanceByEmp(period, finalizing);
+    // Satu indeks per render, tanpa memindai seluruh riwayat untuk setiap karyawan.
+    const periodDates = Object.fromEntries(evalCache.periods.map(p => [p.id, p.end_date || p.start_date || '']));
+    const histories = groupByEmployee(evalCache.snapshots.filter(s => hrValidAvg(s.final_score) !== null));
+    const incidents = groupByEmployee(evalCache.incidents.filter(inc =>
+      inc.incident_date >= period.start_date && inc.incident_date <= period.end_date));
+    var attData = isFinal ? null : computeAttendanceByEmp(period, finalizing);
     var compMap = computeKorlapComplianceMap(period, finalizing);
     var snapMap = {};
     evalCache.snapshots.forEach(function(s) {
@@ -798,15 +772,16 @@
 
     if (isFinal) {
       // Periode terkunci hanya menampilkan personel yang benar-benar difinalisasi.
-      emps = Object.keys(snapMap).map(getEmpById).filter(Boolean);
+      const employees = new Map(hrCache.employees.map(e => [e.id, e]));
+      emps = Object.keys(snapMap).map(id => employees.get(id)).filter(Boolean);
     }
 
     return emps.map(function(emp) {
       var raw = evalByEmp[emp.id] || { korlap: [], pejabat: null, memberFb: [], hrdLegacy: null };
       var snap = snapMap[emp.id] || null;
       var adjRec = adjMap[emp.id] || null;
-      var incSum = computeIncidentSummary(emp.id, period);
-      var trend = computeTrendForEmp(emp.id, period.id);
+      var incSum = computeIncidentSummary(incidents.get(emp.id) || []);
+      var trend = computeTrendForEmp(histories.get(emp.id) || [], periodDates, period.id);
 
       if (isFinal && snap) {
         const metadata = evalMetadata(snap);
@@ -919,12 +894,16 @@
 
   // ===== LOAD DATA DARI SUPABASE =====
   var evalVersion = 0, detailVersion = 0;
+  let loadingEval = null;
   let finalizePreview = null, detailReady = false;
 
   function loadEvalData(silent) {
     if (!activeCompany || !window.hrCanAccess('eval')) return Promise.resolve();
     var cid = activeCompany.id;
     const version = ++evalVersion;
+    const request = { cid, access: window.HR_ACCESS };
+    loadingEval = request;
+    const current = () => version === evalVersion && activeCompany?.id === cid && request.access === window.HR_ACCESS;
     detailVersion++;
     detailReady = false;
     finalizePreview = null;
@@ -940,7 +919,7 @@
       hrPages(() => hrSelect('os_eval_criteria', 'id,target_role,code,label,description,sort_order,is_active,created_at').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true })),
       hrPages(() => hrEvalList('os_public_feedback', 'id,company_id,location_id,service_area,rating,employee_name_hint,comment,status,linked_incident_id,created_at,photo_url,hris_locations(nama_lokasi,kode_lokasi,kota)' + (window.hrCanAction('export_sensitive') ? ',reporter_name,reporter_contact' : ''), cid).order('created_at', { ascending: false }))
     ]).then(function(res) {
-      if (version !== evalVersion || activeCompany?.id !== cid) return false;
+      if (!current()) return false;
       res.forEach(checkedRows);
       evalCache.periods = res[0].data;
       if (hrCache.monthlyLoadedYm && window.hrCanAccess('pres')) renderMonthlyRecap();
@@ -964,7 +943,7 @@
           if (result.error) throw result.error;
           return hrPages(() => hrSelect('os_eval_criteria', 'id,target_role,code,label,description,sort_order,is_active,created_at').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true }));
         }).then(function(cRes) {
-          if (version === evalVersion && activeCompany?.id === cid) evalCache.criteria = checkedRows(cRes);
+          if (current()) evalCache.criteria = checkedRows(cRes);
         });
       }
 
@@ -977,12 +956,14 @@
       if (typeof renderEmployees === 'function') renderEmployees();
 
       return ensureP.then(function() {
-        if (version !== evalVersion || activeCompany?.id !== cid) return false;
+        if (!current()) return false;
         return loadSelectedPeriodDetails(silent);
       });
     }).catch(function() {
-      if (version === evalVersion) showToast('Gagal memuat data evaluasi.', true);
+      if (current()) showToast('Gagal memuat data evaluasi.', true);
       return false;
+    }).finally(function() {
+      if (loadingEval === request) loadingEval = null;
     });
   }
 
@@ -1000,30 +981,33 @@
       evalCache.periodAttendance = [];
       evalCache.loadedPeriodId = '';
       evalCache.loadedCompanyId = activeCompany.id;
+      evalCache.loadedAccess = window.HR_ACCESS;
       renderEvalPage();
       return Promise.resolve();
     }
 
-    var cid = activeCompany.id;
+    const cid = activeCompany.id, access = window.HR_ACCESS;
+    const current = () => version === detailVersion && activeCompany?.id === cid &&
+      access === window.HR_ACCESS && evalCache.selectedPeriodId === period.id;
     return Promise.all([
       hrPages(() => hrEvalList('os_evaluations', 'id,period_id,employee_id,evaluator_type,evaluator_employee_id,evaluator_name,scores,avg_score,notes,submitted_at,is_late,criteria_snapshot,photo_url', cid).eq('period_id', period.id)),
       hrPages(() => hrEvalList('os_eval_tokens', 'id,period_id,location_id,token,pejabat_name,pejabat_jabatan,expires_at,used_at,revoked_at,created_at' + (window.hrCanAction('export_sensitive') ? ',pejabat_wa' : ''), cid).eq('period_id', period.id).order('created_at', { ascending: false })),
-      fetchAttendancePages('employee_id, tanggal, jam_masuk, jam_pulang, status',
+      period.status === 'finalized' ? [] : fetchAttendancePages('employee_id, tanggal, jam_masuk, jam_pulang, status',
         q => q.eq('company_id', cid).gte('tanggal', addDaysStr(period.start_date,-1)).lte('tanggal', addDaysStr(period.end_date,1))),
       hrPages(() => hrEvalList('os_eval_adjustments', 'id,period_id,employee_id,adjustment_score,notes', cid).eq('period_id', period.id))
     ]).then(function(res) {
-      if (version !== detailVersion || activeCompany?.id !== cid || evalCache.selectedPeriodId !== period.id) return false;
+      if (!current()) return false;
       const [evaluations, tokens, adjustments] = [res[0], res[1], res[3]].map(checkedRows);
       Object.assign(evalCache, {
         evaluations, tokens, adjustments, periodAttendance: res[2],
-        loadedCompanyId: cid, loadedPeriodId: period.id
+        loadedCompanyId: cid, loadedPeriodId: period.id, loadedAccess: window.HR_ACCESS
       });
       detailReady = true;
       renderEvalPage();
       if (!silent) showToast('Data evaluasi diperbarui');
       return true;
     }).catch(function() {
-      if (version !== detailVersion || activeCompany?.id !== cid || evalCache.selectedPeriodId !== period.id) return false;
+      if (!current()) return false;
       evalCache.selectedPeriodId = evalCache.loadedPeriodId || '';
       const select = document.getElementById('eval-period-select');
       if (select) select.value = evalCache.selectedPeriodId;
@@ -1860,7 +1844,7 @@
   }
 
   window._hrEvalResetFilters = function() {
-    evalCache.filter = { q: '', loc: '', role: 'ALL', cond: 'ALL' };
+    evalCache.filters = { q: '', loc: '', role: 'ALL', cond: 'ALL' };
     renderEvalPage();
   };
 
@@ -2874,7 +2858,7 @@
     }
     var period = getSelectedPeriod();
     if (!period || period.status !== 'open') return;
-    if (!detailReady || evalCache.loadedCompanyId !== activeCompany.id || evalCache.loadedPeriodId !== period.id) {
+    if (!detailReady || evalCache.loadedAccess !== window.HR_ACCESS || evalCache.loadedCompanyId !== activeCompany.id || evalCache.loadedPeriodId !== period.id) {
       return showToast('Tunggu sampai data periode selesai dimuat.',true);
     }
     var rows = buildEvaluationRows(period, { finalizing: true });
@@ -3872,6 +3856,8 @@
   window._hrEvalRefresh = function() { loadEvalData(false); };
   window._hrEvalSelectPeriod = function(pid) {
     if (!evalCache.periods.some(p => p.id === pid)) return;
+    if (detailReady && evalCache.loadedCompanyId === activeCompany?.id && evalCache.loadedAccess === window.HR_ACCESS &&
+        evalCache.selectedPeriodId === pid && evalCache.loadedPeriodId === pid) return Promise.resolve(true);
     evalVersion++;
     evalCache.selectedPeriodId = pid;
     return loadSelectedPeriodDetails(true);
@@ -3979,8 +3965,9 @@
   };
 
   window.hrEvalOnPageOpen = function() {
-    if (!activeCompany) return;
-    if (evalCache.loadedCompanyId !== activeCompany.id) loadEvalData(true);
-    else renderEvalPage();
+    if (!activeCompany || !window.hrCanAccess('eval')) return;
+    if (loadingEval?.cid === activeCompany.id && loadingEval.access === window.HR_ACCESS) return;
+    if (evalCache.loadedCompanyId !== activeCompany.id || evalCache.loadedAccess !== window.HR_ACCESS) return loadEvalData(true);
+    renderEvalPage();
   };
 })();

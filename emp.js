@@ -165,13 +165,17 @@ function forgetEmpSession() {
   document.getElementById('view-login').classList.remove('hidden');
 }
 
+function isEmpSessionToken(value) {
+  return typeof value === 'string' && /^es1_[0-9a-f]{64}$/.test(value);
+}
+
 function checkExistingEmpSession() {
   var token;
   try {
     token = localStorage.getItem(getEmpStorageKey());
-    if (token && !/^es1_[0-9a-f]{64}$/.test(token)) localStorage.removeItem(getEmpStorageKey());
+    if (token && !isEmpSessionToken(token)) localStorage.removeItem(getEmpStorageKey());
   } catch (_) {}
-  if (/^es1_[0-9a-f]{64}$/.test(token)) return callEmpLogin('', token, true);
+  if (isEmpSessionToken(token)) return callEmpLogin('', token, true);
   clearSavedSessionFlash();
   return Promise.resolve();
 }
@@ -304,7 +308,7 @@ function callEmpLogin(nik, credential, silent) {
       }
       return;
     }
-    if (!d || !d.ok || !/^es1_[0-9a-f]{64}$/.test(d.session_token)) {
+    if (!d || !d.ok || !isEmpSessionToken(d.session_token)) {
       if (silent) {
         forgetEmpSession();
         showLoginErr((d && d.message) ? d.message : 'Sesi berakhir. Silakan masuk kembali dengan NIK dan PIN Anda.');
@@ -395,7 +399,7 @@ var korlapEvalScriptPromise = null;
 function requestKorlapEvalScript(retry) {
   return new Promise(function(resolve, reject) {
     var script = document.createElement('script');
-    script.src = '/js/emp-eval.js?v=20261230-2b' + (retry ? '&retry=1' : '');
+    script.src = '/js/emp-eval.js?v=20261231-3' + (retry ? '&retry=1' : '');
     script.async = true;
     function failed() {
       script.remove();

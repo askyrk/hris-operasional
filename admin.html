@@ -766,12 +766,12 @@
               <div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-wrap items-center gap-2.5">
                 <input type="month" id="filter-month" onchange="loadMonthlyRecap()" class="h-10 px-3 text-sm font-mono tabular-nums rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]" />
                 <select id="filter-recap-loc" onchange="renderMonthlyRecap()" class="h-10 px-3 text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 focus:outline-none focus:border-[#0F2942]"><option value="">Semua Lokasi</option></select>
-                <button onclick="loadMonthlyRecap()" class="h-10 px-4 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Muat Rekap</button>
+                <button id="recap-refresh" type="button" onclick="loadMonthlyRecap(true)" class="disabled:opacity-50 disabled:cursor-not-allowed h-10 px-4 rounded-xl text-sm font-bold bg-[#0F2942] hover:bg-[#163A5F] dark:bg-[#1E3A5F] dark:hover:bg-[#274B7A] text-white transition-colors">Muat Rekap</button>
               </div>
               <div class="hr-table-scroll">
                 <table class="hr-table-sticky w-full text-left border-collapse text-sm">
                   <thead class="sticky top-0 z-10"><tr class="bg-[#F7F9FC] dark:bg-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300"><th class="py-3.5 px-4">NIK KTP</th><th class="py-3.5 px-4">Nama Karyawan</th><th class="py-3.5 px-4">Lokasi Utama</th><th class="py-3.5 px-4 text-right">Hadir</th><th class="py-3.5 px-4 text-right">Dinas Luar</th><th class="py-3.5 px-4 text-right">Izin</th><th class="py-3.5 px-4 text-right">Cuti</th><th class="py-3.5 px-4 text-right">Sakit</th><th class="py-3.5 px-4 text-right">Alpa</th><th class="py-3.5 px-4 text-right">Lupa Pulang</th><th class="py-3.5 px-4 text-right">Total Masuk</th></tr></thead>
-                  <tbody id="recap-body" class="divide-y divide-slate-100 dark:divide-slate-800"><tr><td colspan="11" class="py-6 px-4 text-slate-500">Pilih bulan untuk melihat rekap.</td></tr></tbody>
+                  <tbody id="recap-body" aria-live="polite" class="divide-y divide-slate-100 dark:divide-slate-800"><tr><td colspan="11" class="py-6 px-4 text-slate-500">Pilih bulan untuk melihat rekap.</td></tr></tbody>
                 </table>
               </div>
             </div>
@@ -1099,15 +1099,15 @@
     </div>
   </div>
 
-  <script src="/js/admin-sso.js?v=20261229-1c"></script>
-  <script src="/config.js?v=20261230-2b"></script>
-  <script src="/js/storage-helper.js?v=20261230-2b"></script>
-  <script src="/js/hr-ui.js?v=20261213-ui"></script>
-  <script src="/hr.js?v=20261230-2b"></script>
-  <script src="/js/hr-dashboard.js?v=20261230-2b"></script>
-  <script src="/js/hr-settings.js?v=20261230-2b"></script>
-  <script src="/js/quick-eval-indicators.js?v=20261218-2"></script>
-  <script src="/js/hr-quick-eval.js?v=20261230-2b"></script>
-  <script src="/js/hr-eval.js?v=20261230-2b"></script>
+  <script src="/js/admin-sso.js?v=20261231-3"></script>
+  <script src="/config.js?v=20261231-3"></script>
+  <script src="/js/storage-helper.js?v=20261231-3"></script>
+  <script src="/js/hr-ui.js?v=20261231-3"></script>
+  <script src="/hr.js?v=20261231-3"></script>
+  <script src="/js/hr-dashboard.js?v=20261231-3"></script>
+  <script src="/js/hr-settings.js?v=20261231-3"></script>
+  <script src="/js/quick-eval-indicators.js?v=20261231-3"></script>
+  <script src="/js/hr-quick-eval.js?v=20261231-3"></script>
+  <script src="/js/hr-eval.js?v=20261231-3"></script>
 </body>
 </html>

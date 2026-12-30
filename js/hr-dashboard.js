@@ -83,21 +83,9 @@
     return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
   }
 
-  function formatWeekdayShortDate(ymd) {
-    if (!ymd) return '-';
-    var d = new Date(ymd + 'T00:00:00');
-    if (isNaN(d.getTime())) return ymd;
-    return d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
-  }
-
   function formatPct(num) {
     if (!isFinite(num)) return '0%';
     return num.toFixed(1).replace('.', ',') + '%';
-  }
-
-  function periodIncludesLocation(period, locId) {
-    if (!period || !Array.isArray(period.target_location_ids) || period.target_location_ids.length === 0) return true;
-    return !!(locId && period.target_location_ids.indexOf(locId) !== -1);
   }
 
   // ===========================================================================
@@ -353,6 +341,7 @@
     var monthStart = today.slice(0, 7) + '-01';
     // Satu penyebut per lokasi, dijumlahkan dari kalender masing-masing karyawan.
     const sessions = hrAttendanceIndex(dashState.attendanceRows);
+    const holidaysFor = hrMonthCalendars(today.slice(0,7), today);
     const locTargetDays = {};
     const locPresentDays = {};
     var locEmpCount = {};
@@ -366,7 +355,7 @@
       locEmpCount[loc] = (locEmpCount[loc] || 0) + 1;
       if (!locNameMap[loc] && e.hris_locations) locNameMap[loc] = e.hris_locations.nama_lokasi;
       const m = hrAttendanceSummary(e,sessions.get(e.id),monthStart,today,
-        hrMonthHolidays(today.slice(0,7),today,loc),today).totals;
+        holidaysFor(loc),today).totals;
       const shift = m.workPattern === 'SHIFT';
       const target = shift ? hrShiftTarget(e,monthStart,today) : m.scheduled;
       if (!target) return;

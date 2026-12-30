@@ -75,9 +75,7 @@
 
   function getDefaultWibYearMonth() {
     try {
-      var d = (typeof getTodayWIB === 'function')
-        ? getTodayWIB()
-        : new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      var d = getTodayWIB();
       return { year: d.slice(0, 4), month: d.slice(5, 7) };
     } catch (e) {
       var now = new Date();
@@ -1311,9 +1309,7 @@
   function formatTimeCompactWIB(iso) {
     if (!iso) return '';
     try {
-      var hhmm = (typeof getHHMMWIB === 'function')
-        ? getHHMMWIB(iso)
-        : new Date(new Date(iso).getTime() + 7 * 3600 * 1000).toISOString().slice(11, 16);
+      var hhmm = getHHMMWIB(iso);
       return String(hhmm || '').replace(/:/g, '');
     } catch (e) {
       return '';
@@ -1325,9 +1321,7 @@
     var s = String(isoOrYmd).trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
     try {
-      return (typeof getDateWIB === 'function')
-        ? getDateWIB(s)
-        : new Date(new Date(s).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      return getDateWIB(s);
     } catch (e) {
       return s.slice(0, 10);
     }

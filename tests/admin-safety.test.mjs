@@ -364,7 +364,7 @@ function accuracyPortal() {
   return {...ui,period,emp,...c.testEval};
 }
 
-test('recap, matrix and evaluation share WIB sessions and inclusive employment bounds',()=>{
+test('recap, matrix and evaluation share WIB sessions and inclusive employment bounds',async()=>{
   const {c,emp,element,period,evalCache,computeAttendanceByEmp,buildEvaluationRows}=accuracyPortal();
   c.hrCache.employees.push({...emp,id:'shift',nama_lengkap:'Satpam',work_pattern:'SHIFT',target_shift_days:20},
     {...emp,id:'past',tanggal_masuk:null,tanggal_keluar:'2026-12-31'},
@@ -375,9 +375,11 @@ test('recap, matrix and evaluation share WIB sessions and inclusive employment b
     {employee_id,tanggal:'2027-01-05',status:'OFF'},
     {employee_id,tanggal:'2027-01-07',status:'ALPA'}
   ]);
-  evalCache.periodAttendance=c.hrCache.monthlyRaw=rows;
-  element('filter-month').value=c.hrCache.monthlyLoadedYm='2027-01';
-  c.renderMonthlyRecap();
+  c.activeFeatures.people_rekap_bulanan=true;
+  evalCache.periodAttendance=rows;
+  c.fetchAttendancePages=async()=>rows;
+  element('filter-month').value='2027-01';
+  await c.loadMonthlyRecap();
   assert.deepEqual(Array.from(c.hrCache.monthlySummary,r=>[r.hadir,r.alpa]),[[1,1],[2,0]]);
   const matrix=c.buildMonthlyMatrixModel();
   assert.deepEqual(Array.from(matrix.rows,r=>[r.cnt.H,r.cnt.A]),[[1,1],[2,0]]);
@@ -606,4 +608,137 @@ test('CSV protects Excel cells, keeps leading zeros and reimports Master rows by
   state.rows[0].x.record_id='missing';
   c.csvValidateAll();
   assert.equal(state.rows[0].valid,false);
+});
+
+test('monthly recap shares in-flight work, refreshes on demand and ignores superseded results', async () => {
+  const {c,element,document}=accuracyPortal();
+  c.activeFeatures.people_rekap_bulanan=true;
+  const month=element('filter-month'), button=element('recap-refresh'), output=element('recap-body');
+  const exports=[{},{}], pending=[];
+  document.querySelectorAll=sel=>sel.includes('data-pres-export') ? exports : [];
+  c.fetchAttendancePages=()=>new Promise((resolve,reject)=>pending.push({resolve,reject}));
+  month.value='2027-01';
+  const first=c.loadMonthlyRecap();
+  assert.equal(c.loadMonthlyRecap(),first);
+  assert.equal(button.disabled,true);
+  assert.ok(exports.every(b=>b.disabled));
+  pending[0].resolve([]);
+  await first;
+  assert.equal(button.disabled,false);
+  assert.ok(exports.every(b=>!b.disabled));
+  element('filter-recap-loc').value='other';
+  await c.loadMonthlyRecap();
+  assert.equal(pending.length,1);
+  assert.match(output.innerHTML,/Tidak ada karyawan/);
+  assert.ok(exports.every(b=>b.disabled));
+  element('filter-recap-loc').value='';
+  const refresh=c.loadMonthlyRecap(true);
+  month.value='2027-02';
+  const next=c.loadMonthlyRecap();
+  pending[1].resolve([{employee_id:'old'}]);
+  await refresh;
+  assert.equal(button.disabled,true);
+  assert.equal(c.hrCache.monthlyLoadedYm,null);
+  pending[2].reject(Error('offline'));
+  await next;
+  assert.match(output.innerHTML,/gagal/);
+  assert.equal(button.disabled,false);
+  assert.ok(exports.every(b=>b.disabled));
+  const retry=c.loadMonthlyRecap();
+  pending[3].resolve([]);
+  await retry;
+  assert.equal(c.hrCache.monthlyLoadedYm,'2027-02');
+});
+
+test('monthly recap cannot reuse rows across scope, login, company, expiry or invalidation', async () => {
+  const {c,element}=accuracyPortal();
+  c.activeFeatures.people_rekap_bulanan=true;
+  element('filter-month').value='2027-01';
+  element('pres-bulanan').classList.contains=()=>true;
+  let calls=0;
+  c.fetchAttendancePages=async()=>{calls++;return [{employee_id:'reg',location_id:'loc',tanggal:'2027-01-05'}];};
+  await c.loadMonthlyRecap();
+  assert.equal(c.hrCache.monthlyRaw.length,1);
+  c.HR_ACCESS.permissions.allowed_location_ids=['other'];
+  assert.equal(c.monthlyReady('2027-01'),false);
+  await c.loadMonthlyRecap();
+  assert.equal(c.hrCache.monthlyRaw.length,0);
+  c.HR_ACCESS={...c.HR_ACCESS};
+  await c.loadMonthlyRecap();
+  c.currentAuthUser={id:'next'};
+  await c.loadMonthlyRecap();
+  c.activeCompany.id=c.HR_ACCESS.company_id='other';
+  await c.loadMonthlyRecap();
+  vm.runInContext('monthlyRequest.loadedAt -= 61000',c);
+  await c.loadMonthlyRecap();
+  c.invalidateMonthlyRecap();
+  assert.equal(c.hrCache.monthlyLoadedYm,null);
+  await c.loadMonthlyRecap();
+  assert.equal(calls,7);
+});
+
+test('HR issues a temporary PIN once without caching, logging or storing it',async()=>{
+  const {c}=portal();
+  const writes=[], alerts=[], tasks=[];
+  c.localStorage=c.sessionStorage={setItem:(...args)=>writes.push(args)};
+  c.hrLogAudit=(...args)=>writes.push(args);
+  c.hrCache.employees=[{id:'emp',company_id:'company',location_id:'loc',nama_lengkap:'Staff'}];
+  c.hrConfirmAction=(_,confirm)=>tasks.push(confirm());
+  c.closeModal=()=>{};
+  c.alert=msg=>alerts.push(msg);
+  c.sb.rpc=async(name,args)=>{
+    assert.equal(name,'hris_hr_reset_employee_pin');
+    assert.deepEqual(Object.keys(args).sort(),['p_company_id','p_employee_id']);
+    return {data:{ok:true,temporary_pin:'098765'}};
+  };
+  c.resetEmpPin('emp');
+  await Promise.all(tasks);
+  assert.equal(alerts.length,1);
+  assert.match(alerts[0],/098765/);
+  assert.doesNotMatch(JSON.stringify([writes,c.hrCache,c.localStorage,c.sessionStorage]),/098765/);
+});
+
+test('evaluation groups trends and incidents per employee and resets the active filters',()=>{
+  const {c,emp,period,evalCache,buildEvaluationRows}=accuracyPortal();
+  c.hrCache.employees.push({...emp,id:'other'});
+  evalCache.periods.push({...period,id:'prev',end_date:'2026-12-31'});
+  evalCache.snapshots=[
+    {period_id:'jan',employee_id:emp.id,final_score:3},
+    {period_id:'prev',employee_id:emp.id,final_score:4},
+    {period_id:'jan',employee_id:'other',final_score:5}
+  ];
+  evalCache.incidents=[
+    {employee_id:emp.id,incident_date:period.start_date,category:'SP'},
+    {employee_id:emp.id,incident_date:'2026-12-31',category:'TEGURAN'},
+    {employee_id:'other',incident_date:period.end_date,category:'APRESIASI'}
+  ];
+  const [first,second]=buildEvaluationRows(period);
+  assert.deepEqual(Array.from(first.trend.scores),[4,3]);
+  assert.equal(first.trend.direction,'TURUN');
+  assert.equal(first.incSummary.total,1);
+  assert.equal(first.incSummary.sp,1);
+  assert.equal(second.incSummary.apresiasi,1);
+  assert.deepEqual(Array.from(second.trend.scores),[5]);
+  evalCache.filters.q='staff';
+  c._hrEvalResetFilters();
+  assert.equal(evalCache.filters.q,'');
+});
+
+test('opening evaluation during load shares the requests and finalized periods only use snapshots',async()=>{
+  const {c,period,emp,evalCache,buildEvaluationRows}=accuracyPortal();
+  period.status='finalized';
+  const snapshot={period_id:period.id,employee_id:emp.id,final_score:4,score_presensi:3.5};
+  const results=[[period],[],[],[snapshot],[{id:'criteria'}],[],[],[],[]];
+  let queries=0, attendanceReads=0;
+  c.renderEmployees=()=>{};
+  c.hrPages=async()=>({data:results[queries++]});
+  c.fetchAttendancePages=async()=>{attendanceReads++;return [];};
+  const loaded=c.hrEvalOnPageOpen();
+  c.hrEvalOnPageOpen();
+  assert.equal(await loaded,true);
+  assert.equal(await c._hrEvalSelectPeriod(period.id),true);
+  assert.equal(queries,9);
+  assert.equal(attendanceReads,0);
+  assert.equal(evalCache.loadedPeriodId,period.id);
+  assert.equal(buildEvaluationRows(period)[0].scorePresensi,3.5);
 });

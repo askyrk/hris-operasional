@@ -52,8 +52,6 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
       'X-Robots-Tag': 'noindex, nofollow',
       ...extraHeaders
     }
@@ -409,8 +407,6 @@ async function handleGetPhoto(request, env, url) {
   const headers = new Headers();
   const contentType = guessContentTypeFromKey(key);
   headers.set('Content-Type', contentType);
-  headers.set('Cache-Control', 'private, no-store');
-  headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Robots-Tag', 'noindex, nofollow');
   if (object.httpEtag) {
     headers.set('ETag', object.httpEtag);
@@ -869,24 +865,26 @@ async function handleStorageDelete(request, env) {
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
     let response;
     try {
-      response = await route(request, env);
+      response = await route(request, env, url);
     } catch {
       response = jsonResponse({ ok: false, message: 'Gagal memproses permintaan.' }, 500);
     }
     const headers = new Headers(response.headers);
     headers.set('X-Content-Type-Options', 'nosniff');
-    headers.set('X-Frame-Options', 'SAMEORIGIN');
-    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const api = url.pathname.startsWith('/api/');
+    headers.set('X-Frame-Options', api ? 'DENY' : 'SAMEORIGIN');
+    headers.set('Referrer-Policy', api ? 'no-referrer' : 'strict-origin-when-cross-origin');
+    if (api) headers.set('Cache-Control', url.pathname === '/api/photo' ? 'private, no-store' : 'no-store');
     return new Response(request.method === 'HEAD' ? null : response.body, {
       status: response.status, statusText: response.statusText, headers
     });
   }
 };
 
-async function route(request, env) {
-  const url = new URL(request.url);
+async function route(request, env, url) {
   const pathname = url.pathname;
 
   // Blokir akses publik langsung ke file konfigurasi/worker/SQL
