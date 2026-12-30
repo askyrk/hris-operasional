@@ -199,7 +199,7 @@
 
     const pCore = refreshCore ? loadHrData(false, true) : Promise.resolve(true);
     const columns = 'employee_id, location_id, tanggal, status, jam_masuk, face_status, face_status_masuk, face_status_pulang';
-    const filter = q => q.eq('company_id', cid).gte('tanggal', startDate).lte('tanggal', today);
+    const filter = q => q.eq('company_id', cid).gte('tanggal', addDaysStr(startDate,-1)).lte('tanggal', addDaysStr(today,1));
     const pAtt = allowPres
       ? fetchAttendancePages(columns + ', device_id', filter).catch(function(err) {
           // Hanya skema lama tanpa device_id yang membutuhkan kueri pengganti.
@@ -209,20 +209,18 @@
       : Promise.resolve([]);
 
     var pFb = allowEval
-      ? hrEvalList('os_public_feedback', 'id, location_id, service_area, rating, comment, employee_name_hint, status, created_at, hris_locations(nama_lokasi, kota)', cid)
+      ? hrPages(() => hrEvalList('os_public_feedback', 'id, location_id, service_area, rating, comment, employee_name_hint, status, created_at, hris_locations(nama_lokasi, kota)', cid)
           .eq('status', 'BARU')
-          .order('created_at', { ascending: false })
-          .limit(25)
+          .order('created_at', { ascending: false }))
       : Promise.resolve({ data: [] });
 
     var pPeriods = allowEval
-      ? hrEvalList('os_eval_periods', 'id,nama_periode,status,start_date,end_date,cut_off_date,target_location_ids,target_work_days,holidays', cid)
-          .order('start_date', { ascending: false })
-          .limit(5)
+      ? hrPages(() => hrEvalList('os_eval_periods', 'id,nama_periode,status,start_date,end_date,cut_off_date,target_location_ids,target_work_days,holidays', cid)
+          .order('start_date', { ascending: false }))
       : Promise.resolve({ data: [] });
 
     var pKorlap = allowEval
-      ? hrEvalList('os_korlap_members', 'korlap_id, member_id', cid)
+      ? hrPages(() => hrEvalList('os_korlap_members', 'korlap_id, member_id', cid))
       : Promise.resolve({ data: [] });
 
     dashState.loading = Promise.all([pAtt, pFb, pPeriods, pKorlap, pCore]).then(async function(res) {
@@ -238,12 +236,9 @@
 
       if (allowEval && activePeriod) {
         const evRes = await Promise.all([
-          hrEvalList('os_evaluations', 'employee_id, evaluator_employee_id, evaluator_type, avg_score, is_late', cid)
-            .eq('period_id', activePeriod.id),
-          hrEvalList('os_eval_tokens', 'location_id, used_at, revoked_at', cid)
-            .eq('period_id', activePeriod.id),
-          hrEvalList('os_eval_snapshots', 'employee_id, location_id, final_score', cid)
-            .eq('period_id', activePeriod.id)
+          hrPages(() => hrEvalList('os_evaluations', 'employee_id, evaluator_employee_id, evaluator_type, avg_score, is_late', cid).eq('period_id', activePeriod.id)),
+          hrPages(() => hrEvalList('os_eval_tokens', 'location_id, used_at, revoked_at', cid).eq('period_id', activePeriod.id)),
+          hrPages(() => hrEvalList('os_eval_snapshots', 'employee_id, location_id, final_score', cid).eq('period_id', activePeriod.id))
         ]);
         next.periodEvals = checkedRows(evRes[0]);
         next.periodTokens = checkedRows(evRes[1]);
@@ -286,9 +281,9 @@
     var holidays = getHolidaySet();
     var cache = (typeof hrCache !== 'undefined' && hrCache) ? hrCache : { employees: [], locations: [], requests: [], bpjs: [] };
 
-    var activeEmps = (cache.employees || []).filter(function(e) {
-      return e.status_kerja === 'AKTIF' && isLocAllowed(e.location_id);
-    });
+    const scoped = (cache.employees || []).filter(e => isLocAllowed(e.location_id));
+    const byId = new Map(scoped.map(e => [e.id,e]));
+    var activeEmps = scoped.filter(e => e.status_kerja === 'AKTIF' && hrEmployment(e,today,today));
     var activeEmpMap = {};
     var activeLocSet = {};
     activeEmps.forEach(function(e) {
@@ -303,9 +298,10 @@
     // Deduplicate attendance per (tanggal, employee_id) keeping highest priority status
     var byDateEmp = {};
     dashState.attendanceRows.forEach(function(a) {
-      if (!activeEmpMap[a.employee_id] || (a.location_id && !isLocAllowed(a.location_id))) return;
-      var d = a.tanggal;
-      if (!d) return;
+      const emp = byId.get(a.employee_id);
+      var d = hrAttendanceDate(a);
+      if (!d || !emp || d > today || !hrEmployment(emp,d,d) || (a.location_id && !isLocAllowed(a.location_id))) return;
+      if (d === today && !activeEmpMap[a.employee_id]) return;
       if (!byDateEmp[d]) byDateEmp[d] = {};
       var cur = byDateEmp[d][a.employee_id];
       var prioNew = attendancePriority[a.status] || 0;
@@ -320,7 +316,7 @@
       var onTime = 0, late = 0, dl = 0, leave = 0;
       Object.keys(map).forEach(function(eid) {
         var row = map[eid];
-        var emp = activeEmpMap[eid];
+        var emp = byId.get(eid);
         var cls = classifyAttendanceStatus(row.status, emp ? emp.work_pattern : '');
         if (cls === 'ON_TIME') onTime++;
         else if (cls === 'LATE') late++;
@@ -329,8 +325,9 @@
       });
       var present = onTime + late + dl;
       var accounted = present + leave;
-      var missing = Math.max(0, totalActiveEmps - accounted);
-      var pct = totalActiveEmps > 0 ? (present / totalActiveEmps) * 100 : 0;
+      const population = ymd === today ? totalActiveEmps : scoped.filter(e => hrEmployment(e,ymd,ymd)).length;
+      var missing = Math.max(0, population - accounted);
+      var pct = population > 0 ? (present / population) * 100 : 0;
       return { ymd: ymd, onTime: onTime, late: late, dl: dl, present: present, leave: leave, missing: missing, pct: pct };
     }
 
@@ -355,7 +352,7 @@
     // Build Month-to-Date Attendance per Location
     var monthStart = today.slice(0, 7) + '-01';
     // Satu penyebut per lokasi, dijumlahkan dari kalender masing-masing karyawan.
-    const daysByPattern = {};
+    const sessions = hrAttendanceIndex(dashState.attendanceRows);
     const locTargetDays = {};
     const locPresentDays = {};
     var locEmpCount = {};
@@ -363,28 +360,21 @@
     allowedLocs.forEach(function(l) {
       locNameMap[l.id] = l.nama_lokasi || l.kode_lokasi || 'Lokasi';
     });
-    activeEmps.forEach(function(e) {
-      if (!e.location_id) return;
-      locEmpCount[e.location_id] = (locEmpCount[e.location_id] || 0) + 1;
-      if (!locNameMap[e.location_id] && e.hris_locations) locNameMap[e.location_id] = e.hris_locations.nama_lokasi;
-      const pattern = getEmployeeWorkPattern(e);
-      if (!daysByPattern[pattern]) {
-        const dates = [];
-        for (let date = monthStart; date <= today; date = addDaysStr(date, 1)) {
-          if (isWorkday(date, pattern, holidays)) dates.push(date);
-        }
-        daysByPattern[pattern] = dates;
-      }
-      const days = daysByPattern[pattern];
-      locTargetDays[e.location_id] = (locTargetDays[e.location_id] || 0) + days.length;
-      days.forEach(function(date) {
-        const row = byDateEmp[date]?.[e.id];
-        if (!row) return;
-        const cls = classifyAttendanceStatus(row.status, pattern);
-        if (cls === 'ON_TIME' || cls === 'DL' || cls === 'LATE') {
-          locPresentDays[e.location_id] = (locPresentDays[e.location_id] || 0) + 1;
-        }
-      });
+    scoped.forEach(function(e) {
+      if (!e.location_id || !hrEmployment(e,monthStart,today)) return;
+      const loc = e.location_id;
+      locEmpCount[loc] = (locEmpCount[loc] || 0) + 1;
+      if (!locNameMap[loc] && e.hris_locations) locNameMap[loc] = e.hris_locations.nama_lokasi;
+      const m = hrAttendanceSummary(e,sessions.get(e.id),monthStart,today,
+        hrMonthHolidays(today.slice(0,7),today,loc),today).totals;
+      const shift = m.workPattern === 'SHIFT';
+      const interval = hrEmployment(e,monthStart,today);
+      const monthDays = new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).getUTCDate();
+      const elapsed = +interval.to.slice(-2) - +interval.from.slice(-2) + 1;
+      const target = shift ? Math.max(1,Math.round(Number(e.target_shift_days) * elapsed / monthDays)) : m.scheduled;
+      if (!target || (shift && !(Number(e.target_shift_days) > 0))) return;
+      locTargetDays[loc] = (locTargetDays[loc] || 0) + target;
+      locPresentDays[loc] = (locPresentDays[loc] || 0) + Math.min(target,m.hadir + m.dl - m.piketLembur);
     });
 
     var locAttendanceList = Object.keys(locEmpCount).map(function(lid) {

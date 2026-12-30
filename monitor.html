@@ -172,6 +172,7 @@
           </div>
           <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
             <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Izin / Sakit / Cuti &amp; Belum</p>
+            <p class="text-xs text-slate-500 mt-1" id="kpi-today-other"></p>
             <div class="flex items-baseline gap-4 mt-1.5">
               <div>
                 <span id="kpi-today-izin" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">0</span>
@@ -199,6 +200,9 @@
                 <option value="Hadir">Hadir</option>
                 <option value="Dinas Luar">Dinas Luar</option>
                 <option value="Izin/Sakit/Cuti">Izin / Sakit / Cuti</option>
+                <option value="OFF">OFF</option>
+                <option value="LIBUR">Libur</option>
+                <option value="Tidak dikenal">Tidak dikenal</option>
                 <option value="Belum Absen">Belum Absen</option>
               </select>
               <input id="mon-today-search" type="text" oninput="window.monitorRenderTodayTable()" placeholder="Cari nama personel..." class="h-9 w-full sm:w-52 px-3 text-xs rounded-xl bg-[#F7F9FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F2942] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#0F2942]" />
@@ -257,6 +261,7 @@
             </div>
             <p id="kpi-recap-izin" class="text-2xl sm:text-3xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400 mt-1.5">0</p>
             <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Hari izin / sakit / cuti</p>
+            <p class="text-xs text-slate-500 mt-1" id="kpi-recap-other"></p>
           </div>
         </div>
 
@@ -296,6 +301,6 @@
   </main>
 
   <script src="/config.js?v=20261229-1c"></script>
-  <script src="/js/monitor.js?v=20261229-1a"></script>
+  <script src="/js/monitor.js?v=20261230-2a"></script>
 </body>
 </html>

@@ -65,6 +65,9 @@
   function statusBadgeHtml(status) {
     var s = String(status || 'Belum Absen').trim();
     var lower = s.toLowerCase();
+    if (lower === 'off' || lower === 'libur') {
+      return '<span class="text-xs font-bold text-slate-500">' + escapeHtml(s.toUpperCase()) + '</span>';
+    }
     if (lower === 'hadir') {
       return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 whitespace-nowrap">Hadir</span>';
     }
@@ -74,10 +77,11 @@
     if (lower === 'izin' || lower === 'sakit' || lower === 'cuti') {
       return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 whitespace-nowrap">' + escapeHtml(s) + '</span>';
     }
-    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 whitespace-nowrap">Belum Absen</span>';
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 whitespace-nowrap">' + (lower === 'belum absen' ? 'Belum Absen' : 'Tidak dikenal') + '</span>';
   }
 
   function formatPulangHtml(row) {
+    if (row.jam_masuk && !row.jam_pulang && ['Hadir','Dinas Luar'].includes(row.status)) return 'Sedang kerja';
     var time = escapeHtml(row.jam_pulang || '—');
     if (row.jam_pulang && row.pulang_lintas_hari) time += ' +1';
     return time;
@@ -519,6 +523,8 @@
       document.getElementById('kpi-today-dl').textContent = sum.dinas_luar || 0;
       document.getElementById('kpi-today-izin').textContent = sum.izin_sakit || 0;
       document.getElementById('kpi-today-belum').textContent = sum.belum_absen || 0;
+      document.getElementById('kpi-today-other').textContent =
+        'OFF / Libur ' + (sum.off_libur || 0) + ' · Tidak dikenal ' + (sum.tidak_dikenal || 0);
       window.monitorRenderTodayTable();
     } else {
       if (state.mode === '7d') {
@@ -528,6 +534,8 @@
       document.getElementById('kpi-recap-hadir').textContent = sum.total_hadir || 0;
       document.getElementById('kpi-recap-dl').textContent = sum.total_dinas_luar || 0;
       document.getElementById('kpi-recap-izin').textContent = sum.total_izin_sakit || 0;
+      document.getElementById('kpi-recap-other').textContent =
+        'OFF / Libur ' + (sum.total_off_libur || 0) + ' · Tidak dikenal ' + (sum.total_tidak_dikenal || 0);
       window.monitorRenderRecapTable();
     }
   }
