@@ -231,6 +231,11 @@
     <button class="btn-gps" onclick="refreshGPS()">↻ Perbarui Titik GPS</button>
   </div>
 
+  <div id="photo-recovery" class="shift-banner hidden" role="status">
+    <strong id="photo-pending"></strong>
+    <p style="font-size:13px;margin:8px 0">Data sudah tercatat. Unggah bukti dalam 2 jam sebelum keluar atau menutup tab ini.</p>
+    <button type="button" id="retry-photo" class="btn-primary" onclick="retryEmpPhotos()">Unggah Ulang Foto</button>
+  </div>
   <div id="emp-msg" class="alert hidden"></div>
   <input type="file" id="camera-input" accept="image/*" capture="user" style="position:fixed;top:-9999px;left:-9999px;opacity:0;width:1px;height:1px;" onchange="onPhotoCaptured(event)" />
 
@@ -343,8 +348,8 @@
   </div>
 </div>
 
-<script defer src="/config.js?v=20261229-1c"></script>
-<script defer src="/js/storage-helper.js?v=20261229-1b"></script>
-<script defer src="/emp.js?v=20261229-1c2"></script>
+<script defer src="/config.js?v=20261230-2b"></script>
+<script defer src="/js/storage-helper.js?v=20261230-2b"></script>
+<script defer src="/emp.js?v=20261230-2b"></script>
 </body>
 </html>

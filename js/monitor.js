@@ -246,8 +246,10 @@
     document.getElementById('mon-label').textContent = d.label || roleLabel;
     var scope = document.getElementById('mon-scope');
     var names = d.scope_type === 'korlap' && Array.isArray(d.korlap_names) ? d.korlap_names : [];
-    scope.classList.toggle('hidden', !names.length);
-    scope.innerHTML = names.length ? 'Korlap · ' + escapeHtml(names.join(', ')) : '';
+    scope.classList.remove('hidden');
+    scope.textContent = d.scope_type === 'korlap'
+      ? 'Anggota Binaan Korlap' + (names.length ? ' · ' + names.join(', ') : '')
+      : 'Seluruh personel di lokasi terpilih';
 
     var nowWib = new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
     document.getElementById('mon-updated').textContent = 'Diperbarui ' + nowWib + ' WIB';

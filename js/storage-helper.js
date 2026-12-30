@@ -186,12 +186,13 @@
         }
       }
 
-      if (bytes > targetBytes && curCanvas.width > 360) {
+      while (bytes > targetBytes && Math.max(curCanvas.width, curCanvas.height) > 360) {
         curCanvas = scaleDownCanvas(curCanvas, 0.78);
         dataUrl = curCanvas.toDataURL('image/jpeg', 0.50);
         bytes = estimateDataUrlBytes(dataUrl);
       }
 
+      if (bytes > maxBytes) throw new Error('Ukuran foto masih terlalu besar.');
       return {
         dataUrl: dataUrl,
         bytes: bytes,
@@ -269,6 +270,13 @@
     var isPublic = (category === 'saran_publik');
     var maxBytes = opts.maxBytes || (isPublic ? MAX_BYTES_PUBLIC : MAX_BYTES_GENERAL);
     var source = opts.canvas || opts.file;
+    // Gunakan JPEG terkompresi yang sama pada percobaan berikutnya.
+    if (opts.preparedPhoto) {
+      const image = opts.preparedPhoto;
+      if (typeof image !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image) ||
+          estimateDataUrlBytes(image) > maxBytes) return Promise.reject(new Error('Foto tidak valid.'));
+      return uploadViaWorker(image, opts);
+    }
 
     if (!source) {
       return Promise.reject(new Error('Sumber foto tidak ditemukan.'));

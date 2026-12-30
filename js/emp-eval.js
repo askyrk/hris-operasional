@@ -182,7 +182,7 @@
     if (!panel || !d || !d.is_korlap) return;
 
     var periods = d.periods || [];
-    var allMembers = d.members || [];
+    var allMembers = [...new Map((d.members || []).filter(m=>m.id && m.id!==d.korlap_id).map(m=>[m.id,m])).values()];
 
     if (!periods.length) {
       panel.innerHTML = '<div style="text-align:center;padding:12px 4px;font-size:13px;color:#6B7280;">Belum ada periode penilaian yang sedang dibuka oleh HR.</div>';
@@ -217,6 +217,8 @@
           '<span style="font-size:11px;font-weight:700;color:#B91C1C;">Batas: ' + formatShortDate(activePeriod.cut_off_date) + '</span>' +
         '</div>';
 
+    periodSelectHtml += '<p style="margin-bottom:8px;font-size:12px">Anggota Binaan Korlap · ' +
+      (targetLocs ? 'Lokasi terpilih dalam periode' : 'Seluruh lokasi') + '</p>';
     if (!members.length) {
       panel.innerHTML = periodSelectHtml +
         '<div style="text-align:center;padding:14px 6px;font-size:13px;color:#6B7280;">' + (targetLocs && allMembers.length ? 'Tidak ada anggota binaan Anda di lokasi cakupan periode ini.' : 'Belum ada anggota OS yang ditugaskan ke Anda. Hubungi HR untuk pengaturan anggota binaan.') + '</div>';

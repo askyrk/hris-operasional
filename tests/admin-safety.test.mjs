@@ -502,3 +502,108 @@ test('employee detail ignores legacy Korlap and inactive leaders, bulk save send
   assert.equal(calls[0][0],'hr_replace_korlap_members');
   assert.deepEqual(Array.from(calls[0][1].p_changes[0].korlap_ids),['k2','k1']);
 });
+
+test('SHIFT adds fractions of the actual calendar months and clips to the employment interval',()=>{
+  const {c,emp,computeAttendanceByEmp}=accuracyPortal();
+  Object.assign(emp,{work_pattern:'SHIFT',target_shift_days:20,status_kerja:'AKTIF',tanggal_masuk:null,tanggal_keluar:null});
+  const target=(start_date,end_date)=>computeAttendanceByEmp({start_date,end_date,status:'open'},true).byEmp.reg.targetDays;
+  assert.equal(target('2026-12-01','2026-12-07'),5);
+  assert.equal(target('2026-12-20','2027-01-03'),10);
+  assert.equal(target('2027-01-01','2027-02-28'),40);
+  assert.equal(target('2028-02-01','2028-02-29'),20);
+  emp.tanggal_masuk='2027-01-30';emp.tanggal_keluar='2027-02-10';emp.status_kerja='NONAKTIF';
+  assert.equal(target('2026-11-01','2027-03-31'),8);
+  assert.equal(c.hrShiftTarget(emp,'2027-01-01','2027-01-28'),0);
+  emp.target_shift_days=null;
+  assert.equal(target('2027-01-01','2027-02-28'),null);
+});
+
+test('old scores do not produce NaN, fabricate a ranking or displace a verified final score',()=>{
+  const {c,emp,period,evalCache}=accuracyPortal();
+  const source=readFileSync(new URL('../js/hr-eval.js',import.meta.url),'utf8');
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/,'window.ranking={evalCache,topThreeFinal,buildEvaluationRows,renderSubTabRingkasan};})();'),c);
+  const {topThreeFinal,buildEvaluationRows,renderSubTabRingkasan}=c.ranking;
+  period.status='finalized';
+  const data=c.ranking.evalCache;
+  data.periods=evalCache.periods;
+  data.selectedPeriodId=period.id;
+  const scores=['bad',null,5,4,3,4.5,3.5];
+  c.hrCache.employees=scores.map((v,i)=>({...emp,id:'e'+i,nama_lengkap:'Nama<'+i+'>'}));
+  data.snapshots=scores.map((v,i)=>({period_id:period.id,employee_id:'e'+i,final_score:v,
+    ...(i>2 ? {completeness_label:'Lengkap (1/1)',weights_used:{components:{presensi:{score:v,effective_pct:100,used:true}}}} : {})}));
+  const rows=buildEvaluationRows(period);
+  assert.deepEqual(Array.from(topThreeFinal(rows),r=>r.finalScore),[4.5,4,3.5]);
+  const html=renderSubTabRingkasan(period,rows);
+  assert.match(html,/Top 3 skor final lengkap/);
+  assert.doesNotMatch(html,/NaN|Infinity|Nama</);
+  assert.equal(c.hrWeightedEntry({avg_score:4}),false);
+  assert.equal(c.hrWeightedEntry({avg_score:4,weighted_score:'80.00'}),true);
+  assert.equal(c.hrWeightedEntry({avg_score:4,weighted_score:100}),false);
+});
+
+test('Pejabat checks the source count and unique IDs across more than a thousand names',()=>{
+  const {c}=portal();
+  c.addEventListener=()=>{};
+  const source=readFileSync(new URL('../js/eval.js',import.meta.url),'utf8');
+  vm.runInContext(source.replace(/\}\)\(\);\s*$/,'window.checkRoster=validPejabatRoster;})();'),c);
+  const employees=Array.from({length:1005},(_,i)=>({id:String(i+1),nama_lengkap:'Eka'}));
+  assert.equal(c.checkRoster({employee_count:1005,employees}),true);
+  assert.equal(c.checkRoster({employee_count:1006,employees}),false);
+  employees[1004]=employees[0];
+  assert.equal(c.checkRoster({employee_count:1005,employees}),false);
+});
+
+test('CSV protects Excel cells, keeps leading zeros and reimports Master rows by ID without duplicate inserts',async()=>{
+  const {c}=portal();
+  c.HR_ACCESS.permissions.actions.push('export_sensitive');
+  c.hrCache.locations[0].kode_lokasi='001';
+  const employee={id:'123-emp',company_id:'company',nik_karyawan:'001234',nik_ktp:'0012345678901234',
+    no_kk:'0098765432109876',nama_lengkap:'=Nama "A",\nBagian B',jabatan:'+Petugas',location_id:'loc',
+    tanggal_masuk:'2026-12-31',tanggal_lahir:'1990-01-01',no_rekening:'00012345678912345678',no_hp:'08123456789',
+    alamat:'@Kantor',nama_bank:'-Bank',is_shift_24h:true,work_pattern:'SHIFT',status_kerja:'AKTIF',kategori:'OS'};
+  c.hrCache.employees=[employee,{...employee,id:'paste-1',nik_karyawan:'OS-0123',nik_ktp:null}];
+  c.employeePages=async()=>({data:c.hrCache.employees});
+  c.hrLogAudit=()=>{};
+  let file;
+  c.downloadCSV=(_,rows)=>{file=c.csvDocument(rows);};
+  const bpjs=c.csvReadRows(c.csvDocument([
+    ['nik_ktp','nama_lengkap','no_jkn','no_kpj'],
+    [employee.nik_ktp,employee.nama_lengkap,'0001234567890','00098765432']
+  ]))[0].x;
+  assert.equal(bpjs.no_jkn,'0001234567890');
+  assert.equal(bpjs.no_kpj,'00098765432');
+  c.exportMasterEmpCSV();
+  assert.equal(file.charCodeAt(0),0xfeff);
+  assert.ok(file.includes('"\'0012345678901234"'));
+  assert.ok(file.includes('"\'2026-12-31"'));
+  for (const text of ['=1','+1','-1','@f','\tcmd','\rcmd','  =1','0000000123','012345678901234567']) {
+    assert.ok(c.csvTextCell(text).startsWith('"\''),text);
+  }
+  const state=c.csvImportState;
+  state.update=true;
+  state.rows=c.csvReadRows(file);
+  state.index=await c.csvIdentityIndex(c.HR_ACCESS);
+  c.csvValidateAll();
+  assert.equal(state.rows.length,2);
+  for (const row of state.rows) {
+    assert.equal(row.valid,true,JSON.stringify(row.errs));
+    assert.equal(row.employee.id,row.x.record_id);
+    assert.equal(row.nama,employee.nama_lengkap);
+    assert.equal(row.x.no_rekening,employee.no_rekening);
+    assert.equal(row.x.tanggal_lahir,employee.tanggal_lahir);
+    assert.equal(row.locId,'loc');
+    assert.deepEqual(Object.keys(row.patch),[]);
+  }
+  state.rows[0].x.jabatan='Satpam';
+  c.csvValidateAll();
+  assert.deepEqual({...state.rows[0].patch},{jabatan:'Satpam'});
+  state.rows[0].x.record_id=state.rows[1].x.record_id;
+  c.csvValidateAll();
+  assert.equal(state.rows[1].valid,false);
+  state.rows[0].x.record_id='';
+  c.csvValidateAll();
+  assert.equal(state.rows[0].valid,false);
+  state.rows[0].x.record_id='missing';
+  c.csvValidateAll();
+  assert.equal(state.rows[0].valid,false);
+});

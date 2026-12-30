@@ -249,7 +249,7 @@
     document.getElementById('ev-period-name').textContent = p.nama_periode || '-';
     document.getElementById('ev-loc-name').textContent = (loc.nama_lokasi || '-') + (loc.kota ? (' — ' + loc.kota) : '');
     document.getElementById('ev-loc-sub').textContent = 'Rentang evaluasi: ' + formatIndoDate(p.start_date) + ' s/d ' + formatIndoDate(p.end_date) +
-      ' • ' + (data.employees ? data.employees.length : 0) + ' personel aktif';
+      ' • ' + (data.employees ? data.employees.length : 0) + ' personel dalam periode';
     document.getElementById('ev-cutoff').textContent = formatIndoDate(p.cut_off_date);
     document.getElementById('ev-expires').textContent = 'Link aktif s/d ' + formatDateTimeWIB(meta.expires_at);
 
@@ -435,6 +435,12 @@
     });
   };
 
+  function validPejabatRoster(data) {
+    const list = data.employees;
+    return Array.isArray(list) && list.length === data.employee_count &&
+      list.every(p=>typeof p?.id==='string' && p.id) && new Set(list.map(p=>p.id)).size === list.length;
+  }
+
   window.addEventListener('DOMContentLoaded', function() {
     initTheme();
     var params = new URLSearchParams(window.location.search);
@@ -450,6 +456,10 @@
         var errCode = (d && d.code) || 'INVALID';
         var errMsg = (d && d.message) || (res.error && res.error.message) || 'Tautan penilaian tidak valid atau sudah kedaluwarsa.';
         showErrorState(errCode, errMsg);
+        return;
+      }
+      if (!validPejabatRoster(d)) {
+        showErrorState('INVALID','Daftar personel belum lengkap atau berulang. Muat ulang tautan atau hubungi HR.');
         return;
       }
       renderForm(d);
