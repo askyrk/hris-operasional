@@ -1013,7 +1013,9 @@
           <fieldset id="quick-scope" hidden class="space-y-2">
             <legend class="font-semibold">Cakupan anggota</legend>
             <label class="block"><input type="radio" name="scope" value="all" checked> Semua Karyawan di Lokasi Terpilih</label>
-            <label class="block"><input type="radio" name="scope" value="specific"> Pilih Anggota Spesifik (Per Korlap)</label>
+            <label class="block"><input type="radio" name="scope" value="specific"> Pilih Anggota Spesifik</label>
+            <label class="block"><input type="radio" name="scope" value="korlap"> Anggota Binaan Korlap di lokasi terpilih</label>
+            <select hidden id="quick-leader" name="leader" aria-label="Korlap aktif" class="w-full p-2 rounded-lg border border-slate-300 dark:bg-slate-900"></select>
             <div id="quick-picker" hidden class="space-y-2">
               <div class="grid sm:grid-cols-2 gap-2">
                 <input id="quick-search-name" aria-label="Cari nama" placeholder="Cari nama" class="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-2.5">
@@ -1098,14 +1100,14 @@
   </div>
 
   <script src="/js/admin-sso.js?v=20261229-1c"></script>
-  <script src="/config.js?v=20261229-1c"></script>
-  <script src="/js/storage-helper.js?v=20261229-1b"></script>
+  <script src="/config.js?v=20261230-2b"></script>
+  <script src="/js/storage-helper.js?v=20261230-2b"></script>
   <script src="/js/hr-ui.js?v=20261213-ui"></script>
-  <script src="/hr.js?v=20261230-2a"></script>
-  <script src="/js/hr-dashboard.js?v=20261230-2a"></script>
-  <script src="/js/hr-settings.js?v=20261230-2a"></script>
+  <script src="/hr.js?v=20261230-2b"></script>
+  <script src="/js/hr-dashboard.js?v=20261230-2b"></script>
+  <script src="/js/hr-settings.js?v=20261230-2b"></script>
   <script src="/js/quick-eval-indicators.js?v=20261218-2"></script>
-  <script src="/js/hr-quick-eval.js?v=20261230-2a"></script>
-  <script src="/js/hr-eval.js?v=20261230-2a"></script>
+  <script src="/js/hr-quick-eval.js?v=20261230-2b"></script>
+  <script src="/js/hr-eval.js?v=20261230-2b"></script>
 </body>
 </html>

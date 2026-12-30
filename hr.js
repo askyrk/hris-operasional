@@ -480,6 +480,24 @@ function hrEmployment(e, start, end) {
   return from <= to ? { from, to } : null;
 }
 
+// Bobot kalender dihitung per bulan, baru dibulatkan sekali setelah dijumlahkan.
+function hrShiftTarget(emp,start,end) {
+  const monthly = Number(emp.target_shift_days);
+  if (!Number.isInteger(monthly) || monthly < 1 || monthly > 31) return null;
+  const range = hrEmployment(emp,start,end);
+  if (!range) return 0;
+  let days = 0;
+  for (let date=range.from; date<=range.to;) {
+    const [year,month,first] = date.split('-').map(Number);
+    const length = new Date(Date.UTC(year,month,0)).getUTCDate();
+    const last = date.slice(0,7) === range.to.slice(0,7) ? Number(range.to.slice(-2)) : length;
+    days += monthly * (last-first+1) / length;
+    if (last < length) break;
+    date = addDaysStr(date,length-first+1);
+  }
+  return Math.max(1,Math.round(days));
+}
+
 const attendancePriority = { __proto__:null, DINAS_LUAR:8, HADIR:7, TERLAMBAT:6, SAKIT:5, IZIN:4, CUTI:3, OFF:2, LIBUR:2, ALPA:1, ALPHA:1 };
 
 function hrAttendanceIndex(rows) {
@@ -3855,7 +3873,7 @@ function csvHeader(raw) {
     tglmasuk: 'tanggal_masuk', polakerja: 'work_pattern', status: 'status_kerja', shift24jam: 'is_shift_24h'
   };
   if (Object.hasOwn(aliases, key)) return aliases[key];
-  return [...Object.keys(csvLabels), 'nik_ktp', 'id_karyawan', 'no_jkn', 'no_kpj', 'faskes_tk1']
+  return [...Object.keys(csvLabels), 'record_id', 'nik_ktp', 'id_karyawan', 'no_jkn', 'no_kpj', 'faskes_tk1']
     .find(field => field.replaceAll('_', '') === key);
 }
 
@@ -3866,18 +3884,19 @@ function csvNik(value) {
 // Cache tampilan sudah difilter lokasi. Periksa juga konflik identitas di perusahaan aktif.
 async function csvIdentityIndex(access) {
   if (!window.hrCanAccess('emp','export_sensitive')) throw new Error('Impor NIK memerlukan izin data sensitif.');
-  const { data } = await employeePages(access.company_id, null, 'id,company_id,nik_ktp,nik_karyawan,location_id');
+  const { data } = await employeePages(access.company_id);
   if (!employeeWriteAllowed(access)) throw new Error('Akses berubah.');
-  const niks = new Map(), keys = new Set();
+  const niks = new Map(), keys = new Set(), records = new Map();
   for (const e of data) {
     if (e.company_id !== access.company_id) continue;
+    if (canAccessRow('emp',e)) records.set(e.id,e);
     keys.add(String(e.nik_karyawan || '').trim().toUpperCase());
     const nik = csvNik(e.nik_ktp);
     if (!nik) continue;
     niks.set(nik, niks.has(nik) ? 'NIK tidak unik di database' :
       canAccessRow('emp', e) ? e : 'Di luar akses lokasi');
   }
-  return { byNik: nik => niks.get(nik), hasKey: key => keys.has(key) };
+  return { byId: id => records.get(id), byNik: nik => niks.get(nik), hasKey: key => keys.has(key) };
 }
 
 const csvOptions = {
@@ -3891,6 +3910,13 @@ function csvPatch(r, errors) {
   for (const field of Object.keys(csvLabels)) {
     if (!Object.hasOwn(r.x, field) || !values[field]) continue;
     let v = values[field];
+    // Master yang diekspor ulang tidak perlu menulis ulang nilai yang sama.
+    if (r.x.record_id && r.employee) {
+      const old = r.employee[field];
+      if (field === 'no_hp' && csvNormPhone(old) === v) continue;
+      if (field === 'is_shift_24h' && (old ? 'YA' : 'TIDAK') === v) continue;
+      if (old != null && String(old).replace(/\r\n?/g, '\n').trim() === String(v).trim()) continue;
+    }
     if (field === 'tanggal_lahir' || field === 'tanggal_masuk') v = parseCsvDate(v);
     if (field === 'no_kk') v = v.replace(/^'/, '').replace(/\s/g, '');
     if (field === 'is_shift_24h') {
@@ -3911,9 +3937,10 @@ function csvPatch(r, errors) {
 
 function csvValidateAll() {
   const { byNik, hasKey } = csvImportState.index;
-  const nikCount = new Map(), keyCount = new Map();
+  const nikCount = new Map(), keyCount = new Map(), recordCount = new Map();
   for (const r of csvImportState.rows) {
     const key = csvEmployeeKey(r);
+    if (r.x.record_id) recordCount.set(r.x.record_id, (recordCount.get(r.x.record_id) || 0) + 1);
     nikCount.set(r.nik, (nikCount.get(r.nik) || 0) + 1);
     keyCount.set(key, (keyCount.get(key) || 0) + 1);
   }
@@ -3922,18 +3949,21 @@ function csvValidateAll() {
     const er = r.errs = { nama: [], nik: [], hp: [], loc: [] };
     r.warns = { hp: [] };
     const key = csvEmployeeKey(r);
-    const match = byNik(r.nik);
+    const record = r.x.record_id && csvImportState.index.byId(r.x.record_id);
+    const match = Object.hasOwn(r.x,'record_id') ? record || 'ID ekspor tidak ditemukan' : byNik(r.nik);
+    if (recordCount.get(r.x.record_id) > 1) er.nik.push('ID ekspor duplikat');
+    if (record && csvNik(record.nik_ktp) !== r.nik) er.nik.push('NIK tidak sesuai dengan ID ekspor');
     r.employee = typeof match === 'object' ? match : null;
     r.patch = csvPatch(r, er.nama);
-    if (!/^\d{16}$/.test(r.nik)) er.nik.push('NIK harus 16 digit');
-    if (nikCount.get(r.nik) > 1) er.nik.push('NIK duplikat di dalam file');
-    if (keyCount.get(key) > 1 && nikCount.get(r.nik) === 1) er.nik.push('ID karyawan duplikat');
+    if (!record && !/^\d{16}$/.test(r.nik)) er.nik.push('NIK harus 16 digit');
+    if (r.nik && nikCount.get(r.nik) > 1) er.nik.push('NIK duplikat di dalam file');
+    if (key && keyCount.get(key) > 1) er.nik.push('ID karyawan duplikat');
     if (typeof match === 'string') er.nik.push(match);
     else if (r.employee) {
       if (!canAccessRow('emp', match)) er.nik.push('Di luar akses lokasi');
       if (!csvImportState.update) er.nik.push('NIK sudah terdaftar');
       if (r.x.id_karyawan && key !== String(match.nik_karyawan).trim().toUpperCase()) er.nik.push('ID karyawan tidak sesuai');
-      if (!Object.keys(r.patch).length) er.nama.push('Tidak ada kolom yang dapat diperbarui');
+      if (!record && !Object.keys(r.patch).length) er.nama.push('Tidak ada kolom yang dapat diperbarui');
     } else {
       if (hasKey(key)) er.nik.push('ID karyawan sudah terdaftar');
       if (!r.patch.nama_lengkap || !r.patch.location_id) {
@@ -3944,7 +3974,7 @@ function csvValidateAll() {
     }
     if (r.locRaw && !r.locId) er.loc.push('Lokasi "' + r.locRaw + '" tidak ditemukan, ambigu, atau di luar akses');
     if (r.locId && !locs.has(r.locId)) er.loc.push('Di luar akses lokasi');
-    if ((r.hp || r.hpFixedFrom) && !/^08\d{8,11}$/.test(csvNormPhone(r.hp))) er.hp.push('Format HP tidak valid (10–13 digit)');
+    if ((!record || r.patch.no_hp) && (r.hp || r.hpFixedFrom) && !/^08\d{8,11}$/.test(csvNormPhone(r.hp))) er.hp.push('Format HP tidak valid (10–13 digit)');
     if (r.hpFixedFrom) r.warns.hp.push('Diformat otomatis dari "' + r.hpFixedFrom + '"');
     r.valid = !Object.values(er).some(list => list.length);
   }
@@ -3952,6 +3982,7 @@ function csvValidateAll() {
 
 function csvAction(r) {
   if (!r.valid) return 'Dilewati';
+  if (r.employee && !Object.keys(r.patch).length) return 'Tidak berubah';
   const action = r.employee ? 'Perbarui · ' + Object.keys(r.patch).map(k => csvLabels[k]).join(', ') : 'Karyawan Baru';
   return escapeHtml(action) + (r.patch.jabatan ? '<div class="font-normal">' + escapeHtml(r.patch.jabatan) + '</div>' : '');
 }
@@ -4136,7 +4167,9 @@ function csvReadRows(text) {
   return lines.map(({ line, cells }) => {
     if (cells.length > headers.length) throw new Error('Kolom berlebih pada baris ' + line);
     const x = {};
-    headers.forEach((h, i) => { if (h) x[h] = cells[i] || ''; });
+    headers.forEach((h,i) => {
+      if (h) x[h] = (cells[i] || '').replace(/^'(?=[\s\u0000-\u001f]*[\d=+@'-]|[\t\r\n])/,'');
+    });
     const locRaw = x.location_id || '';
     const hp = csvNormPhone(x.no_hp);
     return {
@@ -4160,8 +4193,8 @@ async function csvCommit() {
   const btn = document.getElementById('btn-import-csv');
   const controls = document.querySelectorAll('#csv-file, #csv-update, #import-preview :enabled');
   const plan = csvPlan();
-  const valid = state.rows.filter(r => r.valid);
-  if (!valid.length) return;
+  const valid = state.rows.filter(r => r.valid && (!r.employee || Object.keys(r.patch).length));
+  if (!valid.length) return showToast('Tidak ada perubahan yang perlu disimpan.');
   state.importing = true;
   controls.forEach(el => el.disabled = true);
   let updated = 0, inserted = 0, bpjsOk = 0, failure = '';
@@ -4184,7 +4217,9 @@ async function csvCommit() {
         if (!canAccessRow('emp', e) || (r.patch.location_id && !window.hrIsLocationAllowed(r.patch.location_id)) ||
             (r.patch.status_kerja && !window.hrCanAccess('emp', 'deactivate_emp'))) throw new Error('Akses berubah.');
         const query = sb.from('hris_employees').update(r.patch).eq('company_id', access.company_id)
-          .eq('id', e.id).eq('nik_ktp', e.nik_ktp);
+          .eq('id', e.id);
+        if (e.nik_ktp == null) query.is('nik_ktp',null);
+        else query.eq('nik_ktp',e.nik_ktp);
         if (e.location_id) query.eq('location_id', e.location_id);
         else query.is('location_id', null);
         if (checkedRows(await query.select('id')).length !== 1) throw new Error('Data berubah pada baris ' + r.line);
@@ -4451,8 +4486,15 @@ function exportBpjsCSV() {
 
 function exportMasterEmpCSV() {
   if (!window.hrCanAccess('emp', 'export_sensitive')) { showToast('Anda tidak memiliki izin export data sensitif.', true); return; }
-  var rows = [['NIK KTP', 'No KK', 'Nama Lengkap', 'Tgl Lahir', 'Kategori', 'Jabatan', 'Penempatan Utama', 'Shift 24 Jam', 'No HP', 'Alamat', 'Nama Bank', 'No Rekening', 'Tgl Masuk', 'Status Kerja']];
-  hrCache.employees.filter(function(row) { return canAccessRow('emp', row); }).forEach(function(e) { var l = e.hris_locations ? e.hris_locations.nama_lokasi : '-'; rows.push([e.nik_ktp, e.no_kk, e.nama_lengkap, e.tanggal_lahir || '', e.kategori, e.jabatan, l, e.is_shift_24h ? 'YA' : 'TIDAK', e.no_hp, e.alamat, e.nama_bank, e.no_rekening, e.tanggal_masuk, e.status_kerja]); });
+  const locations = new Map(hrCache.locations.map(l=>[l.id,l]));
+  const rows = [['record_id','id_karyawan','nik_ktp','no_kk','nama_lengkap','tanggal_lahir','kategori',
+    'jabatan','kode_lokasi','shift_24_jam','no_hp','alamat','nama_bank','no_rekening','tanggal_masuk','status_kerja','work_pattern']];
+  for (const e of hrCache.employees.filter(row=>canAccessRow('emp',row))) {
+    const loc = locations.get(e.location_id);
+    rows.push([e.id,e.nik_karyawan,e.nik_ktp,e.no_kk,e.nama_lengkap,e.tanggal_lahir,e.kategori,e.jabatan,
+      loc?.kode_lokasi || loc?.nama_lokasi,e.is_shift_24h ? 'YA' : 'TIDAK',e.no_hp,e.alamat,e.nama_bank,
+      e.no_rekening,e.tanggal_masuk,e.status_kerja,e.work_pattern]);
+  }
   downloadCSV('master_karyawan_' + getTodayWIB() + '.csv', rows);
   if (typeof window.hrLogAudit === 'function') window.hrLogAudit('KARYAWAN', 'EXPORT_MASTER_CSV', 'Master Biodata Karyawan', { rows: rows.length - 1 });
   showToast('Biodata CSV diunduh');

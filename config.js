@@ -87,14 +87,35 @@ function formatWaNumber(raw) {
   return wa;
 }
 
+// Apostrof memaksa teks, termasuk nomor panjang dan nilai yang menyerupai rumus.
+function csvTextCell(value) {
+  let text = String(value ?? '');
+  if (text && (/^[\s\u0000-\u001f]*[=+@'-]|^[ \uFEFF]*[\t\r\n]/.test(text) ||
+      (typeof value === 'string' && /^\s*\d/.test(text)))) text = "'" + text;
+  return '"' + text.replace(/"/g,'""') + '"';
+}
+
+function csvDocument(rows) {
+  return '\uFEFF' + rows.map(row => row.map(csvTextCell).join(',')).join('\r\n');
+}
+
 function downloadCSV(name, rows) {
-  var csv = rows.map(function(r) {
-    return r.map(function(c) {
-      return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"';
-    }).join(',');
-  }).join('\n');
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csvDocument(rows)], {type:'text/csv;charset=utf-8;'}));
   a.download = name;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),1000);
+}
+
+function hrValidAvg(value) {
+  if (!['number','string'].includes(typeof value)) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 1 && n <= 5 ? n : null;
+}
+
+function hrWeightedEntry(row) {
+  const avg = hrValidAvg(row?.avg_score);
+  const score = row?.weighted_score;
+  return avg !== null && ['string','number'].includes(typeof score) &&
+    Number.isFinite(Number(score)) && Math.abs(Number(score) - avg * 20) < 0.011;
 }

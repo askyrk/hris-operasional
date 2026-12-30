@@ -368,11 +368,8 @@
       const m = hrAttendanceSummary(e,sessions.get(e.id),monthStart,today,
         hrMonthHolidays(today.slice(0,7),today,loc),today).totals;
       const shift = m.workPattern === 'SHIFT';
-      const interval = hrEmployment(e,monthStart,today);
-      const monthDays = new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).getUTCDate();
-      const elapsed = +interval.to.slice(-2) - +interval.from.slice(-2) + 1;
-      const target = shift ? Math.max(1,Math.round(Number(e.target_shift_days) * elapsed / monthDays)) : m.scheduled;
-      if (!target || (shift && !(Number(e.target_shift_days) > 0))) return;
+      const target = shift ? hrShiftTarget(e,monthStart,today) : m.scheduled;
+      if (!target) return;
       locTargetDays[loc] = (locTargetDays[loc] || 0) + target;
       locPresentDays[loc] = (locPresentDays[loc] || 0) + Math.min(target,m.hadir + m.dl - m.piketLembur);
     });

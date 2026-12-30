@@ -37,10 +37,10 @@
   const topList = el('top-list');
   const topSearch = el('top-search');
   const topSave = el('top-save');
-  const complete = () => people.length > 0 && entries.size === people.length;
+  const complete = () => people.length > 0 && people.every(p => hrWeightedEntry(entries.get(p.id)));
   const limit = () => Math.min(3, people.length);
   const topTitle = () => 'Pilih ' + limit() + ' Karyawan Terbaik';
-  const chosenCount = () => people.filter(p => entries.get(p.id)?.is_top_candidate).length;
+  const chosenCount = () => people.filter(p => entries.get(p.id)?.is_top_candidate === true).length;
   let options = [], savingTop = false;
 
   function filterCandidates() {
@@ -145,6 +145,9 @@
     const count = chosenCount();
     el('top-open').textContent = count ? 'Ubah Pilihan ' + limit() + ' Terbaik (' + count + '/' + limit() + ')' : topTitle();
     el('progress').textContent = entries.size + ' / ' + people.length + ' karyawan sudah dinilai';
+    if (people.some(p=>entries.has(p.id) && !hrWeightedEntry(entries.get(p.id)))) {
+      el('progress').textContent += ' · Perbarui nilai lama sebelum memilih kandidat terbaik.';
+    }
     el('bar').max = people.length || 1;
     el('bar').value = entries.size;
     for (const button of el('tabs').children) button.setAttribute('aria-pressed', button.dataset.mode === mode);
@@ -158,8 +161,9 @@
       return '<button class="card w-full flex items-center justify-between gap-3 text-left hover:border-teal-500" data-id="' + escapeHtml(p.id) + '">' +
         '<span class="min-w-0 break-words"><strong>' + escapeHtml(p.nama) + '</strong>' +
         '<span class="block mt-1 text-xs text-slate-500 dark:text-slate-300">' + escapeHtml([p.jabatan,p.location_name].filter(Boolean).join(' · ')) + '</span></span>' +
-        (entry ? '<span class="text-right text-xs font-bold text-teal-700 dark:text-teal-300 shrink-0">Sudah Dinilai<br>' +
-          (entry.is_top_candidate ? '<span class="inline-block rounded-full px-2 py-1 bg-teal-50 dark:bg-teal-950">Kandidat Terbaik</span><br>' : '') +
+        (entry ? '<span class="text-right text-xs font-bold text-teal-700 dark:text-teal-300 shrink-0">' +
+          (hrWeightedEntry(entry) ? 'Sudah Dinilai' : 'Perbarui nilai lama') + '<br>' +
+          (hrWeightedEntry(entry) && entry.is_top_candidate === true ? '<span class="inline-block rounded-full px-2 py-1 bg-teal-50 dark:bg-teal-950">Kandidat Terbaik</span><br>' : '') +
           '</span>' :
           '<span class="text-xs font-semibold shrink-0">Belum Dinilai ›</span>') + '</button>';
     }).join('') || '<p class="card text-center">Tidak ada karyawan yang sesuai.</p>';
@@ -236,7 +240,7 @@
       if (error) throw error;
       if (!data?.ok) { el('error').textContent = data?.error || 'Periksa penilaian.'; return; }
       const wasComplete = complete();
-      entries.set(selected.id, {...entries.get(selected.id), ...entry, role_category:data.role_category});
+      entries.set(selected.id, {...entries.get(selected.id), ...entry, weighted_score:data.weighted_score,avg_score:data.avg_score,role_category:data.role_category});
       editor.close();
       render();
       el('progress').textContent += ' · Tersimpan';
@@ -260,7 +264,10 @@
         if (data?.ok) {
           await restoreIdentity(data);
           el('title').textContent = data.title;
-          el('period').textContent = data.period_label;
+          const scope = data.scope_type === 'korlap' ? 'Anggota Binaan Korlap di lokasi terpilih'
+            : data.scope_type === 'specific' ? 'Anggota pilihan HR'
+            : data.scope_type === 'location' ? 'Seluruh personel di lokasi terpilih' : 'Cakupan sesuai tautan HR';
+          el('period').textContent = data.period_label + ' · ' + scope;
           people = data.employees;
           for (const entry of data.entries) entries.set(entry.employee_id,entry);
           if (data.locations.length > 1) {

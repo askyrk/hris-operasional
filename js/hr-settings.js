@@ -1698,9 +1698,7 @@
   window._hrSettingsBuildArchiveZipPlan = buildArchiveZipPlan;
 
   function buildArchiveIndexCsv(rows) {
-    function csvCell(v) {
-      return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    }
+    const csvCell = csvTextCell;
     var sorted = (rows || []).slice().sort(function(a, b) {
       return String(a.path || '').localeCompare(String(b.path || ''));
     });

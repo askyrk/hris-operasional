@@ -207,7 +207,7 @@
 
   function getPeriodScopeBadgeHtml(period) {
     if (!isPeriodScoped(period)) {
-      return '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">📍 Semua Lokasi</span>';
+      return '<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">📍 Seluruh Lokasi</span>';
     }
     var names = getPeriodTargetLocNames(period);
     var label = names.length === 1
@@ -391,14 +391,6 @@
       };
     }
 
-    var empTargetShiftMap = {};
-    (hrCache.employees || []).forEach(function(e) {
-      var ts = (e.target_shift_days !== null && e.target_shift_days !== undefined && Number(e.target_shift_days) > 0)
-        ? Math.round(Number(e.target_shift_days))
-        : null;
-      empTargetShiftMap[e.id] = ts;
-    });
-
     var holidays = getPeriodHolidays(period).concat(
       window.hrGetCompanyNationalHolidays?.(period.start_date, period.end_date) || []
     );
@@ -426,7 +418,6 @@
     var effTarget5 = !periodStarted ? 0 : (isFullPeriod ? fullTarget5 : (manualTarget !== null ? Math.min(manualTarget, elapsedAuto5) : elapsedAuto5));
     var effTarget6 = !periodStarted ? 0 : (isFullPeriod ? fullTarget6 : (manualTarget !== null ? Math.min(manualTarget, elapsedAuto6) : elapsedAuto6));
 
-    var totalCalDays = Math.max(1, countCalendarDays(period.start_date, period.end_date));
 
     var targetDaysByPattern = { '5_HARI': effTarget5, '6_HARI': effTarget6, SHIFT: null };
     var fullTargetByPattern = { '5_HARI': fullTarget5, '6_HARI': fullTarget6, SHIFT: null };
@@ -450,13 +441,13 @@
 
       // ===== ATURAN POLA SHIFT (SATPAM / 24 JAM — TETAP MASUK BOBOT PRESENSI 30% / 25%, TANPA TERLAMBAT) =====
       if (wp === 'SHIFT') {
-        var ts = empTargetShiftMap[empId] || null;
+        const full = hrShiftTarget(emp,period.start_date,period.end_date);
+        const ts = full === null ? null : Number(emp.target_shift_days);
         var shiftHadir = m.hadir + m.dl;
         m.terlambat = 0;
         m.alpa = 0;
         m.targetShiftDays = ts;
-        const prorate = interval => Math.max(1,Math.round(ts * countCalendarDays(interval.from,interval.to) / totalCalDays));
-        m.fullTargetDays = ts ? prorate(employment) : null;
+        m.fullTargetDays = full;
 
         if (!elapsed) {
           m.targetDays = 0;
@@ -465,7 +456,7 @@
         }
 
         if (ts !== null && ts > 0) {
-          var effShiftTarget = prorate(elapsed);
+          var effShiftTarget = hrShiftTarget(emp,period.start_date,calcEndDate);
           var adjShiftTarget = Math.max(1, effShiftTarget - (m.cuti + m.sakit));
           m.targetDays = adjShiftTarget;
 
@@ -636,7 +627,7 @@
     evalCache.periods.forEach(function(p) { periodDateMap[p.id] = p.end_date || p.start_date || ''; });
 
     var snaps = evalCache.snapshots
-      .filter(function(s) { return s.employee_id === empId && s.final_score !== null && s.final_score !== undefined; })
+      .filter(function(s) { return s.employee_id === empId && hrValidAvg(s.final_score) !== null; })
       .sort(function(a, b) {
         var da = periodDateMap[a.period_id] || a.finalized_at || '';
         var db = periodDateMap[b.period_id] || b.finalized_at || '';
@@ -794,6 +785,7 @@
 
     var evalByEmp = {};
     evalCache.evaluations.forEach(function(ev) {
+      if (hrValidAvg(ev.avg_score) === null) return;
       if (!evalByEmp[ev.employee_id]) evalByEmp[ev.employee_id] = { korlap: [], pejabat: null, memberFb: [], hrdLegacy: null };
       if (ev.evaluator_type === 'KORLAP') evalByEmp[ev.employee_id].korlap.push(ev);
       else if (ev.evaluator_type === 'PEJABAT') evalByEmp[ev.employee_id].pejabat = ev;
@@ -834,10 +826,10 @@
           hrAdjustment: snapAdj,
           hrNote: snap.hr_note || '',
           baseScore: metadata.baseScore,
-          finalScore: finiteMetric(snap.final_score),
+          finalScore: hrValidAvg(snap.final_score),
           weightsUsed: metadata.weightsUsed,
-          completenessLabel: snap.completeness_label || '-',
-          liveStatusLabel: snap.completeness_label || 'Terkunci',
+          completenessLabel: typeof snap.completeness_label==='string' ? snap.completeness_label : 'Data lama',
+          liveStatusLabel: typeof snap.completeness_label==='string' ? snap.completeness_label : 'Terkunci',
           hasRedFlag: !!snap.has_red_flag,
           redFlagDetail: snap.red_flag_detail || '',
           recommendation: snap.recommendation || 'DATA_BELUM_LENGKAP',
@@ -941,7 +933,10 @@
       hrPages(() => hrEvalList('os_eval_periods', 'id,company_id,nama_periode,frequency,start_date,end_date,cut_off_date,target_work_days,status,notes,finalized_at,criteria_snapshot,target_location_ids,holidays', cid).order('start_date', { ascending: false })),
       hrPages(() => hrEvalList('os_korlap_members', 'id,company_id,korlap_id,member_id', cid)),
       hrPages(() => hrEvalList('os_incidents', 'id,company_id,employee_id,location_id,incident_date,category,severity,title,description,reported_by,photo_url,hris_employees(nama_lengkap,jabatan),hris_locations(nama_lokasi)', cid).order('incident_date', { ascending: false }).order('created_at', { ascending: false })),
-      hrPages(() => hrEvalList('os_eval_snapshots', 'period_id,employee_id,location_id,is_korlap_snapshot,score_presensi,score_korlap,score_korlap_compliance,score_pejabat,score_hrd,final_score,weights_used,completeness_label,has_red_flag,red_flag_detail,recommendation,attendance_meta,incident_summary,finalized_at,score_member_feedback,hr_adjustment,hr_note', cid)),
+      hrPages(() => hrEvalList('os_eval_snapshots', 'period_id,employee_id,location_id,is_korlap_snapshot,score_presensi,score_korlap,score_korlap_compliance,score_pejabat,score_hrd,final_score,weights_used,completeness_label,has_red_flag,red_flag_detail,recommendation,attendance_meta,incident_summary,finalized_at,score_member_feedback,hr_adjustment,hr_note', cid)).catch(error => {
+        if (error.code !== '42703') throw error;
+        return hrPages(() => hrEvalList('os_eval_snapshots','period_id,employee_id,location_id,final_score',cid));
+      }),
       hrPages(() => hrSelect('os_eval_criteria', 'id,target_role,code,label,description,sort_order,is_active,created_at').eq('company_id', cid).order('sort_order', { ascending: true }).order('created_at', { ascending: true })),
       hrPages(() => hrEvalList('os_public_feedback', 'id,company_id,location_id,service_area,rating,employee_name_hint,comment,status,linked_incident_id,created_at,photo_url,hris_locations(nama_lokasi,kode_lokasi,kota)' + (window.hrCanAction('export_sensitive') ? ',reporter_name,reporter_contact' : ''), cid).order('created_at', { ascending: false }))
     ]).then(function(res) {
@@ -1209,6 +1204,27 @@
   }
 
   // ===== SUB-TAB 1: RINGKASAN & SKOR V2 =====
+  // Hanya skor final lengkap dengan bobot yang dapat diverifikasi, bukan nominasi Penilaian Khusus.
+  function topThreeFinal(rows) {
+    const eligible = rows.filter(r => {
+      const parts = Object.values(r.weightsUsed?.components || {}).filter(c=>c && !c.excluded);
+      const counts = /^Lengkap \((\d+)\/(\d+)\)$/.exec(r.completenessLabel);
+      return r.isFinalized && hrValidAvg(r.finalScore)!==null && counts &&
+        parts.length>0 && +counts[1]===parts.length && +counts[2]===parts.length &&
+        parts.every(c=>c.used===true && hrValidAvg(c.score)!==null && c.effective_pct>0) &&
+        Math.abs(parts.reduce((n,c)=>n+Number(c.effective_pct),0)-100)<0.1;
+    });
+    return eligible.sort((a,b)=>b.finalScore-a.finalScore || String(a.emp.id).localeCompare(String(b.emp.id))).slice(0,3);
+  }
+
+  function renderTopThree(rows) {
+    const top = topThreeFinal(rows);
+    const names = top.map((r,i)=>escapeHtml(r.emp.nama_lengkap)+' ('+Number(r.finalScore).toFixed(2)+')').join(' · ');
+    return '<div class="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-200">Top 3 skor final lengkap · ' +
+      (names || 'Belum ada skor yang dapat diperingkat') +
+      '<p class="text-xs font-normal">Sesuai filter. Data parsial atau tanpa rincian bobot tidak diperingkat.</p></div>';
+  }
+
   function renderSubTabRingkasan(period, rows) {
     if (!period) {
       return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-8 text-center text-sm text-slate-400">Pilih atau buat periode penilaian terlebih dahulu.</div>';
@@ -1361,7 +1377,7 @@
         })
       : '<tr><td colspan="9" class="py-8 px-4 text-center text-slate-400">Tidak ada personel yang sesuai filter.</td></tr>';
 
-    return '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
+    return (period.status === 'finalized' ? renderTopThree(filtered) : '') + '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
       '<div class="p-4 border-b border-slate-200/80 dark:border-slate-800 bg-[#F7F9FC]/60 dark:bg-slate-900 flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">' +
         '<div class="relative flex-1 min-w-0">' +
           '<svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/></svg>' +
@@ -1407,7 +1423,7 @@
     evalCache.evaluations.forEach(function(ev) {
       if (ev.evaluator_type !== 'OS_TO_KORLAP') return;
       if (!fbByKorlap[ev.employee_id]) fbByKorlap[ev.employee_id] = [];
-      fbByKorlap[ev.employee_id].push(Number(ev.avg_score));
+      if (hrValidAvg(ev.avg_score) !== null) fbByKorlap[ev.employee_id].push(Number(ev.avg_score));
     });
 
     var korlapRows = korlaps.map(function(k) {
@@ -1488,7 +1504,7 @@
     return '<div class="space-y-4">' +
       '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">' +
         '<div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">' +
-          '<div><h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Dashboard Kepatuhan Korlap</h3><p class="text-xs text-slate-500 dark:text-slate-400">Bobot Korlap: Presensi 25% • Kepatuhan Evaluasi 25% • Pejabat 30% • Feedback Anggota Anonim 20%.</p></div>' +
+          '<div><h3 class="text-sm font-bold text-[#0F2942] dark:text-white">Dashboard Kepatuhan Korlap</h3><p class="text-xs text-slate-500 dark:text-slate-400">Cakupan Anggota Binaan Korlap mengikuti pemetaan Korlap aktif di lokasi periode ini. Bobot Korlap: Presensi 25% • Kepatuhan Evaluasi 25% • Pejabat 30% • Feedback Anggota Anonim 20%.</p></div>' +
         '</div>' +
         '<div class="hr-table-scroll">' +
           '<table class="hr-table-sticky w-full text-left border-collapse text-sm">' +
