@@ -11,19 +11,26 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="preconnect" href="https://mqtirqxmballmerllifu.supabase.co" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <title>Veropsa People — Portal Presensi</title>
   <script>
     (function() {
       try {
-        var m = window.location.search.match(/[?&]c=([^&]+)/i);
-        var scope = (m ? decodeURIComponent(m[1]).trim().toLowerCase() : '') || (window.location.hostname || '').toLowerCase();
-        var raw = localStorage.getItem('hris_emp_cred_' + scope) || localStorage.getItem('hris_emp_cred');
-        if (raw) {
-          var c = JSON.parse(raw);
-          if (c && c.nik && c.pin) document.documentElement.classList.add('has-saved-session');
-        }
+        var scope = (new URLSearchParams(window.location.search).get('c') || '').trim().toLowerCase() || (window.location.hostname || '').toLowerCase();
+        var legacy = false;
+        // Bersihkan kredensial lama sebelum pustaka eksternal selesai dimuat.
+        ['localStorage','sessionStorage'].forEach(function(name) {
+          try {
+            var store = window[name];
+            for (var i = store.length - 1; i >= 0; i--) {
+              var key = store.key(i);
+              if (key === 'hris_emp_cred' || key === 'hris_emp_cred_' + scope) legacy = true;
+              if (/^hris_emp_cred(?:_|$)/.test(key)) store.removeItem(key);
+            }
+          } catch (_) {}
+        });
+        if (legacy) localStorage.removeItem('hris_emp_session_' + scope);
+        else if (localStorage.getItem('hris_emp_session_' + scope)) document.documentElement.classList.add('has-saved-session');
         var bRaw = localStorage.getItem('hris_brand_cache_' + scope);
         if (bRaw) {
           var b = JSON.parse(bRaw);
@@ -155,6 +162,8 @@
     .acc-peek { padding: 10px 16px 12px; border-top: 1px solid var(--border); background: #FFFBEB; }
     .acc-peek-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; color: var(--navy); }
     .acc-body { padding: 4px 16px 12px; border-top: 1px solid var(--border); }
+      #view-emp.must-change > :not(#box-pin-form):not(#emp-msg) { display:none !important; }
+    #view-emp.must-change #box-pin-form { margin-top:24px; }
   </style>
 </head>
 <body>
@@ -181,12 +190,12 @@
 
     <form id="form-emp-login" onsubmit="handleEmpLogin(event)">
       <div class="form-group">
-        <label>Nomor KTP (NIK)</label>
-        <input type="text" id="emp-nik" inputmode="numeric" placeholder="Masukkan 16 angka NIK" required />
+        <label>NIK KTP atau ID karyawan</label>
+        <input type="text" id="emp-nik" placeholder="Masukkan NIK atau ID karyawan" required />
       </div>
       <div class="form-group">
-        <label>PIN (6 Angka)</label>
-        <input type="password" id="emp-pin" inputmode="numeric" maxlength="6" placeholder="Masukkan 6 angka PIN" required />
+        <label>PIN</label>
+        <input type="password" id="emp-pin" autocomplete="off" inputmode="numeric" maxlength="12" placeholder="Masukkan PIN" required />
       </div>
       <button type="submit" id="btn-emp-login" class="btn-primary">MASUK</button>
       <div id="login-help-wa" class="login-help hidden">
@@ -308,9 +317,9 @@
   </button>
   <div id="box-pin-form" class="panel-box hidden">
     <form onsubmit="submitChangePin(event)">
-      <div class="form-group"><label>PIN Lama</label><input type="password" inputmode="numeric" id="pin-old" placeholder="6 angka PIN saat ini" required /></div>
-      <div class="form-group"><label>PIN Baru (6 Angka)</label><input type="password" inputmode="numeric" id="pin-new" maxlength="6" placeholder="Ketik 6 angka baru" required /></div>
-      <div class="form-group"><label>Ulangi PIN Baru</label><input type="password" inputmode="numeric" id="pin-conf" maxlength="6" placeholder="Ketik ulang 6 angka baru" required /></div>
+      <p id="pin-required" class="hidden" role="status">Buat PIN pribadi sebelum melanjutkan. Setelah menyimpan, masuk kembali dengan PIN baru.</p>
+      <div class="form-group"><label>PIN Baru (6 Angka)</label><input type="password" inputmode="numeric" id="pin-new" autocomplete="off" maxlength="6" placeholder="Ketik 6 angka baru" required /></div>
+      <div class="form-group"><label>Ulangi PIN Baru</label><input type="password" inputmode="numeric" id="pin-conf" autocomplete="off" maxlength="6" placeholder="Ketik ulang 6 angka baru" required /></div>
       <button type="submit" id="btn-pin-save" class="btn-primary">SIMPAN PIN BARU</button>
     </form>
     <div style="border-top:1px solid var(--border); margin-top:16px; padding-top:4px;">
@@ -334,8 +343,8 @@
   </div>
 </div>
 
-<script defer src="/config.js"></script>
+<script defer src="/config.js?v=20261229-1c"></script>
 <script defer src="/js/storage-helper.js?v=20261229-1b"></script>
-<script defer src="/emp.js?v=20261229-1b"></script>
+<script defer src="/emp.js?v=20261229-1c"></script>
 </body>
 </html>

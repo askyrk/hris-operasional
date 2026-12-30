@@ -1,3 +1,5 @@
+import './config.js';
+
 // =============================================================================
 // HRIS PAMUJA (VEROPSA) — CLOUDFLARE WORKER + STATIC ASSETS + R2 STORAGE
 // File: worker.js (Zero build tools, pure Web Standards / Workers Runtime)
@@ -6,7 +8,7 @@
 //   GET  /api/storage-health  -> cek kesiapan binding R2 (env.PHOTOS_BUCKET)
 //   POST /api/upload-photo    -> validasi kategori, ukuran, magic bytes -> R2
 //   GET  /api/photo?key=...   -> tiket admin HttpOnly untuk gambar privat
-//   POST /api/photo?key=...   -> verifikasi pemilik dengan NIK dan PIN
+//   POST /api/photo?key=...   -> verifikasi kepemilikan melalui sesi karyawan
 //   POST /api/photo-session   -> tiket khusus foto untuk admin terautentikasi
 //   POST /api/admin/provision-user -> buat akun login untuk admin perusahaan
 //   POST /api/storage-list    -> daftar & kuota arsip R2 per tenant (Admin Auth)
@@ -28,8 +30,7 @@ const MAX_BYTES_PUBLIC = 200 * 1024;  // 200 KB khusus saran_publik
 const MAX_LIST_OBJECTS = 10000;       // Batas aman pagination list R2 per permintaan
 const DELETE_BATCH_SIZE = 500;        // Batas aman batch delete R2
 
-const DEFAULT_SUPABASE_URL = 'https://mqtirqxmballmerllifu.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xdGlycXhtYmFsbG1lcmxsaWZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUwNTYzMTUsImV4cCI6MjExMDYzMjMxNX0.T4kVEg2SNpLWB19CEv9FYFgbVkvZl806834AUXn9YZw';
+const { SUPABASE_URL: DEFAULT_SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: DEFAULT_SUPABASE_ANON_KEY } = globalThis.HRIS_PUBLIC;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -386,9 +387,9 @@ async function handleGetPhoto(request, env, url) {
   if (meta.company_slug && meta.company_slug !== slug) return jsonResponse({ ok: false }, 403);
   if (employee) {
     const data = await request.json().catch(() => null);
-    if (!data?.nik || !data?.pin) return jsonResponse({ ok: false }, 401);
+    if (!data?.nik || !(data?.session_token || data?.pin)) return jsonResponse({ ok: false }, 401);
     const identity = await photoRpc(env, 'hr_photo_context', {
-      p_slug: slug, p_category: category, p_proof: { nik: data.nik, pin: data.pin, read_key: key }
+      p_slug: slug, p_category: category, p_proof: { nik: data.nik, ...(data.session_token ? {session_token: data.session_token} : {pin: data.pin}), read_key: key }
     });
     if (!identity?.read_only || !(meta.company_id
         ? meta.company_id === identity.company_id && UUID_RE.test(meta.employee_id) && meta.employee_id === identity.employee_id
@@ -486,7 +487,7 @@ async function handleProvisionUser(request, env) {
   }
   const unavailable = () => {
     console.error({ stage, status, message: 'Supabase user provisioning failed' });
-    return fail(502, `Gagal memproses akun login di Supabase. Silakan coba lagi. [${stage}:${status}]`);
+    return fail(502, `Status akun belum terkonfirmasi. Ulangi dengan email yang sama. [${stage}:${status}]`);
   };
   try {
     const auth = await upstream('auth_user', base + '/auth/v1/user', { headers: callerHeaders });
@@ -524,10 +525,46 @@ async function handleProvisionUser(request, env) {
       return fail(400, 'Password awal minimal 8 karakter.');
     }
 
+    // Tolak delegasi di luar cakupan sebelum membuat akun. RPC memeriksa ulang
+    // dengan sesi pemanggil, termasuk kepemilikan lokasi oleh perusahaan.
+    if (body.assignment !== undefined) {
+      const { role, permissions, is_active } = body.assignment || {};
+      const { menus, actions: grants, allowed_location_ids: locations } = permissions || {};
+      if (typeof is_active !== 'boolean' || !['super_admin','hr_ops','bpjs_admin','pic_wilayah','custom'].includes(role) ||
+          !Array.isArray(menus) || !menus.length || !Array.isArray(grants) ||
+          !(locations === null || (Array.isArray(locations) && locations.every(id => typeof id === 'string' && UUID_RE.test(id))))) {
+        return fail(400, 'Peran atau cakupan lokasi tidak valid.');
+      }
+      if ((access.is_super_admin !== true && role !== 'custom' && role !== access.role) ||
+          menus.some(menu => !access.permissions.menus.includes(menu)) || grants.some(action => !actions.includes(action)) ||
+          (scope !== null && (!locations || locations.some(id => !scope.includes(id)))) ||
+          (role === 'super_admin' && (locations !== null || !menus.includes('pengaturan') || !grants.includes('manage_admins')))) {
+        return fail(403, 'Peran, izin atau lokasi melebihi kewenangan Anda.');
+      }
+    }
     const url = base + '/auth/v1/admin/users';
-    const existing = user => user?.id
-      ? jsonResponse({ status: 'existing', user_id: user.id, email })
-      : unavailable();
+    // Upsert menggunakan sesi pemanggil agar seluruh aturan delegasi SQL tetap berlaku.
+    // Jika Auth berhasil tetapi RPC gagal, kirim kredensial sekali dan tawarkan retry peran saja.
+    async function finish(user, password) {
+      if (!UUID_RE.test(user?.id)) return unavailable();
+      const account = { status: password ? 'created' : 'existing', user_id: user.id, email };
+      if (password) account.temp_password = password;
+      if (!body.assignment) return jsonResponse(account); // klien sebelum 1C
+      const assignment = body.assignment;
+      try {
+        const result = await upstream('assign_role', base + '/rest/v1/rpc/hr_admin_finish_provision', {
+          method: 'POST', headers: callerHeaders, body: JSON.stringify({
+            p_company_id: company, p_user_id: user.id, p_email: email, p_display_name: name || null,
+            p_role: assignment.role, p_permissions: assignment.permissions, p_is_active: assignment.is_active
+          })
+        });
+        const role = result.ok && await result.json();
+        if (role?.ok === true && role.user_id === user.id) return jsonResponse({ ...account, role_saved: true });
+      } catch { /* Status belum pasti. Retry bersifat idempoten. */ }
+      return jsonResponse({ ...account, role_saved: false, code: 'ROLE_PENDING',
+        message: 'Akun tersedia. Simpan akses lagi dengan email yang sama tanpa membuat akun baru.' });
+    }
+    const existing = user => finish(user);
     const fetchPage = query => upstream('find_user', url + '?' + query, { headers });
     const found = await findAuthUser(email, fetchPage);
     if (found) return existing(found);
@@ -547,7 +584,7 @@ async function handleProvisionUser(request, env) {
     }
     const user = await created.json();
     if (!user?.id || user.email?.toLowerCase() !== email) return unavailable();
-    return jsonResponse({ status: 'created', user_id: user.id, email, temp_password: password });
+    return finish(user, password);
   } catch {
     return unavailable();
   }
@@ -596,7 +633,7 @@ async function verifyAdminSession(request, env, companyIdRaw) {
     return {
       ok: false,
       status: 403,
-      message: (accessData && accessData.message) || 'Akses ditolak: akun bukan admin aktif perusahaan ini.'
+      message: 'Akses admin ditolak. [ADMIN_ACCESS]'
     };
   }
 

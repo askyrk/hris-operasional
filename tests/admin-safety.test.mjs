@@ -4,6 +4,45 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const event = { preventDefault() {} };
+
+test('HR filters each list by location before pagination and omits unauthorized fields and menus', async () => {
+  const {c} = portal();
+  const perms = c.HR_ACCESS.permissions;
+  perms.allowed_location_ids = ['loc'];
+  const queries = [];
+  c.sb.from = table => {
+    const q = {
+      table, filters:[], select(cols){this.cols=cols;return this;},
+      eq(){return this;}, order(){return this;},
+      in(key,ids){this.filters.push([key,...ids]);return this;},
+      range(){this.paged=this.filters.length>0;return this;},
+      then(resolve){resolve({data:[],count:0});}
+    };
+    queries.push(q);
+    return q;
+  };
+  for (const name of ['syncEmpJabatanFilter','renderLocations','renderEmployees','renderBpjs',
+    'renderRequests','loadAttendance','hrApplyRbacToUI']) c[name]=()=>{};
+  assert.equal(await c.loadHrData(false,true),true);
+  assert.deepEqual(queries.map(q=>q.table),['hris_locations','hris_employees','hris_bpjs']);
+  assert.match(queries[2].cols,/hris_employees!inner/);
+  assert.deepEqual(queries[2].filters,[['hris_employees.location_id','loc']]);
+  await c.fetchAttendancePages('id',q=>q.eq('company_id','company'));
+  await c.hrEvalList('os_evaluations','id','company');
+  await c.hrEvalList('os_korlap_members','id','company');
+  assert.match(queries[4].cols,/hris_employees!employee_id!inner/);
+  assert.deepEqual(queries[5].filters,[['scope_member_id.location_id','loc'],['scope_korlap_id.location_id','loc']]);
+  for (const q of queries) {
+    assert.ok(q.filters.length && q.paged!==false,q.table);
+    assert.doesNotMatch(q.cols,/\*|nik_ktp|no_kk|no_jkn|no_kpj|no_rekening|face_descriptor|pin_hash/);
+  }
+  queries.length=0;
+  perms.menus=['dashboard'];
+  await c.loadHrData(false,true);
+  assert.ok(!queries.some(q=>q.table==='hris_bpjs'));
+  perms.allowed_location_ids=[];
+  assert.throws(()=>c.hrEvalList('os_incidents','id','company'),/akses lokasi/);
+});
 function portal() {
   const nodes = new Map();
   function element(id) {
@@ -32,6 +71,38 @@ function portal() {
   c.hrCache.allLocations = c.hrCache.locations;
   return {c,element,document};
 }
+
+test('admin recovery button retries the same UID without resending the temporary password', async () => {
+  const {c,element,document} = portal();
+  const account = {status:'created',role_saved:false,user_id:'uid',email:'new@example.test',temp_password:'one-time-test'};
+  let attempts=0, retries=0;
+  c.sb.auth={getSession:async()=>({data:{session:{access_token:'token'}}})};
+  c.fetch=async()=>{ attempts++;return {ok:true,json:async()=>account}; };
+  c._hrSettingsLoadAdmins=()=>{};
+  c.sb.rpc=async(name,args)=>{
+    assert.equal(name,'hr_admin_finish_provision');
+    assert.equal(args.p_user_id,'uid');
+    assert.equal(args.p_email,account.email);
+    assert.doesNotMatch(JSON.stringify(args),/one-time-test/);
+    retries++;
+    return {data:{ok:true,user_id:'uid'}};
+  };
+  c._hrSettingsOpenAdminModal();
+  document.querySelector=()=>({value:'ALL'});
+  document.querySelectorAll=sel=>sel==='.rbac-menu-chk:checked'?[{value:'dashboard'}]:[];
+  element('adm-email').value=account.email;
+  element('adm-password').value=account.temp_password;
+  element('adm-role').value='custom';
+  element('adm-active').checked=true;
+  await element('adm-access-form').onsubmit(event);
+  assert.match(element('modal-body').innerHTML,/adm-retry/);
+  assert.equal(element('adm-password').value,'');
+  await element('adm-retry').onclick();
+  assert.equal(attempts,1);
+  assert.equal(retries,1);
+  assert.doesNotMatch(element('modal-body').innerHTML,/adm-retry/);
+  assert.match(element('modal-body').innerHTML,/Ganti kata sandi/);
+});
 
 for (const [mode,ids] of [['ALL',null],['NONE',[]],['SELECTED',['loc','missing']]]) {
   test('admin edit preserves scope '+mode, async () => {

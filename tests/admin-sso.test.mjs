@@ -125,3 +125,54 @@ test('auto-login waits for domain resolution and rejects a conflicting ?c with a
   assert.equal(c.activeCompany,null);
   assert.equal(link.child.href,'https://account.veropsa.com/switcher');
 });
+
+test('blocked cookies show recovery and never open the dashboard', async () => {
+  const {context:c,auth,link} = portal();
+  link.classList = { remove() {} };
+  Object.defineProperty(c.document, 'cookie', { get: () => '', set() {} });
+  let attempts = 0;
+  c.sb.auth.getSession = () => attempts++;
+  assert.throws(() => auth.storage.setItem(auth.storageKey,'session'), /SSO_STORAGE/);
+  await c.checkHrSession();
+  assert.equal(attempts,0);
+  assert.match(link.textContent,/Izinkan cookie/);
+});
+
+test('partial chunk write fails read-back and discards the incomplete session', () => {
+  const {context:c,auth,jar} = portal();
+  const original = Object.getOwnPropertyDescriptor(c.document,'cookie');
+  Object.defineProperty(c.document,'cookie',{ ...original, set(line) {
+    if (!line.startsWith('veropsa-auth.1=')) original.set(line);
+  }});
+  assert.throws(() => auth.storage.setItem(auth.storageKey,'x'.repeat(4000)), /SSO_STORAGE/);
+  assert.equal(auth.storage.getItem(auth.storageKey),null);
+  assert.equal(jar.size,0);
+});
+
+test('Web Locks serialize chunks between two tabs on the same origin', async () => {
+  const a = portal(), b = portal();
+  let pending = Promise.resolve();
+  const names = [];
+  const locks = {request(name,fn) {
+    names.push(name);
+    pending = pending.then(fn);
+    return pending;
+  }};
+  a.context.navigator = b.context.navigator = {locks};
+  b.context.document = a.context.document;
+  const key = a.auth.storageKey;
+  await Promise.all([a.auth.storage.setItem(key,'A'.repeat(6100)),b.auth.storage.setItem(key,'B'.repeat(3456))]);
+  assert.equal(await a.auth.storage.getItem(key),'B'.repeat(3456));
+  assert.equal(names.length,3);
+  assert.equal(new Set(names).size,1);
+  assert.equal(a.jar.get(key+'.n'),'2');
+});
+
+test('preview login shows a recovery message when localStorage is blocked', async () => {
+  const {context:c,link} = portal('localhost');
+  link.classList = { remove() {} };
+  c.localStorage.setItem = () => { throw Error('blocked'); };
+  await c.checkHrSession();
+  assert.match(link.textContent,/penyimpanan situs/);
+  assert.equal(c.activeCompany,null);
+});
