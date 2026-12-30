@@ -2972,6 +2972,8 @@ function renderEmployees() {
   syncEmpBulkBar();
 }
 
+const initialPinGuide = 'PIN awal karyawan baru otomatis memakai 6 digit terakhir NIK KTP dan wajib diganti saat pertama masuk. Jika NIK kosong atau kurang dari 6 digit, pilih Reset PIN di profil.';
+
 function openAddEmpModal() {
   if (!window.hrCanAccess('emp')) return;
   var locOpts = '<option value="">-- Pilih Lokasi --</option>' + activeLocations().map(function(l) {
@@ -3003,7 +3005,7 @@ function openAddEmpModal() {
         '<div><label class="' + LBL_CLS + '">Penempatan Utama</label><select id="f-loc" class="' + INP_CLS + '">' + locOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">Korlap Penilai (Opsional)</label><select id="f-korlap" class="' + INP_CLS + '">' + korlapOpts + '</select></div>' +
         '<div><label class="' + LBL_CLS + '">No. HP / WA</label><input id="f-hp" placeholder="08..." class="' + INP_CLS + ' font-mono" /></div>' +
-        '<p class="text-xs text-slate-500">Setelah disimpan, buka profil dan pilih Reset PIN untuk menerbitkan PIN sementara.</p>' +
+        '<p class="text-xs text-slate-500">' + initialPinGuide + '</p>' +
         '<div><label class="' + LBL_CLS + '">Nama Bank</label>' + buildBankFieldHtml('f', '') + '</div>' +
         '<div><label class="' + LBL_CLS + '">No. Rekening</label><input id="f-rek" placeholder="Nomor rekening gaji" class="' + INP_CLS + ' font-mono" /></div>' +
         '<div class="sm:col-span-2"><label class="' + LBL_CLS + '">Alamat Lengkap</label><input id="f-alamat" placeholder="Alamat domisili / KTP" class="' + INP_CLS + '" /></div>' +
@@ -3119,7 +3121,7 @@ function openPasteNames() {
       if (error) throw error;
       dialog.close();
       if (allowed()) {
-        showToast(rows.length + ' karyawan ditambahkan. Gunakan Reset PIN di profil untuk akses awal.');
+        showToast(rows.length + ' karyawan tanpa NIK KTP ditambahkan. Lengkapi NIK KTP atau pilih Reset PIN di profil.');
         loadHrData();
       }
     } catch {
@@ -3145,7 +3147,7 @@ function openImportCsvModal() {
   csvImportState.rows = [];
   openModal(
     '<div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">' +
-      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">Karyawan baru memerlukan NIK, Nama dan Lokasi. Terbitkan PIN awal lewat Reset PIN di profil karyawan baru.</p></div>' +
+      '<div><h3 class="text-base font-bold text-[#0F2942] dark:text-white">Import Massal Karyawan (CSV)</h3><p class="text-xs text-slate-500 mt-0.5">CSV memerlukan NIK, nama dan lokasi untuk karyawan baru. ' + initialPinGuide + '</p></div>' +
       '<button type="button" onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600">✕</button>' +
     '</div>' +
     '<div class="space-y-4">' +
@@ -3193,7 +3195,7 @@ function addEmployee(e) {
       pKorlap.then(function() {
         closeModal();
         loadHrData();
-        showToast('Karyawan ditambahkan. Buka profil dan pilih Reset PIN untuk akses awal.');
+        showToast('Karyawan ditambahkan. ' + initialPinGuide);
       });
     });
   });
@@ -4157,9 +4159,11 @@ async function csvCommit() {
       const error = results.find(result => result.status === 'rejected');
       if (error) throw error.reason;
     }
-    for (let i = 0; i < additions.length; i += 100) {
+    // Batasi waktu per permintaan karena server menjalankan bcrypt untuk setiap karyawan baru.
+    const insertBatchSize = 25;
+    for (let i = 0; i < additions.length; i += insertBatchSize) {
       progress();
-      const chunk = additions.slice(i, i + 100);
+      const chunk = additions.slice(i, i + insertBatchSize);
       const meta = new Map();
       const payload = chunk.map(r => {
         if (!window.hrIsLocationAllowed(r.locId) || (r.patch.status_kerja && !window.hrCanAccess('emp', 'deactivate_emp'))) {
@@ -4203,7 +4207,7 @@ async function csvCommit() {
   const summary = 'Diperbarui ' + updated + ' • Baru ' + inserted + ' • BPJS baru ' + bpjsOk +
     ', sudah ada ' + bpjsExisting + ', belum terkonfirmasi ' + (inserted - bpjsOk - bpjsExisting) +
     ' • Dilewati ' + skipped + ' • Belum tersimpan ' + (valid.length - updated - inserted);
-  showToast(summary + (failure ? '. ' + failure : '') + (inserted ? '. Terbitkan PIN awal lewat Reset PIN di profil.' : ''), !!failure);
+  showToast(summary + (failure ? '. ' + failure : '') + (inserted ? '. ' + initialPinGuide : ''), !!failure);
   if (!file.isConnected) { state.index = null; state.rows = []; return; }
   if (failure) {
     st.className = 'text-xs font-semibold mt-2 text-rose-600';

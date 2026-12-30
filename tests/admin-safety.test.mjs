@@ -5,6 +5,47 @@ import { readFileSync } from 'node:fs';
 
 const event = { preventDefault() {} };
 
+test('manual and CSV employee inserts leave PIN creation to PostgreSQL', async () => {
+  const {c,element} = portal();
+  c.HR_ACCESS.permissions.actions.push('export_sensitive');
+  c.activeFeatures.people_import_csv=true;
+  c.hrCache.locations[0].kode_lokasi='HQ';
+  c.employeePages=async()=>({data:[]});
+  c.loadHrData=async()=>true;
+  c.hrLogAudit=c.closeModal=()=>{};
+  const batches=[], notices=[];
+  c.showToast=msg=>notices.push(msg);
+  c.sb.from=table=>table==='hris_employees' ? {
+    insert(rows) {
+      batches.push(rows);
+      const data=rows.map(row=>({id:row.nik_karyawan,nik_karyawan:row.nik_karyawan}));
+      return {select:()=>({data,single:async()=>({data:data[0]})})};
+    }
+  } : {insert:async()=>({}),upsert:async rows=>({count:rows.length})};
+  c.openAddEmpModal();
+  assert.match(element('modal-body').innerHTML,/6 digit terakhir NIK KTP/);
+  element('f-ktp').value='3200000000004567';
+  element('f-loc').value='loc';
+  c.addEmployee(event);
+  await new Promise(resolve=>setImmediate(resolve));
+
+  c.openImportCsvModal();
+  assert.match(element('modal-body').innerHTML,/Reset PIN/);
+  const csv=['nik_ktp,nama_lengkap,kode_lokasi,pin,pin_code,pin_hash'];
+  for(let i=0;i<26;i++) csv.push('32000000000000'+String(i).padStart(2,'0')+',Staff '+i+',HQ,123456,456789,invalid');
+  c.csvImportState.rows=c.csvReadRows(csv.join('\n'));
+  c.csvImportState.index=await c.csvIdentityIndex(c.HR_ACCESS);
+  c.csvValidateAll();
+  await c.csvCommit();
+  assert.deepEqual(batches.map(rows=>rows.length),[1,25,1]);
+  for(const row of batches.flat()) {
+    assert.match(row.nik_ktp,/^\d{16}$/);
+    assert.ok(!Object.keys(row).some(key=>key.startsWith('pin')));
+  }
+  assert.equal(notices.length,2);
+  for(const msg of notices) assert.match(msg,/6 digit terakhir NIK KTP.*wajib.*Reset PIN/);
+});
+
 test('HR filters each list by location before pagination and omits unauthorized fields and menus', async () => {
   const {c} = portal();
   const perms = c.HR_ACCESS.permissions;

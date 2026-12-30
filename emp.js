@@ -527,12 +527,16 @@ function submitChangePin(e) {
 
   var btn = document.getElementById('btn-pin-save');
   btn.disabled = true; btn.textContent = 'Menyimpan...';
-  sb.rpc('hris_emp_change_pin', {
+  return sb.rpc('hris_emp_change_pin', {
     p_nik: empSession.nik, p_old_pin: empSession.token, p_new_pin: newP,
     p_company_slug: tenantContext.slug, p_domain: tenantContext.domain
   }).then(function(res) {
     if (res.error || !res.data?.ok) {
       showEmpMsg(res.data?.message || 'Gagal mengganti PIN. Periksa koneksi atau masuk kembali.', false);
+      if (empSession?.data.pin_must_change && res.data?.ok === false) {
+        e.target.reset();
+        document.getElementById('pin-new').focus();
+      }
       return;
     }
     e.target.reset();

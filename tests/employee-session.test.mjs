@@ -80,6 +80,26 @@ test('temporary login stores only a token, requires PIN change and revokes on lo
   assert.equal(c.localStorage.length,0);
 });
 
+test('rejected first PIN clears the fields and keeps the restricted session',async()=>{
+  const c=field(), token='es1_'+'c'.repeat(64), el=c.document.getElementById;
+  const message='PIN pribadi tidak boleh sama dengan 6 digit terakhir NIK KTP.';
+  c.empSession={nik:'X',token,data:{pin_must_change:true}};
+  let sent;
+  c.sb.rpc=async(name,args)=>{
+    sent={name,args};
+    return {data:{ok:false,message}};
+  };
+  el('pin-new').value=el('pin-conf').value='001234';
+  await c.submitChangePin({preventDefault(){},target:{reset(){el('pin-new').value=el('pin-conf').value='';}}});
+  assert.equal(sent.name,'hris_emp_change_pin');
+  assert.equal(sent.args.p_old_pin,token);
+  assert.equal(el('emp-msg').textContent,message);
+  assert.equal(el('pin-new').value,'');
+  assert.equal(el('pin-conf').value,'');
+  assert.equal(c.empSession.data.pin_must_change,true);
+  assert.equal(el('btn-pin-save').disabled,false);
+});
+
 test('public token pages set referrer policy before any scripts',()=>{
   for(const page of ['eval','monitor','saran','quick-eval']) {
     const html=source(page+'.html');
